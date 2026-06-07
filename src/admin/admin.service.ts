@@ -1,0 +1,378 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import {
+  Admin,
+  ADMIN_ROLES,
+  STATUS_EXCHANGE,
+  TYPE_EXCHANGE,
+  User,
+} from "@prisma/client";
+import * as argon2 from "argon2";
+
+import { PrismaService } from "src/prisma/prisma.service";
+
+import { ResponseUsers } from "src/user/dto/response.dto";
+import { UpdateExchangeDto } from "./dto/update-exchange.dto";
+import { UpdateUserDto } from "./dto/update-user-dto";
+import { exchangeFilters } from "./lib/exchange-filter";
+import { getParamsEditExchange } from "./lib/get-params-edit-exchange";
+import { getParamsEditPayment } from "./lib/get-params-edit-payment";
+import { getParamsEditPayout } from "./lib/get-params-edit-payout";
+import { getParamsEditUser } from "./lib/get-params-edit-user";
+import { getUsersWithBalances } from "./lib/get-users-with-balances";
+
+import { userFilters, withdrawalsFilters } from "./lib/filtres";
+import { CreateAdminDto, UpdateAdminDto } from "./dto/upsert-admin.dto";
+
+@Injectable()
+export class AdminService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async getAllAdmins() {
+    const admins = await this.prisma.admin.findMany({
+      where: {
+        OR: [{ role: ADMIN_ROLES.ADMIN }, { role: ADMIN_ROLES.SUPER_ADMIN }],
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    return {
+      data: admins.map(this.withoutPassword),
+      total: admins.length,
+    };
+  }
+
+  async getAdminById(adminId: string) {
+    const admin = await this.prisma.admin.findFirst({
+      where: {
+        OR: [{ role: ADMIN_ROLES.ADMIN }, { role: ADMIN_ROLES.SUPER_ADMIN }],
+        id: adminId,
+      },
+    });
+
+    if (!admin) {
+      throw new NotFoundException("Admin not found");
+    }
+
+    return this.withoutPassword(admin);
+  }
+
+  async createAdmin(dto: CreateAdminDto) {
+    const password = await argon2.hash(dto.password);
+    const admin = await this.prisma.admin.create({
+      data: {
+        username: dto.username,
+        password,
+        telegramId: dto.telegramId || undefined,
+        phone: dto.phone || undefined,
+        role: dto.role,
+      },
+    });
+
+    return this.withoutPassword(admin);
+  }
+
+  async editAdmin(adminId: string, dto: UpdateAdminDto) {
+    const admin = await this.prisma.admin.findUnique({ where: { id: adminId } });
+
+    if (!admin) {
+      throw new NotFoundException("Admin not found");
+    }
+
+    const updatedAdmin = await this.prisma.admin.update({
+      where: { id: adminId },
+      data: {
+        ...(dto.username ? { username: dto.username } : {}),
+        ...(dto.password ? { password: await argon2.hash(dto.password) } : {}),
+        ...(dto.telegramId !== undefined ? { telegramId: dto.telegramId || null } : {}),
+        ...(dto.phone !== undefined ? { phone: dto.phone || null } : {}),
+        ...(dto.role ? { role: dto.role } : {}),
+      },
+    });
+
+    return this.withoutPassword(updatedAdmin);
+  }
+
+  async deleteAdmin(adminId: string) {
+    await this.prisma.admin.delete({ where: { id: adminId } });
+
+    return { id: adminId };
+  }
+
+  async getAllUsers(
+    page: number,
+    limit: number,
+    filters?: {
+      id?: string;
+      telegramId?: string;
+      username?: string;
+      phone?: string;
+    },
+  ): Promise<ResponseUsers> {
+    const skip = (page - 1) * limit;
+
+    const where = userFilters(filters);
+
+    const [users, total, paymentSums, payoutSums] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        skip,
+        take: limit,
+        include: { payments: true, payouts: true },
+        orderBy: { createdAt: "desc" },
+      }),
+
+      this.prisma.user.count({ where }),
+
+      this.prisma.payment.groupBy({
+        by: ["userId", "toCurrency"],
+        where: {
+          statusPayment: STATUS_EXCHANGE.OK,
+        },
+        _sum: {
+          toAmount: true,
+        },
+      }),
+
+      this.prisma.payout.groupBy({
+        by: ["userId", "toCurrency"],
+        where: {
+          statusPayout: STATUS_EXCHANGE.OK,
+          exchangeId: { not: "" },
+        },
+        _sum: {
+          toAmount: true,
+        },
+      }),
+    ]);
+
+    const usersWithTotals = getUsersWithBalances(
+      users,
+      paymentSums,
+      payoutSums,
+    );
+
+    return {
+      data: usersWithTotals,
+      total,
+      page,
+      limit,
+    };
+  }
+
+  async getUserById(userId: string): Promise<User> {
+    const [users, paymentSums, payoutSums] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { id: userId },
+        include: { payments: true, payouts: true },
+      }),
+      this.prisma.payment.groupBy({
+        by: ["userId", "toCurrency"],
+        where: {
+          statusPayment: STATUS_EXCHANGE.OK,
+        },
+        _sum: {
+          toAmount: true,
+        },
+      }),
+      this.prisma.payout.groupBy({
+        by: ["userId", "toCurrency"],
+        where: {
+          exchangeId: { not: "" },
+          statusPayout: STATUS_EXCHANGE.OK,
+        },
+        _sum: {
+          toAmount: true,
+        },
+      }),
+    ]);
+
+    const usersWithTotals = getUsersWithBalances(
+      users,
+      paymentSums,
+      payoutSums,
+    );
+
+    if (!usersWithTotals[0]) {
+      throw new NotFoundException("User not found");
+    }
+
+    return usersWithTotals[0];
+  }
+
+  async getAllExchanges(
+    page: number,
+    limit: number,
+    filters?: {
+      id?: string;
+      userId?: string;
+      type?: TYPE_EXCHANGE;
+      phone?: string;
+    },
+  ) {
+    const skip = (page - 1) * limit;
+
+    const where = exchangeFilters(filters);
+
+    const [exchanges, total] = await Promise.all([
+      this.prisma.exchange.findMany({
+        where,
+        skip,
+        take: limit,
+        include: { payment: true, payouts: true, user: true },
+        orderBy: { createdAt: "desc" },
+      }),
+      this.prisma.exchange.count(),
+    ]);
+
+    return {
+      data: exchanges,
+      total,
+      page,
+      limit,
+    };
+  }
+
+  async getExchange(exchangeId: string) {
+    const exchange = await this.prisma.exchange.findFirst({
+      where: { id: exchangeId },
+      include: { payment: true, payouts: true, user: true },
+    });
+
+    if (!exchange) {
+      throw new NotFoundException(`Exchange with id ${exchangeId} not found`);
+    }
+
+    return exchange;
+  }
+
+  async editExchange(exchangeId: string, dto: UpdateExchangeDto) {
+    const exchangeExists = await this.prisma.exchange.findUnique({
+      where: { id: exchangeId },
+    });
+
+    if (!exchangeExists) {
+      throw new BadRequestException("Not exchange");
+    }
+
+    const dataToUpdateExchange = getParamsEditExchange(dto);
+
+    const existPayment = await this.prisma.payment.findFirst({
+      where: { exchangeId },
+    });
+    const existPayout = await this.prisma.payout.findFirst({
+      where: { exchangeId },
+    });
+
+    if (existPayment) {
+      const dataToUpdatePayment = getParamsEditPayment(dto);
+
+      await this.prisma.payment.update({
+        where: { id: existPayment.id },
+        data: dataToUpdatePayment,
+      });
+    }
+
+    if (existPayout) {
+      const dataToUpdatePayout = getParamsEditPayout(dto);
+
+      await this.prisma.payout.update({
+        where: { id: existPayout.id },
+        data: dataToUpdatePayout,
+      });
+    }
+
+    return await this.prisma.exchange.update({
+      where: { id: exchangeId },
+      data: dataToUpdateExchange,
+    });
+  }
+
+  async editUser(userId: string, dto: UpdateUserDto) {
+    const exchangeExists = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!exchangeExists) {
+      throw new BadRequestException("Not user");
+    }
+
+    const dataToUpdateUser = getParamsEditUser(dto);
+
+    return await this.prisma.user.update({
+      where: { id: userId },
+      data: dataToUpdateUser,
+    });
+  }
+
+  async deleteExchange(exchangeId: string) {
+    const exchange = await this.prisma.exchange.delete({
+      where: { id: exchangeId },
+    });
+
+    if (exchange && exchange.paymentId) {
+      await this.prisma.payment.delete({
+        where: { id: exchange.paymentId },
+      });
+    }
+  }
+
+  async deleteUser(userId: string) {
+    await this.prisma.user.delete({
+      where: { id: userId },
+    });
+  }
+
+  async getAllWithdrawals(
+    page: number,
+    limit: number,
+    filters?: {
+      id?: string;
+      userId?: string;
+    },
+  ) {
+    const skip = (page - 1) * limit;
+
+    const where = withdrawalsFilters(filters);
+
+    const [withdrawals, total] = await Promise.all([
+      this.prisma.withdraw.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: "desc" },
+        include: { user: true },
+      }),
+      this.prisma.withdraw.count(),
+    ]);
+
+    return {
+      data: withdrawals,
+      total,
+      page,
+      limit,
+    };
+  }
+
+  async getWithdraw(withdrawId: string) {
+    const withdraw = await this.prisma.withdraw.findFirst({
+      where: { id: withdrawId },
+      include: { user: true },
+    });
+
+    if (!withdraw) {
+      throw new NotFoundException(`Withdraw with id ${withdrawId} not found`);
+    }
+
+    return withdraw;
+  }
+
+  private withoutPassword(admin: Admin) {
+    const { password, ...adminWithoutPassword } = admin;
+
+    return adminWithoutPassword;
+  }
+}

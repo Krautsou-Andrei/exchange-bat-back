@@ -1,0 +1,246 @@
+import { Injectable, OnModuleInit } from "@nestjs/common";
+import {
+  Action,
+  Command,
+  Ctx,
+  InjectBot,
+  On,
+  Start,
+  Update,
+} from "nestjs-telegraf";
+import { AuthService } from "src/auth/auth.service";
+import { BUTTONS_TELEGRAM } from "src/shared/lib/buttons-telegram";
+import { TelegramButtonService } from "src/shared/services/telegram-button.service";
+import { TelegramMessageService } from "src/shared/services/telegram-message.service";
+import { UserService } from "src/user/user.service";
+import { Context, Telegraf } from "telegraf";
+
+type StartContext = Context & {
+  payload?: string;
+};
+
+type ContactContext = Context & {
+  message?: {
+    contact?: {
+      phone_number?: string;
+      user_id?: number;
+    };
+  };
+};
+
+@Update()
+@Injectable()
+export class TelegramUpdate implements OnModuleInit {
+  constructor(
+    @InjectBot() private readonly bot: Telegraf<Context>,
+    private readonly authService: AuthService,
+    private readonly userService: UserService,
+    private readonly telegramMessageService: TelegramMessageService,
+    private readonly telegramButtonService: TelegramButtonService,
+  ) {}
+
+  async onModuleInit() {
+    await this.configureBotProfile();
+  }
+
+  private limitTelegramDescription(text: string) {
+    const maxLength = 512;
+
+    return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
+  }
+
+  private async configureBotProfile() {
+    try {
+      await this.bot.telegram.setMyDescription(
+        this.limitTelegramDescription(
+          await this.telegramMessageService.welcomeMessage(),
+        ),
+      );
+      await this.bot.telegram.setMyShortDescription(
+        (await this.telegramMessageService.botShortDescription()).slice(0, 120),
+      );
+    } catch (error) {
+      console.error("Failed to update Telegram bot description", error);
+    }
+  }
+
+  private async sendMainMenu(ctx: Context, telegramId: number, appUrl?: string) {
+    const includeAdminButton =
+      await this.authService.canAccessAdminByTelegramId(telegramId.toString());
+
+    await ctx.telegram.sendMessage(
+      telegramId,
+      await this.telegramMessageService.startMessage(),
+      {
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: await this.telegramButtonService.mainMenu(
+            appUrl,
+            includeAdminButton,
+          ),
+        },
+        disable_web_page_preview: true,
+      } as any,
+    );
+  }
+
+  @Start()
+  async startCommand(@Ctx() ctx: StartContext) {
+    if (!ctx.from) return;
+
+    if (ctx.payload?.startsWith("login_")) {
+      const authToken = ctx.payload.replace("login_", "");
+
+      try {
+        await this.authService.attachTelegramUserToAuthSession(
+          authToken,
+          ctx.from.id.toString(),
+          ctx.from.username,
+        );
+
+        await ctx.telegram.sendMessage(
+          ctx.from.id,
+          await this.telegramMessageService.authMobileRequestContact(),
+          {
+            reply_markup: BUTTONS_TELEGRAM.BUTTON_REQUEST_CONTACT(),
+          },
+        );
+      } catch (error) {
+        await ctx.telegram.sendMessage(
+          ctx.from.id,
+          await this.telegramMessageService.authMobileSessionExpired(),
+          {
+            reply_markup: BUTTONS_TELEGRAM.BUTTON_REMOVE_KEYBOARD(),
+          },
+        );
+      }
+
+      return;
+    }
+
+    try {
+      await this.userService.findOrCreateUser(
+        ctx.from.id.toString(),
+        ctx.from.username,
+        ctx.payload,
+      );
+    } catch (error) {
+      console.error(
+        `Ошибка при поиске или создании пользователя ${ctx?.from?.id?.toString()}`,
+      );
+    }
+
+    const appUrl = ctx.payload
+      ? `${process.env.APP_URL}?refCode=${ctx.payload}`
+      : process.env.APP_URL;
+
+    try {
+      await this.sendMainMenu(ctx, ctx.from.id, appUrl);
+    } catch (error) {
+      console.error(
+        "Ошибка при отправке стартового сообщения (src/telegram/telegram.update.ts)",
+        error,
+      );
+    }
+  }
+
+  @Action([
+    "menu_exchange_rate",
+    "menu_about",
+    "menu_language",
+    "menu_referral",
+    "menu_requests",
+  ])
+  async onMenuPlaceholder(@Ctx() ctx: Context) {
+    if ("answerCbQuery" in ctx) {
+      await ctx.answerCbQuery(
+        await this.telegramMessageService.menuActionComingSoon(),
+      );
+    }
+  }
+
+  @Command("admin")
+  async adminCommand(@Ctx() ctx: Context) {
+    if (
+      !ctx.from ||
+      !(await this.authService.canAccessAdminByTelegramId(
+        ctx.from.id.toString(),
+      ))
+    ) {
+      return;
+    }
+
+    await ctx.telegram.sendMessage(ctx.from.id, "Админ-панель", {
+      reply_markup: {
+        inline_keyboard: await this.telegramButtonService.goToAdmin(),
+      },
+    });
+  }
+
+  @On("contact")
+  async onContact(@Ctx() ctx: ContactContext) {
+    if (!ctx.from || !ctx.message?.contact?.phone_number) {
+      return;
+    }
+
+    const contact = ctx.message.contact;
+    const phoneNumber = contact.phone_number;
+
+    if (!phoneNumber) {
+      return;
+    }
+
+    if (contact.user_id && contact.user_id !== ctx.from.id) {
+      await ctx.telegram.sendMessage(
+        ctx.from.id,
+        await this.telegramMessageService.authMobilePhoneMismatch(),
+        {
+          reply_markup: BUTTONS_TELEGRAM.BUTTON_REMOVE_KEYBOARD(),
+        },
+      );
+      return;
+    }
+
+    try {
+      await this.authService.completeTelegramAuth(
+        ctx.from.id.toString(),
+        phoneNumber,
+        ctx.from.username,
+      );
+      const includeAdminButton =
+        await this.authService.canAccessAdminByTelegramId(
+          ctx.from.id.toString(),
+        );
+
+      await ctx.telegram.sendMessage(
+        ctx.from.id,
+        await this.telegramMessageService.authMobileSuccess(),
+        {
+          reply_markup: BUTTONS_TELEGRAM.BUTTON_REMOVE_KEYBOARD(),
+        },
+      );
+
+      await ctx.telegram.sendMessage(
+        ctx.from.id,
+        await this.telegramMessageService.authMobileReturnToApp(),
+        {
+          reply_markup: {
+            inline_keyboard:
+              await this.telegramButtonService.authReturnKeyboard(
+                includeAdminButton,
+              ),
+          },
+        } as any,
+      );
+    } catch (error) {
+      console.log("error", error);
+      await ctx.telegram.sendMessage(
+        ctx.from.id,
+        await this.telegramMessageService.authMobileFailed(),
+        {
+          reply_markup: BUTTONS_TELEGRAM.BUTTON_REMOVE_KEYBOARD(),
+        },
+      );
+    }
+  }
+}

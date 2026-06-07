@@ -1,0 +1,39 @@
+import { Module } from "@nestjs/common";
+import { ConfigModule } from "@nestjs/config";
+import { AppController } from "./app.controller";
+import { AppService } from "./app.service";
+import { AuthModule } from "./auth/auth.module";
+import { JwtGlobalModule } from "./jwt/jwt.module";
+import { NotificationModule } from "./notification/notification.module";
+import { PrismaModule } from "./prisma/prisma.module";
+import { PrismaService } from "./prisma/prisma.service";
+import { TelegramModule } from "./telegram/telegram.module";
+import { UserModule } from "./user/user.module";
+import { AdminModule } from "./admin/admin.module";
+import { UploadModule } from "./upload/upload.module";
+import { ReferralModule } from "./referral/referral.module";
+import { RatesModule } from "./rates/rates.module";
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+    }),
+    JwtGlobalModule,
+    TelegramModule,
+    PrismaModule,
+    AuthModule,
+    UploadModule,
+    UserModule,
+    NotificationModule,
+    RatesModule,
+    AdminModule,
+    ReferralModule,
+  ],
+  controllers: [AppController],
+  providers: [
+    AppService,
+    PrismaService,
+  ],
+})
+export class AppModule {}

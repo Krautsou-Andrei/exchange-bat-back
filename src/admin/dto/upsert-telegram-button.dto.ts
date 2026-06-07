@@ -1,0 +1,16 @@
+import { IsOptional, IsString } from "class-validator";
+
+export class UpsertTelegramButtonDto {
+  @IsString()
+  key!: string;
+
+  @IsString()
+  text!: string;
+
+  @IsString()
+  url!: string;
+
+  @IsOptional()
+  @IsString()
+  label?: string;
+}

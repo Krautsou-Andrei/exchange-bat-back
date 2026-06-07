@@ -1,0 +1,347 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Admin {
+  id       String      @id @default(uuid())
+  username String      @unique
+  password String
+  telegramId String?   @unique
+  phone    String?
+  role     ADMIN_ROLES @default(ADMIN)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model User {
+  id                String   @id @default(cuid())
+  telegramId        String?  @unique
+  accountId         String?
+  username          String?
+  email             String?  @unique
+  firstName         String?
+  lastName          String?
+  role              ROLE     @default(USER)
+  phone             String?
+  photo             String?
+  address           String?
+  passport          String?
+  addressPhoto      String?
+  selfiePhoto       String?
+  passportPhoto     String?
+  verifyPhones      String[] @default([])
+  altunWallet       String?
+  wallet            String?
+  error             String?
+  isExamplePassport Boolean  @default(false)
+  isExampleRegister Boolean  @default(false)
+  isExampleSelfy    Boolean  @default(false)
+
+  referralCode      String?    @unique
+  inviterCode       String?
+  balance           Float      @default(0)
+  refLevel1         Float      @default(0.5)
+  refLevel2         Float      @default(0.1)
+  WithdrawalRequest Withdraw[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  startVerify    START_VERIFY           @default(NOT_VERIFY)
+  status         STATUS_USER            @default(ACTIVE)
+  verify         STATUS_VERIFY          @default(NOT)
+  verifyAddress  STATUS_VERIFY_PASSPORT @default(NOT_UPLOADED)
+  verifyPassport STATUS_VERIFY_ADDRESS  @default(NOT_UPLOADED)
+
+  exchange Exchange[]
+  payments Payment[]
+  payouts  Payout[]
+
+  referralPayments Referral_Payment[]
+  telegramAuthSessions TelegramAuthSession[]
+  phoneAuthCodes PhoneAuthCode[]
+}
+
+model CurrencyRate {
+  id           String   @id
+  fromCountry  String
+  fromCurrency String
+  toCountry    String
+  toCurrency   String
+  fromRate     String
+  toRate       String
+  minAmount    Float    @default(0)
+  maxAmount    Float?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([fromCurrency, toCurrency, minAmount])
+}
+
+model TelegramMessage {
+  key       String   @id
+  text      String
+  label     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model TelegramButton {
+  key       String   @id
+  text      String
+  url       String
+  label     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model TelegramAuthSession {
+  id         String                    @id @default(cuid())
+  token      String                    @unique
+  userId     String?
+  telegramId String?
+  phone      String?
+  refCode    String?
+  status     TelegramAuthSessionStatus @default(PENDING)
+  expiresAt  DateTime
+  createdAt  DateTime                  @default(now())
+  updatedAt  DateTime                  @updatedAt
+
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([telegramId, status])
+  @@index([userId, status])
+  @@index([expiresAt, status])
+}
+
+model PhoneAuthCode {
+  id         String              @id @default(cuid())
+  userId     String?
+  phone      String
+  refCode    String?
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int                 @default(0)
+  status     PhoneAuthCodeStatus @default(PENDING)
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([phone, status])
+  @@index([expiresAt, status])
+  @@index([userId, status])
+}
+
+model Exchange {
+  id                   String          @id @default(cuid())
+  externalId           String          @unique
+  paymentId            String?         @unique
+  payoutId             String?
+  userId               String
+  type                 TYPE_EXCHANGE
+  fromCurrency         String
+  toCurrency           String
+  fromAmount           Float
+  toAmount             Float
+  rateId               String?
+  rate                 String?
+  bank                 String?
+  bankId               String?
+  txHash               String?
+  phone                String?
+  wallet               String?
+  card                 String?
+  statusExchange       STATUS_EXCHANGE @default(IN_PROGRESS)
+  commission           String?
+  commissionBlockChein String?
+
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payment         Payment?          @relation(fields: [paymentId], references: [id])
+  referralPayments Referral_Payment[]
+  payouts         Payout[]
+
+  @@index([userId])
+}
+
+model Payment {
+  id           String        @id @default(cuid())
+  paymentId    String?
+  externalId   String        @unique
+  exchangeId   String
+  userId       String
+  type         TYPE_EXCHANGE
+  fromCurrency String
+  toCurrency   String
+  fromAmount   Float
+  toAmount     Float
+
+  rate        String?
+  altunWallet String?
+
+  statusPayment STATUS_EXCHANGE @default(IN_PROGRESS)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  exchange  Exchange? @relation
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Payout {
+  id           String          @id @default(cuid())
+  payoutId     String          @unique
+  externalId   String          @unique
+  exchangeId   String?
+  userId       String
+  withdrawId   String?
+  type         TYPE_EXCHANGE
+  fromCurrency String
+  toCurrency   String
+  fromAmount   Float
+  toAmount     Float
+  statusPayout STATUS_EXCHANGE @default(IN_PROGRESS)
+
+  rate String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exchange Exchange? @relation(fields: [exchangeId], references: [id], onDelete: Cascade)
+  withdraw Withdraw? @relation
+
+  @@index([userId])
+}
+
+model Referral_Payment {
+  id         String @id @default(cuid())
+  exchangeId String
+  amount     Float
+  level      Int
+  userId     String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exchange Exchange @relation(fields: [exchangeId], references: [id], onDelete: Cascade)
+}
+
+model Withdraw {
+  id        String          @id @default(cuid())
+  userId    String
+  payoutId  String?         @unique
+  type      ROLE
+  amount    Float
+  wallet_to String
+  status    STATUS_EXCHANGE @default(IN_PROGRESS)
+  txHash    String?
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payout Payout? @relation(fields: [payoutId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum STATUS_USER {
+  ACTIVE
+  BLOCKED
+}
+
+enum TYPE_EXCHANGE {
+  BUY
+  SELL
+}
+
+enum STATE_WITHDRAW {
+  APPROVE
+  REJECT
+}
+
+enum STATUS_EXCHANGE {
+  IN_PROGRESS // (в обработке)
+  WAIT_BANK // (ожидание банка)
+  OK // (успешно, финальный)
+  HOLD // (холд)
+  CANCELED // (отменена, финальный)
+  ERROR_ANTIFRAUD // (ошибка антифрод, промежуточный)
+  ERROR_BANK // (ошибка банка, финальный)
+  REFUND_REQUESTED // (запрошен возврат)
+  REFUNDED // (возвращена, финальный)
+  ERROR_INIT // (ошибка инициализации, финальный)
+  TIMEOUT // (ошибка таймаута, промежуточный)
+}
+
+enum STATUS_VERIFY {
+  NOT
+  BASE
+  FULL
+}
+
+enum START_VERIFY {
+  NOT_VERIFY
+  START
+  PROCESSING
+  SUCCESS
+  FAILED
+}
+
+enum STATUS_VERIFY_PASSPORT {
+  NOT_UPLOADED
+  PROCESSING
+  SUCCESS
+  FAILED
+}
+
+enum STATUS_VERIFY_ADDRESS {
+  NOT_UPLOADED
+  PROCESSING
+  SUCCESS
+  FAILED
+}
+
+enum ROLE {
+  USER
+  ADMIN
+}
+
+enum ADMIN_ROLES {
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum BANK {
+  sber
+  vtb
+  tbank
+}
+
+enum CURRENCIES {
+  USDT
+  RUB
+}
+
+enum TelegramAuthSessionStatus {
+  PENDING
+  COMPLETED
+  EXCHANGED
+  EXPIRED
+}
+
+enum PhoneAuthCodeStatus {
+  PENDING
+  VERIFIED
+  EXPIRED
+  CANCELED
+}

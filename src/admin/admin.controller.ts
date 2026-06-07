@@ -1,0 +1,453 @@
+import {
+  Controller,
+  Get,
+  Body,
+  Param,
+  Delete,
+  Query,
+  Put,
+  BadRequestException,
+  Post,
+} from "@nestjs/common";
+import { AdminService } from "./admin.service";
+
+import { Roles } from "src/auth/decorators/roles.decorator";
+import { ROLE } from "src/shared/types/roles";
+
+import { UpdateExchangeDto } from "./dto/update-exchange.dto";
+import {
+  ApiBadRequestResponse,
+  ApiOkResponse,
+  ApiOperation,
+} from "@nestjs/swagger";
+
+import { BadResponseDto } from "src/shared/dto/badResponseDto";
+import { UpdateUserDto } from "./dto/update-user-dto";
+
+import { GetWithdrawDto } from "src/shared/dto/withdraw";
+import { GetUsersDto, UserResponseDto } from "src/shared/dto/user";
+import { GetExchangesDto } from "src/shared/dto/exchange";
+
+import { getErrorMessage } from "src/shared/lib/get-error-message";
+import { GetRatesDto, UpsertRateDto } from "src/rates/dto/rate.dto";
+import { RatesService } from "src/rates/rates.service";
+import { TelegramMessageService } from "src/shared/services/telegram-message.service";
+import { UpsertTelegramMessageDto } from "./dto/upsert-telegram-message.dto";
+import { TelegramButtonService } from "src/shared/services/telegram-button.service";
+import { UpsertTelegramButtonDto } from "./dto/upsert-telegram-button.dto";
+import { CreateAdminDto, UpdateAdminDto } from "./dto/upsert-admin.dto";
+
+@Controller("admin")
+export class AdminController {
+  constructor(
+    private readonly adminService: AdminService,
+    private readonly ratesService: RatesService,
+    private readonly telegramMessageService: TelegramMessageService,
+    private readonly telegramButtonService: TelegramButtonService,
+  ) {}
+
+  @Get()
+  @Roles(ROLE.SUPER_ADMIN)
+  async getAllAdmins() {
+    try {
+      return await this.adminService.getAllAdmins();
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      return {
+        success: false,
+        message: "Ошибка при получении админов",
+        error: errorMessage,
+      };
+    }
+  }
+
+  @Post()
+  @Roles(ROLE.SUPER_ADMIN)
+  async createAdmin(@Body() dto: CreateAdminDto) {
+    try {
+      return await this.adminService.createAdmin(dto);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка при создании админа",
+        error: errorMessage,
+      });
+    }
+  }
+
+  @Get("/users")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async getAllUsesrs(@Query() query: GetUsersDto) {
+    const filter = {
+      id: query.id?.toString(),
+      telegramId: query.telegramId?.toString(),
+      username: query.username?.toString(),
+      phone: query.phone?.toString(),
+    };
+
+    try {
+      return await this.adminService.getAllUsers(
+        Number(query.page),
+        Number(query.limit),
+        filter,
+      );
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      return {
+        success: false,
+        message: "Ошибка при получении пользователей",
+        error: errorMessage,
+      };
+    }
+  }
+
+  @Get("/users/by-id/:userId")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  @ApiOperation({ summary: "Получение юзера по id" })
+  @ApiOkResponse({ type: UserResponseDto })
+  @ApiBadRequestResponse({ type: BadResponseDto })
+  async getUserById(@Param("userId") userId: string) {
+    try {
+      return await this.adminService.getUserById(userId);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка при получении пользователя",
+        error: errorMessage,
+      });
+    }
+  }
+
+  @Get("/exchange")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async getAllExchanges(@Query() query: GetExchangesDto) {
+    const filter = {
+      id: query.id?.toString(),
+      userId: query.userId?.toString(),
+      type: query.type,
+      phone: query.phone?.toString(),
+    };
+
+    try {
+      return await this.adminService.getAllExchanges(
+        Number(query.page),
+        Number(query.limit),
+        filter,
+      );
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      return {
+        success: false,
+        message: "Ошибка при получении платежей",
+        error: errorMessage,
+      };
+    }
+  }
+
+  @Get("/withdraw")
+  @Roles(ROLE.SUPER_ADMIN)
+  async getAllWithdrawals(@Query() query: GetWithdrawDto) {
+    const filter = {
+      id: query.id?.toString(),
+      userId: query.userId?.toString(),
+    };
+
+    try {
+      return await this.adminService.getAllWithdrawals(
+        Number(query.page),
+        Number(query.limit),
+        filter,
+      );
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      return {
+        success: false,
+        message: "Ошибка при получении платежей",
+        error: errorMessage,
+      };
+    }
+  }
+
+  @Get("/rates")
+  @Roles(ROLE.SUPER_ADMIN)
+  getAdminRates(
+    @Query("page") page?: string,
+    @Query("limit") limit?: string,
+    @Query() query?: GetRatesDto,
+  ) {
+    return this.ratesService.getRatesList(
+      Number(page) || 1,
+      Number(limit) || 10,
+      query,
+    );
+  }
+
+  @Get("/rates/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  getAdminRate(@Param("id") id: string) {
+    return this.ratesService.getRateById(id);
+  }
+
+  @Post("/rates")
+  @Roles(ROLE.SUPER_ADMIN)
+  createAdminRate(@Body() dto: UpsertRateDto) {
+    return this.ratesService.createRate(dto);
+  }
+
+  @Put("/rates/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  updateAdminRate(@Param("id") id: string, @Body() dto: UpsertRateDto) {
+    return this.ratesService.updateRate(id, dto);
+  }
+
+  @Delete("/rates/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  deleteAdminRate(@Param("id") id: string) {
+    return this.ratesService.deleteRate(id);
+  }
+
+  @Get("/telegram-messages")
+  @Roles(ROLE.SUPER_ADMIN)
+  getTelegramMessages(
+    @Query("page") page?: string,
+    @Query("limit") limit?: string,
+    @Query("key") key?: string,
+  ) {
+    return this.telegramMessageService.getMessagesList(
+      Number(page) || 1,
+      Number(limit) || 10,
+      { key },
+    );
+  }
+
+  @Get("/telegram-messages/:key")
+  @Roles(ROLE.SUPER_ADMIN)
+  getTelegramMessage(@Param("key") key: string) {
+    return this.telegramMessageService.getMessageByKey(key);
+  }
+
+  @Post("/telegram-messages")
+  @Roles(ROLE.SUPER_ADMIN)
+  createTelegramMessage(@Body() dto: UpsertTelegramMessageDto) {
+    return this.telegramMessageService.createMessage(dto);
+  }
+
+  @Put("/telegram-messages/:key")
+  @Roles(ROLE.SUPER_ADMIN)
+  updateTelegramMessage(
+    @Param("key") key: string,
+    @Body() dto: UpsertTelegramMessageDto,
+  ) {
+    return this.telegramMessageService.updateMessage(key, dto);
+  }
+
+  @Delete("/telegram-messages/:key")
+  @Roles(ROLE.SUPER_ADMIN)
+  deleteTelegramMessage(@Param("key") key: string) {
+    return this.telegramMessageService.deleteMessage(key);
+  }
+
+  @Get("/telegram-buttons")
+  @Roles(ROLE.SUPER_ADMIN)
+  getTelegramButtons(
+    @Query("page") page?: string,
+    @Query("limit") limit?: string,
+    @Query("key") key?: string,
+  ) {
+    return this.telegramButtonService.getButtonsList(
+      Number(page) || 1,
+      Number(limit) || 10,
+      { key },
+    );
+  }
+
+  @Get("/telegram-buttons/:key")
+  @Roles(ROLE.SUPER_ADMIN)
+  getTelegramButton(@Param("key") key: string) {
+    return this.telegramButtonService.getButtonByKey(key);
+  }
+
+  @Post("/telegram-buttons")
+  @Roles(ROLE.SUPER_ADMIN)
+  createTelegramButton(@Body() dto: UpsertTelegramButtonDto) {
+    return this.telegramButtonService.createButton(dto);
+  }
+
+  @Put("/telegram-buttons/:key")
+  @Roles(ROLE.SUPER_ADMIN)
+  updateTelegramButton(
+    @Param("key") key: string,
+    @Body() dto: UpsertTelegramButtonDto,
+  ) {
+    return this.telegramButtonService.updateButton(key, dto);
+  }
+
+  @Delete("/telegram-buttons/:key")
+  @Roles(ROLE.SUPER_ADMIN)
+  deleteTelegramButton(@Param("key") key: string) {
+    return this.telegramButtonService.deleteButton(key);
+  }
+
+  @Get("/:adminId")
+  @Roles(ROLE.SUPER_ADMIN)
+  async getAdminById(@Param("adminId") adminId: string) {
+    try {
+      return await this.adminService.getAdminById(adminId);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      return {
+        success: false,
+        message: "Ошибка при получении админа",
+        error: errorMessage,
+      };
+    }
+  }
+
+  @Put("/:adminId")
+  @Roles(ROLE.SUPER_ADMIN)
+  async editAdmin(@Param("adminId") adminId: string, @Body() dto: UpdateAdminDto) {
+    try {
+      return await this.adminService.editAdmin(adminId, dto);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка при редактировании админа",
+        error: errorMessage,
+      });
+    }
+  }
+
+  @Delete("/:adminId")
+  @Roles(ROLE.SUPER_ADMIN)
+  async deleteAdmin(@Param("adminId") adminId: string) {
+    try {
+      return await this.adminService.deleteAdmin(adminId);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка при удалении админа",
+        error: errorMessage,
+      });
+    }
+  }
+
+  @Get("/exchange/:exchangeId")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async getExchange(@Param("exchangeId") exchangeId: string) {
+    try {
+      return await this.adminService.getExchange(exchangeId);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      return {
+        success: false,
+        message: "Ошибка при получении платежа",
+        error: errorMessage,
+      };
+    }
+  }
+
+  @Get("/withdraw/:withdrawId")
+  @Roles(ROLE.SUPER_ADMIN)
+  async getWithdraw(@Param("withdrawId") withdrawId: string) {
+    try {
+      return await this.adminService.getWithdraw(withdrawId);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      return {
+        success: false,
+        message: "Ошибка при получении запроса на вывод",
+        error: errorMessage,
+      };
+    }
+  }
+
+  @Put("/exchange/:exchangeId")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async editExchange(
+    @Body() dto: UpdateExchangeDto,
+    @Param("exchangeId") exchangeId: string,
+  ) {
+    try {
+      return await this.adminService.editExchange(exchangeId, dto);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      return {
+        success: false,
+        message: "Ошибка при редактировании платежа",
+        error: errorMessage,
+      };
+    }
+  }
+
+  @Put("/users/:userId")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async editUser(@Body() dto: UpdateUserDto, @Param("userId") userId: string) {
+    try {
+      return await this.adminService.editUser(userId, dto);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      return {
+        success: false,
+        message: "Ошибка при редактировании платежа",
+        error: errorMessage,
+      };
+    }
+  }
+
+  @Delete("/exchange/:exchangeId")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async eleteExchange(@Param("exchangeId") exchangeId: string) {
+    try {
+      await this.adminService.deleteExchange(exchangeId);
+
+      return {
+        success: true,
+      };
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      return {
+        success: false,
+        message: "Ошибка при удалении платежа",
+        error: errorMessage,
+      };
+    }
+  }
+
+  @Delete("/users/:userId")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async eleteUser(@Param("userId") userId: string) {
+    try {
+      await this.adminService.deleteUser(userId);
+
+      return {
+        success: true,
+      };
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      return {
+        success: false,
+        message: "Ошибка при удалении пользователя",
+        error: errorMessage,
+      };
+    }
+  }
+}
