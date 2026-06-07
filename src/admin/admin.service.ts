@@ -61,14 +61,18 @@ export class AdminService {
   }
 
   async createAdmin(dto: CreateAdminDto) {
+    if (dto.password !== dto.repeatedPassword) {
+      throw new BadRequestException("Passwords do not match");
+    }
+
     const password = await argon2.hash(dto.password);
     const admin = await this.prisma.admin.create({
       data: {
         username: dto.username,
         password,
-        telegramId: dto.telegramId || undefined,
+        telegramId: dto.telegramId,
         phone: dto.phone || undefined,
-        role: dto.role,
+        role: ADMIN_ROLES.ADMIN,
       },
     });
 

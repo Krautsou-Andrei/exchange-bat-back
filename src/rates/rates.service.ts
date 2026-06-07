@@ -3,11 +3,6 @@ import { CurrencyRate } from "@prisma/client";
 import { PrismaService } from "src/prisma/prisma.service";
 import { UpsertRateDto } from "./dto/rate.dto";
 
-const SUPPORTED_RATE_PAIRS = [
-  { fromCurrency: "RUB", toCurrency: "THB" },
-  { fromCurrency: "USDT", toCurrency: "THB" },
-] as const;
-
 const DEFAULT_CURRENCY_RATES = [
   {
     id: "rate-rub-thb-0",
@@ -101,7 +96,7 @@ export class RatesService {
   async getRates(params?: RateQuery): Promise<RateResponse[]> {
     await this.ensureDefaultRates();
 
-    const where = this.buildSupportedRatesWhere(params);
+    const where = this.buildRatesWhere(params);
     const amount = this.parseOptionalAmount(params?.amount);
 
     if (amount !== undefined && params?.fromCurrency && params?.toCurrency) {
@@ -127,28 +122,25 @@ export class RatesService {
       ],
     });
 
-    if (params?.fromCurrency || params?.toCurrency) {
-      return data.map(this.toRateResponse);
-    }
-
-    return this.getMinimalRatesByPair(data);
+    return data.map(this.toRateResponse);
   }
 
   async getRatesList(
-    page = 1,
-    limit = 10,
+    page?: number,
+    limit?: number,
     params?: RateQuery,
   ): Promise<{ data: RateResponse[]; total: number }> {
     await this.ensureDefaultRates();
 
-    const safeLimit = Math.max(limit, 1);
-    const skip = Math.max(page - 1, 0) * safeLimit;
-    const where = this.buildSupportedRatesWhere(params);
+    const where = this.buildRatesWhere(params);
+    const safePage = Math.max(page || 1, 1);
+    const safeLimit = limit ? Math.max(limit, 1) : undefined;
+    const skip = safeLimit ? Math.max(safePage - 1, 0) * safeLimit : undefined;
     const [data, total] = await Promise.all([
       this.prisma.currencyRate.findMany({
         where,
-        skip,
-        take: safeLimit,
+        ...(skip !== undefined ? { skip } : {}),
+        ...(safeLimit !== undefined ? { take: safeLimit } : {}),
         orderBy: [
           { fromCurrency: "asc" },
           { toCurrency: "asc" },
@@ -170,8 +162,6 @@ export class RatesService {
   }
 
   createRate(dto: UpsertRateDto) {
-    this.assertSupportedPair(dto.fromCurrency, dto.toCurrency);
-
     return this.prisma.currencyRate
       .create({
         data: {
@@ -183,8 +173,6 @@ export class RatesService {
   }
 
   updateRate(id: string, dto: UpsertRateDto) {
-    this.assertSupportedPair(dto.fromCurrency, dto.toCurrency);
-
     return this.prisma.currencyRate
       .update({
         where: { id },
@@ -199,15 +187,9 @@ export class RatesService {
     return { id };
   }
 
-  private buildSupportedRatesWhere(params?: RateQuery) {
-    const pairFilters = SUPPORTED_RATE_PAIRS.map((pair) => ({
-      fromCurrency: pair.fromCurrency,
-      toCurrency: pair.toCurrency,
-    }));
-
+  private buildRatesWhere(params?: RateQuery) {
     return {
       AND: [
-        { OR: pairFilters },
         ...(params?.fromCurrency
           ? [{ fromCurrency: params.fromCurrency.toUpperCase() }]
           : []),
@@ -216,33 +198,6 @@ export class RatesService {
           : []),
       ],
     };
-  }
-
-  private getMinimalRatesByPair(data: CurrencyRate[]): RateResponse[] {
-    const minimalRates = new Map<string, CurrencyRate>();
-
-    for (const rate of data) {
-      const key = `${rate.fromCurrency}-${rate.toCurrency}`;
-      const current = minimalRates.get(key);
-
-      if (!current || Number(rate.fromRate) < Number(current.fromRate)) {
-        minimalRates.set(key, rate);
-      }
-    }
-
-    return [...minimalRates.values()].map(this.toRateResponse);
-  }
-
-  private assertSupportedPair(fromCurrency: string, toCurrency: string) {
-    const isSupported = SUPPORTED_RATE_PAIRS.some(
-      (pair) =>
-        pair.fromCurrency === fromCurrency.toUpperCase() &&
-        pair.toCurrency === toCurrency.toUpperCase(),
-    );
-
-    if (!isSupported) {
-      throw new BadRequestException("Only RUB-THB and USDT-THB rates are supported");
-    }
   }
 
   private parseOptionalAmount(amount?: string) {

@@ -8,6 +8,7 @@ import {
   Put,
   BadRequestException,
   Post,
+  MethodNotAllowedException,
 } from "@nestjs/common";
 import { AdminService } from "./admin.service";
 
@@ -177,39 +178,39 @@ export class AdminController {
   }
 
   @Get("/rates")
-  @Roles(ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
   getAdminRates(
     @Query("page") page?: string,
     @Query("limit") limit?: string,
     @Query() query?: GetRatesDto,
   ) {
     return this.ratesService.getRatesList(
-      Number(page) || 1,
-      Number(limit) || 10,
+      page ? Number(page) : undefined,
+      limit ? Number(limit) : undefined,
       query,
     );
   }
 
   @Get("/rates/:id")
-  @Roles(ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
   getAdminRate(@Param("id") id: string) {
     return this.ratesService.getRateById(id);
   }
 
   @Post("/rates")
-  @Roles(ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
   createAdminRate(@Body() dto: UpsertRateDto) {
     return this.ratesService.createRate(dto);
   }
 
   @Put("/rates/:id")
-  @Roles(ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
   updateAdminRate(@Param("id") id: string, @Body() dto: UpsertRateDto) {
     return this.ratesService.updateRate(id, dto);
   }
 
   @Delete("/rates/:id")
-  @Roles(ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
   deleteAdminRate(@Param("id") id: string) {
     return this.ratesService.deleteRate(id);
   }
@@ -237,7 +238,7 @@ export class AdminController {
   @Post("/telegram-messages")
   @Roles(ROLE.SUPER_ADMIN)
   createTelegramMessage(@Body() dto: UpsertTelegramMessageDto) {
-    return this.telegramMessageService.createMessage(dto);
+    throw new MethodNotAllowedException("Telegram messages can only be edited");
   }
 
   @Put("/telegram-messages/:key")
@@ -252,7 +253,7 @@ export class AdminController {
   @Delete("/telegram-messages/:key")
   @Roles(ROLE.SUPER_ADMIN)
   deleteTelegramMessage(@Param("key") key: string) {
-    return this.telegramMessageService.deleteMessage(key);
+    throw new MethodNotAllowedException("Telegram messages cannot be deleted");
   }
 
   @Get("/telegram-buttons")
@@ -278,7 +279,7 @@ export class AdminController {
   @Post("/telegram-buttons")
   @Roles(ROLE.SUPER_ADMIN)
   createTelegramButton(@Body() dto: UpsertTelegramButtonDto) {
-    return this.telegramButtonService.createButton(dto);
+    throw new MethodNotAllowedException("Telegram buttons can only be edited");
   }
 
   @Put("/telegram-buttons/:key")
@@ -293,7 +294,7 @@ export class AdminController {
   @Delete("/telegram-buttons/:key")
   @Roles(ROLE.SUPER_ADMIN)
   deleteTelegramButton(@Param("key") key: string) {
-    return this.telegramButtonService.deleteButton(key);
+    throw new MethodNotAllowedException("Telegram buttons cannot be deleted");
   }
 
   @Get("/:adminId")
@@ -314,7 +315,10 @@ export class AdminController {
 
   @Put("/:adminId")
   @Roles(ROLE.SUPER_ADMIN)
-  async editAdmin(@Param("adminId") adminId: string, @Body() dto: UpdateAdminDto) {
+  async editAdmin(
+    @Param("adminId") adminId: string,
+    @Body() dto: UpdateAdminDto,
+  ) {
     try {
       return await this.adminService.editAdmin(adminId, dto);
     } catch (error) {

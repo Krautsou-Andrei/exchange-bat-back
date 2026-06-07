@@ -9,16 +9,20 @@ export class CreateAdminDto {
   @MinLength(6)
   password!: string;
 
-  @IsOptional()
   @IsString()
-  telegramId?: string;
+  @MinLength(6)
+  repeatedPassword!: string;
+
+  @IsString()
+  telegramId!: string;
 
   @IsOptional()
   @IsString()
   phone?: string;
 
+  @IsOptional()
   @IsEnum(ADMIN_ROLES)
-  role!: ADMIN_ROLES;
+  role?: ADMIN_ROLES;
 }
 
 export class UpdateAdminDto {

@@ -3,6 +3,14 @@ import { IsNumber, IsNumberString, IsOptional, IsString } from "class-validator"
 
 export class GetRatesDto {
   @IsOptional()
+  @IsNumberString()
+  page?: string;
+
+  @IsOptional()
+  @IsNumberString()
+  limit?: string;
+
+  @IsOptional()
   @IsString()
   fromCurrency?: string;
 
