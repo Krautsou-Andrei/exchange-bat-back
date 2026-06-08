@@ -100,6 +100,7 @@ export class UserService {
     telegramId: string,
     username?: string,
     inviterCode?: string,
+    profile?: Partial<Pick<User, "firstName" | "lastName" | "photo">>,
   ): Promise<User> {
     const referralCode = generateReferralCode();
 
@@ -110,6 +111,9 @@ export class UserService {
     const userData: CreateUserDto = {
       username,
       telegramId,
+      ...(profile?.firstName ? { firstName: profile.firstName } : {}),
+      ...(profile?.lastName ? { lastName: profile.lastName } : {}),
+      ...(profile?.photo ? { photo: profile.photo } : {}),
       referralCode,
     };
 
@@ -128,6 +132,18 @@ export class UserService {
       user = await this.prisma.user.update({
         where: { id: user.id },
         data: { referralCode },
+      });
+    }
+
+    if (profile?.firstName || profile?.lastName || profile?.photo || username) {
+      user = await this.prisma.user.update({
+        where: { id: user.id },
+        data: {
+          ...(username ? { username } : {}),
+          ...(profile?.firstName ? { firstName: profile.firstName } : {}),
+          ...(profile?.lastName ? { lastName: profile.lastName } : {}),
+          ...(profile?.photo ? { photo: profile.photo } : {}),
+        },
       });
     }
 

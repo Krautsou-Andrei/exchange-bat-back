@@ -175,6 +175,7 @@ model Exchange {
 model Payment {
   id           String        @id @default(cuid())
   paymentId    String?
+  providerPaymentId String?
   externalId   String        @unique
   exchangeId   String
   userId       String
@@ -186,6 +187,14 @@ model Payment {
 
   rate        String?
   altunWallet String?
+  provider    String?
+  paymentMethod String?
+  paymentUrl  String?
+  qrUrl       String?
+  walletAddress String?
+  callbackUrl String?
+  providerPayload Json?
+  callbackPayload Json?
 
   statusPayment STATUS_EXCHANGE @default(IN_PROGRESS)
 
@@ -195,6 +204,8 @@ model Payment {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([providerPaymentId])
+  @@index([paymentId])
 }
 
 model Payout {

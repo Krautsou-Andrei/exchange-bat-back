@@ -101,6 +101,16 @@ export class AdminService {
   }
 
   async deleteAdmin(adminId: string) {
+    const admin = await this.prisma.admin.findUnique({ where: { id: adminId } });
+
+    if (!admin) {
+      throw new NotFoundException("Admin not found");
+    }
+
+    if (admin.role === ADMIN_ROLES.SUPER_ADMIN) {
+      throw new BadRequestException("Супер-админа нельзя удалить");
+    }
+
     await this.prisma.admin.delete({ where: { id: adminId } });
 
     return { id: adminId };

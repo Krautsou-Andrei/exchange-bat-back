@@ -1,5 +1,13 @@
 import { Type } from "class-transformer";
-import { IsNumber, IsNumberString, IsOptional, IsString } from "class-validator";
+import {
+  ArrayMinSize,
+  IsArray,
+  IsNumber,
+  IsNumberString,
+  IsOptional,
+  IsString,
+  ValidateNested,
+} from "class-validator";
 
 export class GetRatesDto {
   @IsOptional()
@@ -23,6 +31,24 @@ export class GetRatesDto {
   amount?: string;
 }
 
+export class RateRangeDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  minAmount?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  maxAmount?: number;
+
+  @IsString()
+  fromRate!: string;
+
+  @IsString()
+  toRate!: string;
+}
+
 export class UpsertRateDto {
   @IsString()
   fromCountry!: string;
@@ -36,18 +62,9 @@ export class UpsertRateDto {
   @IsString()
   toCurrency!: string;
 
-  @IsString()
-  fromRate!: string;
-
-  @IsString()
-  toRate!: string;
-
-  @Type(() => Number)
-  @IsNumber()
-  minAmount!: number;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  maxAmount?: number;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => RateRangeDto)
+  ranges!: RateRangeDto[];
 }

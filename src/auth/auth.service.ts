@@ -473,8 +473,13 @@ export class AuthService {
 
       const user = await this.userService.findOrCreateByTelegram(
         parsedData.user.id.toString(),
-        parsedData.user.username,
+        this.optionalString(parsedData.user.username),
         refCode,
+        {
+          firstName: this.optionalString(parsedData.user.firstName),
+          lastName: this.optionalString(parsedData.user.lastName),
+          photo: this.optionalString(parsedData.user.photoUrl),
+        },
       );
 
       return this.buildAuthResponse(user, {
@@ -751,5 +756,9 @@ export class AuthService {
     }
 
     return user;
+  }
+
+  private optionalString(value: unknown) {
+    return typeof value === "string" && value.trim() ? value : undefined;
   }
 }

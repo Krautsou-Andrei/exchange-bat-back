@@ -90,6 +90,18 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Статус платежа",
     text: "<b>Платеж на сумму {{amount}} {{statusText}}</b>\n\n",
   },
+  EXCHANGE_PAYMENT_CREATED: {
+    label: "Создана заявка на оплату",
+    text: `<b>Заявка #{{exchangeId}} создана</b>
+
+Отдаете: {{fromAmount}} {{fromCurrency}}
+Получаете: {{toAmount}} {{toCurrency}}
+
+Валюта оплаты: {{paymentCurrency}}
+Ссылка на оплату: {{paymentUrl}}
+QR: {{qrUrl}}
+Кошелек USDT: {{walletAddress}}`,
+  },
   UPDATE_USER_MESSAGE_PAYOUT: {
     label: "Статус выплаты",
     text: "<b>Деньги в сумме {{amount}} {{statusText}}</b>",
@@ -199,6 +211,7 @@ export const TELEGRAM_MESSAGES = {
       amount,
       statusText: TEXT_STATUS_PAYMENT[status],
     }),
+  EXCHANGE_PAYMENT_CREATED: () => renderDefault("EXCHANGE_PAYMENT_CREATED"),
   UPDATE_USER_MESSAGE_PAYOUT: (amount: string, status: STATUS_EXCHANGE) => {
     const base = renderDefault("UPDATE_USER_MESSAGE_PAYOUT", {
       amount,

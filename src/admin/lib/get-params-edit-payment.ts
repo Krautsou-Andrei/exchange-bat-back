@@ -1,8 +1,8 @@
-import { Payment } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { UpdateExchangeDto } from "../dto/update-exchange.dto";
 
 export const getParamsEditPayment = (dto: UpdateExchangeDto) => {
-  const dataToUpdate: Partial<Payment> = {};
+  const dataToUpdate: Prisma.PaymentUncheckedUpdateInput = {};
 
   if (dto.fromAmount) {
     dataToUpdate.fromAmount = Number(dto.fromAmount);

@@ -13,6 +13,7 @@ import { AdminModule } from "./admin/admin.module";
 import { UploadModule } from "./upload/upload.module";
 import { ReferralModule } from "./referral/referral.module";
 import { RatesModule } from "./rates/rates.module";
+import { ExchangeModule } from "./exchange/exchange.module";
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { RatesModule } from "./rates/rates.module";
     UserModule,
     NotificationModule,
     RatesModule,
+    ExchangeModule,
     AdminModule,
     ReferralModule,
   ],

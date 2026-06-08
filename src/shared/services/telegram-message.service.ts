@@ -158,6 +158,32 @@ export class TelegramMessageService {
     });
   }
 
+  async exchangePaymentCreated(params: {
+    exchangeId: string;
+    externalId: string;
+    fromAmount: number;
+    fromCurrency: string;
+    toAmount: number;
+    toCurrency: string;
+    paymentCurrency?: string;
+    paymentUrl?: string | null;
+    qrUrl?: string | null;
+    walletAddress?: string | null;
+  }) {
+    return this.render("EXCHANGE_PAYMENT_CREATED", {
+      exchangeId: params.exchangeId,
+      externalId: params.externalId,
+      fromAmount: params.fromAmount,
+      fromCurrency: params.fromCurrency,
+      toAmount: params.toAmount,
+      toCurrency: params.toCurrency,
+      paymentCurrency: params.paymentCurrency,
+      paymentUrl: params.paymentUrl,
+      qrUrl: params.qrUrl,
+      walletAddress: params.walletAddress,
+    });
+  }
+
   async updateUserMessagePayout(amount: string, status: STATUS_EXCHANGE) {
     const base = await this.render("UPDATE_USER_MESSAGE_PAYOUT", {
       amount,

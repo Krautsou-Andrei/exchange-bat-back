@@ -1,6 +1,13 @@
 import { Injectable } from "@nestjs/common";
 import { TelegramService } from "src/telegram/telegram.service";
-import { Exchange, Payment, Payout, START_VERIFY, User } from "@prisma/client";
+import {
+  Exchange,
+  Payment,
+  Payout,
+  START_VERIFY,
+  STATUS_EXCHANGE,
+  User,
+} from "@prisma/client";
 import { SendMessagesDto } from "./dto/send-messages.dto";
 import { STATUS_EXCHANGE_DTO } from "src/shared/status/exchange.status";
 import { PrismaService } from "src/prisma/prisma.service";
@@ -39,6 +46,58 @@ export class NotificationService {
       buttonUser: await this.telegramButtonService.goToAppHistory(),
       telegramIds: options?.telegramIds,
       userIds: options?.userIds,
+    });
+  }
+
+  async updatePaymentByStatus(
+    payment: Payment & { exchange: Exchange | null },
+    status: STATUS_EXCHANGE,
+    options?: { telegramIds?: string[]; userIds?: string[] },
+  ) {
+    const message = await this.telegramMessageService.updateUserMessagePayment(
+      `${payment?.exchange?.fromAmount || payment.fromAmount} ${payment?.exchange?.fromCurrency || payment.fromCurrency}`,
+      status,
+    );
+
+    this.sendMessages({
+      messageAdmin: message,
+      messageUser: message,
+      buttonAdmin: await this.telegramButtonService.goToAdmin(),
+      buttonUser: await this.telegramButtonService.goToAppHistory(),
+      telegramIds: options?.telegramIds,
+      userIds: options?.userIds,
+    });
+  }
+
+  async exchangePaymentCreated(
+    exchange: Exchange,
+    payment: Payment,
+    details?: {
+      paymentCurrency?: string;
+      paymentUrl?: string;
+      qrUrl?: string;
+      walletAddress?: string;
+    },
+  ) {
+    const message = await this.telegramMessageService.exchangePaymentCreated({
+      exchangeId: exchange.id,
+      externalId: exchange.externalId,
+      fromAmount: exchange.fromAmount,
+      fromCurrency: exchange.fromCurrency,
+      toAmount: exchange.toAmount,
+      toCurrency: exchange.toCurrency,
+      paymentCurrency: details?.paymentCurrency || payment.fromCurrency,
+      paymentUrl: details?.paymentUrl || payment.paymentUrl,
+      qrUrl: details?.qrUrl || payment.qrUrl,
+      walletAddress: details?.walletAddress || payment.walletAddress,
+    });
+
+    this.sendMessages({
+      messageAdmin: message,
+      messageUser: message,
+      buttonAdmin: await this.telegramButtonService.goToAdmin(),
+      buttonUser: await this.telegramButtonService.goToAppHistory(),
+      userIds: [exchange.userId],
     });
   }
 
