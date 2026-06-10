@@ -1,6 +1,7 @@
 import { BadRequestException } from "@nestjs/common";
-import { CURRENCIES, User } from "@prisma/client";
+import { User } from "@prisma/client";
 import { DEFAULT } from "src/shared/constants/default";
+import { CURRENCIES } from "src/shared/constants/currencies";
 import { v4 as uuidv4 } from "uuid";
 
 export const getCreateWithdrawBodyCrypto = (

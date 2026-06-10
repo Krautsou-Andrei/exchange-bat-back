@@ -1,6 +1,10 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import axios from "axios";
 import { Buffer } from "buffer";
+import {
+  ENV_KEYS,
+  PAYMENT_PROVIDERS,
+} from "src/shared/constants/currencies";
 
 type CreateRubPaymentParams = {
   externalId: string;
@@ -28,12 +32,12 @@ type RubPaymentProviderResponse = {
 @Injectable()
 export class RubPaymentProviderService {
   getProviderName() {
-    return "sbp.business";
+    return PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
   }
 
   getCallbackUrl() {
     return (
-      process.env.RUB_PAYMENT_CALLBACK_URL ||
+      process.env[ENV_KEYS.RUB_PAYMENT_CALLBACK_URL] ||
       `${this.getPublicApiUrl()}/api/exchange/payment/callback`
     );
   }
@@ -49,20 +53,24 @@ export class RubPaymentProviderService {
       id_order: params.externalId,
       CallbackUrl: params.callbackUrl,
     };
-    const auth = Buffer.from(
-      `${env.terminalName}:${env.terminalKey}`,
-    ).toString("base64");
+    const auth = Buffer.from(`${env.terminalName}:${env.terminalKey}`).toString(
+      "base64",
+    );
 
     try {
-      const response = await axios.post<Record<string, unknown>>(env.apiUrl, json, {
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": env.apiKeyAuth,
-          Authorization: `Basic ${auth}`,
+      const response = await axios.post<Record<string, unknown>>(
+        env.apiUrl,
+        json,
+        {
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": env.apiKeyAuth,
+            Authorization: `Basic ${auth}`,
+          },
+          timeout: Number(process.env[ENV_KEYS.RUB_PAYMENT_TIMEOUT_MS] || 15000),
         },
-        timeout: Number(process.env.RUB_PAYMENT_TIMEOUT_MS || 15000),
-      });
-
+      );
+console.log("response", response)
       return this.normalizeResponse(response.data);
     } catch (error) {
       console.error("[rub-payment] create payment failed", error);
@@ -85,7 +93,9 @@ export class RubPaymentProviderService {
     const status = this.firstString(data, ["Status", "status"]);
 
     if (!paymentUrl && !qrUrl && !paymentUrl2 && !qrUrl2) {
-      throw new BadRequestException("RUB payment provider returned no payment data");
+      throw new BadRequestException(
+        "RUB payment provider returned no payment data",
+      );
     }
 
     return {
@@ -104,25 +114,20 @@ export class RubPaymentProviderService {
   }
 
   private getEnv(): RubPaymentEnv {
-    const apiUrl = process.env.RUB_PAYMENT_API_URL?.trim();
-    const apiKeyAuth = process.env.RUB_PAYMENT_API_KEY_AUTH?.trim();
-    const terminalName = process.env.RUB_PAYMENT_TERMINAL_NAME?.trim();
-    const terminalKey = process.env.RUB_PAYMENT_TERMINAL_KEY?.trim();
+    const apiUrl = process.env[ENV_KEYS.RUB_PAYMENT_API_URL]?.trim();
+    const apiKeyAuth = process.env[ENV_KEYS.RUB_PAYMENT_API_KEY_AUTH]?.trim();
+    const terminalName = process.env[ENV_KEYS.RUB_PAYMENT_TERMINAL_NAME]?.trim();
+    const terminalKey = process.env[ENV_KEYS.RUB_PAYMENT_TERMINAL_KEY]?.trim();
 
     if (!apiUrl || !apiKeyAuth || !terminalName || !terminalKey) {
-      throw new BadRequestException(
-        "RUB payment env is not configured",
-      );
+      throw new BadRequestException("RUB payment env is not configured");
     }
 
     return { apiUrl, apiKeyAuth, terminalName, terminalKey };
   }
 
   private getPublicApiUrl() {
-    return (
-      process.env.PUBLIC_API_URL ||
-      ""
-    ).replace(/\/$/, "");
+    return (process.env.PUBLIC_API_URL || "").replace(/\/$/, "");
   }
 
   private getObject(source: Record<string, unknown>, key: string) {

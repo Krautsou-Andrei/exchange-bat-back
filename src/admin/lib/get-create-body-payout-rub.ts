@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from "uuid";
-import { User, CURRENCIES } from "@prisma/client";
+import { User } from "@prisma/client";
 import { ResponseRateDto } from "src/crypto/dto/response.dto";
+import { CURRENCIES } from "src/shared/constants/currencies";
 
 export const getCreateBodyPayoutRub = (
   user: User,

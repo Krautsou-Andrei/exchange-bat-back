@@ -1,4 +1,5 @@
 import { User } from "@prisma/client";
+import { CURRENCIES } from "src/shared/constants/currencies";
 
 type PaymentBalance = {
   userId: string;
@@ -16,6 +17,15 @@ type PayoutBalance = {
   };
 };
 
+type CurrencyBalance = Record<string, number>;
+
+const createEmptyBalance = (): CurrencyBalance =>
+  Object.values(CURRENCIES).reduce((balance, currency) => {
+    balance[currency] = 0;
+
+    return balance;
+  }, {} as CurrencyBalance);
+
 export const getUsersWithBalances = (
   users: User[],
   paymentSums: PaymentBalance[],
@@ -28,13 +38,13 @@ export const getUsersWithBalances = (
       const amount = sum._sum.toAmount || 0;
 
       if (!acc[userId]) {
-        acc[userId] = { USDT: 0, RUB: 0 };
+        acc[userId] = createEmptyBalance();
       }
 
       acc[userId][currency] = (acc[userId][currency] || 0) + amount;
       return acc;
     },
-    {} as Record<string, { USDT: number; RUB: number }>,
+    {} as Record<string, CurrencyBalance>,
   );
 
   const payoutSumsByUser = payoutSums.reduce(
@@ -44,23 +54,24 @@ export const getUsersWithBalances = (
       const amount = sum._sum.toAmount || 0;
 
       if (!acc[userId]) {
-        acc[userId] = { USDT: 0, RUB: 0 };
+        acc[userId] = createEmptyBalance();
       }
 
       acc[userId][currency] = (acc[userId][currency] || 0) + amount;
       return acc;
     },
-    {} as Record<string, { USDT: number; RUB: number }>,
+    {} as Record<string, CurrencyBalance>,
   );
 
   const usersWithTotals = users.map((user) => {
-    const userPayments = paymentSumsByUser[user.id] || { USDT: 0, RUB: 0 };
-    const userPayouts = payoutSumsByUser[user.id] || { USDT: 0, RUB: 0 };
+    const userPayments = paymentSumsByUser[user.id] || createEmptyBalance();
+    const userPayouts = payoutSumsByUser[user.id] || createEmptyBalance();
 
     return {
       ...user,
-      balanceUSDT: userPayments.USDT - userPayouts.USDT,
-      balanceRUB: userPayments.RUB - userPayouts.RUB,
+      balanceUSDT:
+        userPayments[CURRENCIES.USDT] - userPayouts[CURRENCIES.USDT],
+      balanceRUB: userPayments[CURRENCIES.RUB] - userPayouts[CURRENCIES.RUB],
     };
   });
 

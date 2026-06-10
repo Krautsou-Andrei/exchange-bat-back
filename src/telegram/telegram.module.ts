@@ -23,6 +23,7 @@ import { TelegramButtonService } from "src/shared/services/telegram-button.servi
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
         token: configService.get<string>("BOT_TOKEN")!,
+        launchOptions: false,
         middlewares: [session()],
         options: {
           telegram: {

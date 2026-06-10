@@ -9,6 +9,12 @@ import { NotificationService } from "src/notification/notification.service";
 import { PrismaService } from "src/prisma/prisma.service";
 import { RatesService } from "src/rates/rates.service";
 import {
+  CURRENCIES,
+  ENV_KEYS,
+  PAYMENT_PROVIDERS,
+} from "src/shared/constants/currencies";
+import { mapCallbackStatus } from "src/shared/lib/map-callback-status";
+import {
   CalculateExchangeDto,
   CreateExchangeDto,
   GetExchangeHistoryDto,
@@ -164,11 +170,11 @@ export class ExchangeService {
       return { exchange: updatedExchange, payment: createdPayment };
     });
 
-    if (dto.fromCurrency.toUpperCase() === "RUB") {
+    if (dto.fromCurrency.toUpperCase() === CURRENCIES.RUB) {
       return this.createRubPayment(exchange.id, payment.id);
     }
 
-    if (dto.fromCurrency.toUpperCase() === "USDT") {
+    if (dto.fromCurrency.toUpperCase() === CURRENCIES.USDT) {
       return this.createUsdtPayment(exchange.id, payment.id, userId);
     }
 
@@ -200,7 +206,7 @@ export class ExchangeService {
       throw new BadRequestException("Payment callback id is required");
     }
 
-    const status = this.mapCallbackStatus(
+    const status = mapCallbackStatus(
       this.firstString(body, [
         "Status",
         "status",
@@ -340,17 +346,19 @@ export class ExchangeService {
     paymentId: string,
     userId: string,
   ) {
-    const walletAddress = process.env.USDT_TRC20_WALLET_ADDRESS?.trim();
+    const walletAddress = process.env[ENV_KEYS.USDT_TRC20_WALLET_ADDRESS]?.trim();
 
     if (!walletAddress) {
       await this.markPaymentInitError(exchangeId, paymentId);
-      throw new BadRequestException("USDT_TRC20_WALLET_ADDRESS is not set");
+      throw new BadRequestException(
+        `${ENV_KEYS.USDT_TRC20_WALLET_ADDRESS} is not set`,
+      );
     }
 
     const updatedPayment = await this.prisma.payment.update({
       where: { id: paymentId },
       data: {
-        provider: "usdt-wallet",
+        provider: PAYMENT_PROVIDERS.USDT_WALLET,
         walletAddress,
         statusPayment: STATUS_EXCHANGE.WAIT_BANK,
       },
@@ -368,7 +376,7 @@ export class ExchangeService {
       updatedExchange,
       updatedPayment,
       {
-        paymentCurrency: "USDT",
+        paymentCurrency: CURRENCIES.USDT,
         walletAddress,
       },
     );
@@ -395,48 +403,6 @@ export class ExchangeService {
         data: { statusExchange: STATUS_EXCHANGE.ERROR_INIT },
       }),
     ]);
-  }
-
-  private mapCallbackStatus(status?: string): STATUS_EXCHANGE {
-    const normalizedStatus = status?.toUpperCase();
-
-    if (!normalizedStatus) {
-      return STATUS_EXCHANGE.IN_PROGRESS;
-    }
-
-    if (
-      ["OK", "SUCCESS", "SUCCEEDED", "PAID", "COMPLETED", "CONFIRMED"].includes(
-        normalizedStatus,
-      )
-    ) {
-      return STATUS_EXCHANGE.OK;
-    }
-
-    if (["CREATED", "PENDING", "PROCESSING", "WAITING"].includes(normalizedStatus)) {
-      return STATUS_EXCHANGE.WAIT_BANK;
-    }
-
-    if (["CANCELED", "CANCELLED", "FAILED", "DECLINED"].includes(normalizedStatus)) {
-      return STATUS_EXCHANGE.CANCELED;
-    }
-
-    if (["HOLD", "HELD"].includes(normalizedStatus)) {
-      return STATUS_EXCHANGE.HOLD;
-    }
-
-    if (["TIMEOUT", "EXPIRED"].includes(normalizedStatus)) {
-      return STATUS_EXCHANGE.TIMEOUT;
-    }
-
-    if (["ERROR_BANK", "BANK_ERROR"].includes(normalizedStatus)) {
-      return STATUS_EXCHANGE.ERROR_BANK;
-    }
-
-    if (["ERROR_ANTIFRAUD", "ANTIFRAUD_ERROR"].includes(normalizedStatus)) {
-      return STATUS_EXCHANGE.ERROR_ANTIFRAUD;
-    }
-
-    return STATUS_EXCHANGE.IN_PROGRESS;
   }
 
   private firstString(source: PaymentCallbackBody, keys: string[]) {

@@ -9,6 +9,7 @@ import {
   Update,
 } from "nestjs-telegraf";
 import { AuthService } from "src/auth/auth.service";
+import { ENV_KEYS } from "src/shared/constants/currencies";
 import { BUTTONS_TELEGRAM } from "src/shared/lib/buttons-telegram";
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
@@ -40,7 +41,36 @@ export class TelegramUpdate implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    this.bot.botInfo = this.getLocalBotInfo() as any;
     await this.configureBotProfile();
+    this.launchBot();
+  }
+
+  private getLocalBotInfo() {
+    const botTokenId = process.env.BOT_TOKEN?.split(":")[0];
+    const id = Number(process.env[ENV_KEYS.TELEGRAM_BOT_ID] || botTokenId || 0);
+
+    return {
+      id,
+      is_bot: true as const,
+      first_name:
+        process.env[ENV_KEYS.TELEGRAM_BOT_FIRST_NAME] || "Exchange bot",
+      username:
+        process.env[ENV_KEYS.TELEGRAM_BOT_USERNAME] || "exchange_bot",
+      can_join_groups: true,
+      can_read_all_group_messages: false,
+      supports_inline_queries: false,
+    };
+  }
+
+  private launchBot() {
+    if (process.env.TELEGRAM_BOT_LAUNCH_DISABLED === "true") {
+      return;
+    }
+
+    void this.bot
+      .launch({ dropPendingUpdates: true })
+      .catch((error) => console.error("Failed to launch Telegram bot", error));
   }
 
   private limitTelegramDescription(text: string) {

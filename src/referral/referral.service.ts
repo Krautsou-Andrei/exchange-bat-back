@@ -1,8 +1,9 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
-import { CURRENCIES, Exchange, User } from "@prisma/client";
+import { Exchange, User } from "@prisma/client";
 
 import { NotificationService } from "src/notification/notification.service";
+import { CURRENCIES } from "src/shared/constants/currencies";
 
 @Injectable()
 export class ReferralService {
