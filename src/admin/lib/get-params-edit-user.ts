@@ -1,9 +1,9 @@
-import { User } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 import { UpdateUserDto } from "../dto/update-user-dto";
 
 export const getParamsEditUser = (dto: UpdateUserDto) => {
-  const dataToUpdate: Partial<User> = {};
+  const dataToUpdate: Prisma.UserUpdateInput = {};
 
   if (dto.accountId) {
     dataToUpdate.accountId = dto.accountId;

@@ -46,7 +46,9 @@ export class UserService {
     private readonly notification: NotificationService,
     private uploadService: UploadService,
   ) {
-    this.startCheckClient();
+    if (process.env.ALTUN_VERIFICATION_POLLING_ENABLED === "true") {
+      this.startCheckClient();
+    }
   }
 
   async startCheckClient() {

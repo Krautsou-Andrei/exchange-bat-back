@@ -1,7 +1,8 @@
 import { PrismaClient } from "@prisma/client";
 import * as argon2 from "argon2";
+import { createPrismaAdapter } from "../prisma/prisma-adapter";
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({ adapter: createPrismaAdapter() });
 
 const createAdmin = async (
   username: string,

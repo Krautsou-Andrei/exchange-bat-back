@@ -7,6 +7,7 @@ import {
   Post,
   Query,
   Request,
+  Res,
   UploadedFiles,
   UseInterceptors,
 } from "@nestjs/common";
@@ -24,6 +25,7 @@ import { BadResponseDto } from "src/shared/dto/badResponseDto";
 import { UserService } from "./user.service";
 import { User } from "@prisma/client";
 import { CreateClientRequestDto } from "./dto/create-client.dto";
+import { DiditVerificationService } from "./didit-verification.service";
 
 import { UploadService } from "src/upload/upload.service";
 
@@ -34,6 +36,7 @@ import { GetUserReferralPaymentsDto } from "./dto/get-user-referral-payments.dto
 import { PublicRoute } from "src/auth/decorators/public-route.decorator";
 import { NotificationService } from "src/notification/notification.service";
 import { getErrorMessage } from "src/shared/lib/get-error-message";
+import { Response } from "express";
 
 @Controller("users")
 @ApiTags("users")
@@ -43,6 +46,7 @@ export class UserController {
     private readonly userService: UserService,
     private readonly uploadService: UploadService,
     private readonly notification: NotificationService,
+    private readonly diditVerificationService: DiditVerificationService,
   ) {}
 
   @Get()
@@ -246,6 +250,39 @@ export class UserController {
         error: errorMessage,
       });
     }
+  }
+
+  @Post("/verification/didit/session")
+  async createDiditVerificationSession(@Request() request: Request) {
+    const user: User = request["currentUser"];
+
+    return this.diditVerificationService.createSession(user);
+  }
+
+  @Post("/verification/didit/sync")
+  async syncDiditVerification(@Request() request: Request) {
+    const user: User = request["currentUser"];
+
+    return this.diditVerificationService.syncUser(user);
+  }
+
+  @PublicRoute()
+  @Get("/verification/didit/callback")
+  async diditVerificationGetCallback(
+    @Query() query: Record<string, unknown>,
+    @Res() response: Response,
+  ) {
+    await this.diditVerificationService.handleCallback(query);
+
+    return response.redirect(
+      `${(process.env.APP_URL || "").replace(/\/$/, "")}/verification?didit=done`,
+    );
+  }
+
+  @PublicRoute()
+  @Post("/verification/didit/callback")
+  async diditVerificationPostCallback(@Body() body: Record<string, unknown>) {
+    return this.diditVerificationService.handleCallback(body);
   }
 
   @Post("/create-withdraw-usdt")

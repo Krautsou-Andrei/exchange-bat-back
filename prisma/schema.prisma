@@ -4,7 +4,6 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 model Admin {
@@ -36,6 +35,10 @@ model User {
   selfiePhoto       String?
   passportPhoto     String?
   verifyPhones      String[] @default([])
+  diditSessionId    String?
+  diditSessionUrl   String?
+  diditStatus       String?
+  diditPayload      Json?
   altunWallet       String?
   wallet            String?
   error             String?
