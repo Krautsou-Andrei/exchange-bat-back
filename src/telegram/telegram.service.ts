@@ -33,4 +33,68 @@ export class TelegramService {
 
     await this.bot.telegram.sendMessage(userId, message, options);
   }
+
+  async createForumTopic(chatId: string, name: string) {
+    return this.bot.telegram.createForumTopic(
+      this.normalizeTelegramGroupChatId(chatId),
+      name,
+    );
+  }
+
+  async sendMessageToThread(
+    chatId: string,
+    messageThreadId: number,
+    message: string,
+  ) {
+    await this.bot.telegram.sendMessage(
+      this.normalizeTelegramGroupChatId(chatId),
+      message,
+      {
+        message_thread_id: messageThreadId,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+      } as any,
+    );
+  }
+
+  async copyMessage(
+    targetChatId: string,
+    sourceChatId: string | number,
+    messageId: number,
+    messageThreadId?: number,
+  ) {
+    const options = messageThreadId
+      ? { message_thread_id: messageThreadId }
+      : {};
+    const target = messageThreadId
+      ? this.normalizeTelegramGroupChatId(targetChatId)
+      : this.normalizeTelegramChatId(targetChatId);
+
+    await this.bot.telegram.copyMessage(
+      target,
+      sourceChatId,
+      messageId,
+      options as any,
+    );
+  }
+
+  normalizeTelegramChatId(chatId: string) {
+    return chatId
+      .trim()
+      .replace(/^['"]+|['"]+$/g, "")
+      .replace(/\s/g, "");
+  }
+
+  normalizeTelegramGroupChatId(chatId: string) {
+    const normalized = chatId
+      .trim()
+      .replace(/^['"]+|['"]+$/g, "")
+      .replace(/\s/g, "");
+
+    if (/^\d{10,}$/.test(normalized)) {
+      return `-100${normalized}`;
+    }
+
+    return normalized;
+  }
 }

@@ -80,15 +80,16 @@ export class TransactionService {
         commission: dto.commission,
         wallet_from: dto.walletFrom,
         wallet_to: dto.walletTo,
-        address_from: dto.addressFrom,
         address_to: dto.addressTo,
         status: STATUS_EXCHANGE.IN_PROGRESS,
       },
     });
 
-    // await this.notification.exchangePaymentCreated(createdTransaction, payment, {
-    //   paymentCurrency: dto.fromCurrency,
-    // });
+    await this.notification
+      .transactionCreated(createdTransaction, user)
+      .catch((error) => {
+        console.error("Failed to send transaction notification", error);
+      });
 
     return {
       data: createdTransaction,
@@ -118,7 +119,6 @@ export class TransactionService {
         commission: dto.commission,
         wallet_from: dto.wallet_from,
         wallet_to: dto.wallet_to,
-        address_from: dto.address_from,
         address_to: dto.address_to,
         status: dto.status,
       },
@@ -221,7 +221,6 @@ export class TransactionService {
         commission: dto.commission,
         wallet_from: dto.wallet_from,
         wallet_to: dto.wallet_to,
-        address_from: dto.address_from,
         address_to: dto.address_to,
         status: dto.status,
       },

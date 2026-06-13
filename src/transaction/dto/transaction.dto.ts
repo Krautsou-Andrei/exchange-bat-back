@@ -40,9 +40,6 @@ export class CreateTransactionDto {
   walletTo!: string;
 
   @IsString()
-  addressFrom!: string;
-
-  @IsString()
   addressTo!: string;
 }
 
@@ -76,10 +73,6 @@ export class UpdateTransactionDto {
   @IsOptional()
   @IsString()
   wallet_to?: string;
-
-  @IsOptional()
-  @IsString()
-  address_from?: string;
 
   @IsOptional()
   @IsString()

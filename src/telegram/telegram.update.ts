@@ -13,8 +13,10 @@ import { ENV_KEYS } from "src/shared/constants/currencies";
 import { BUTTONS_TELEGRAM } from "src/shared/lib/buttons-telegram";
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
+import { PrismaService } from "src/prisma/prisma.service";
 import { UserService } from "src/user/user.service";
 import { Context, Telegraf } from "telegraf";
+import { TelegramService } from "./telegram.service";
 
 type StartContext = Context & {
   payload?: string;
@@ -38,6 +40,8 @@ export class TelegramUpdate implements OnModuleInit {
     private readonly userService: UserService,
     private readonly telegramMessageService: TelegramMessageService,
     private readonly telegramButtonService: TelegramButtonService,
+    private readonly telegramService: TelegramService,
+    private readonly prisma: PrismaService,
   ) {}
 
   async onModuleInit() {
@@ -55,8 +59,7 @@ export class TelegramUpdate implements OnModuleInit {
       is_bot: true as const,
       first_name:
         process.env[ENV_KEYS.TELEGRAM_BOT_FIRST_NAME] || "Exchange bot",
-      username:
-        process.env[ENV_KEYS.TELEGRAM_BOT_USERNAME] || "exchange_bot",
+      username: process.env[ENV_KEYS.TELEGRAM_BOT_USERNAME] || "exchange_bot",
       can_join_groups: true,
       can_read_all_group_messages: false,
       supports_inline_queries: false,
@@ -76,7 +79,9 @@ export class TelegramUpdate implements OnModuleInit {
   private limitTelegramDescription(text: string) {
     const maxLength = 512;
 
-    return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
+    return text.length > maxLength
+      ? `${text.slice(0, maxLength - 3)}...`
+      : text;
   }
 
   private async configureBotProfile() {
@@ -94,7 +99,11 @@ export class TelegramUpdate implements OnModuleInit {
     }
   }
 
-  private async sendMainMenu(ctx: Context, telegramId: number, appUrl?: string) {
+  private async sendMainMenu(
+    ctx: Context,
+    telegramId: number,
+    appUrl?: string,
+  ) {
     const includeAdminButton =
       await this.authService.canAccessAdminByTelegramId(telegramId.toString());
 
@@ -207,6 +216,30 @@ export class TelegramUpdate implements OnModuleInit {
     });
   }
 
+  @Command("chatid")
+  async chatIdCommand(@Ctx() ctx: Context) {
+    const message = ctx.message as any;
+    const envChatId = process.env.TELEGRAM_ADMIN_CHAT_ID
+      ? this.telegramService.normalizeTelegramGroupChatId(
+          process.env.TELEGRAM_ADMIN_CHAT_ID,
+        )
+      : "not set";
+
+    await ctx.telegram.sendMessage(
+      ctx.chat!.id,
+      [
+        `chat_id: <code>${ctx.chat!.id}</code>`,
+        `chat_type: <code>${ctx.chat!.type}</code>`,
+        `message_thread_id: <code>${message?.message_thread_id || "-"}</code>`,
+        `TELEGRAM_ADMIN_CHAT_ID: <code>${envChatId}</code>`,
+      ].join("\n"),
+      {
+        parse_mode: "HTML",
+        message_thread_id: message?.message_thread_id,
+      } as any,
+    );
+  }
+
   @On("contact")
   async onContact(@Ctx() ctx: ContactContext) {
     if (!ctx.from || !ctx.message?.contact?.phone_number) {
@@ -272,5 +305,87 @@ export class TelegramUpdate implements OnModuleInit {
         },
       );
     }
+  }
+
+  @On("message")
+  async onMessage(@Ctx() ctx: Context) {
+    const message = ctx.message as any;
+
+    if (!ctx.chat || !ctx.from || !message?.message_id || ctx.from.is_bot) {
+      return;
+    }
+
+    if (message.contact || message.text?.startsWith("/")) {
+      return;
+    }
+
+    if (
+      message.forum_topic_created ||
+      message.forum_topic_edited ||
+      message.forum_topic_closed ||
+      message.forum_topic_reopened
+    ) {
+      return;
+    }
+
+    await this.routeAdminTopicMessage(ctx, message);
+    await this.routeUserPrivateMessage(ctx, message);
+  }
+
+  private async routeAdminTopicMessage(ctx: Context, message: any) {
+    const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID
+      ? this.telegramService.normalizeTelegramGroupChatId(
+          process.env.TELEGRAM_ADMIN_CHAT_ID,
+        )
+      : undefined;
+    const chatId = ctx.chat?.id.toString();
+    const messageThreadId = message.message_thread_id;
+
+    if (!adminChatId || chatId !== adminChatId || !messageThreadId) {
+      return;
+    }
+
+    const topic = await this.prisma.userSupportTopic.findFirst({
+      where: {
+        adminChatId,
+        messageThreadId,
+      },
+    });
+
+    if (!topic) {
+      return;
+    }
+
+    await this.telegramService.copyMessage(
+      topic.telegramId,
+      ctx.chat!.id,
+      message.message_id,
+    );
+  }
+
+  private async routeUserPrivateMessage(ctx: Context, message: any) {
+    if (ctx.chat?.type !== "private") {
+      return;
+    }
+
+    const topic = await this.prisma.userSupportTopic.findFirst({
+      where: {
+        telegramId: ctx.from!.id.toString(),
+      },
+      orderBy: {
+        createdAt: "desc",
+      },
+    });
+
+    if (!topic) {
+      return;
+    }
+
+    await this.telegramService.copyMessage(
+      topic.adminChatId,
+      ctx.chat.id,
+      message.message_id,
+      topic.messageThreadId,
+    );
   }
 }

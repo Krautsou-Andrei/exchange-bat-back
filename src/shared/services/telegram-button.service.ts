@@ -79,35 +79,37 @@ export class TelegramButtonService {
   }
 
   async mainMenu(appUrl?: string, includeAdminButton = false) {
-    const keyboard: Array<Array<InlineWebAppButton | Record<string, string>>> = [
+    const keyboard: Array<Array<InlineWebAppButton | Record<string, string>>> =
       [
-        {
-          text: "Курс валют",
-          callback_data: "menu_exchange_rate",
-        },
-        {
-          text: "О нас",
-          callback_data: "menu_about",
-        },
-      ],
-      [await this.getInlineWebAppButton("OPEN_MINI_APP", appUrl)],
-      [
-        {
-          text: "Рус / EN",
-          callback_data: "menu_language",
-        },
-        {
-          text: "Рефка",
-          callback_data: "menu_referral",
-        },
-      ],
-      [
-        {
-          text: "Мои заявки",
-          callback_data: "menu_requests",
-        },
-      ],
-    ];
+        [
+          {
+            text: "Курс валют",
+            callback_data: "menu_exchange_rate",
+          },
+          {
+            text: "О нас",
+            callback_data: "menu_about",
+          },
+        ],
+        [await this.getInlineWebAppButton("OPEN_MINI_APP", appUrl)],
+        [await this.getInlineWebAppButton("OPEN_APP_TRANSACTIONS")],
+        [
+          {
+            text: "Рус / EN",
+            callback_data: "menu_language",
+          },
+          {
+            text: "Рефка",
+            callback_data: "menu_referral",
+          },
+        ],
+        [
+          {
+            text: "Мои заявки",
+            callback_data: "menu_requests",
+          },
+        ],
+      ];
 
     if (includeAdminButton) {
       keyboard.push([await this.getInlineWebAppButton("OPEN_ADMIN")]);

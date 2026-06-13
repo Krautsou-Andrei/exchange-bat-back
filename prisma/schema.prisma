@@ -70,6 +70,7 @@ model User {
   telegramAuthSessions TelegramAuthSession[]
   phoneAuthCodes       PhoneAuthCode[]
   transactions         Transaction[]
+  supportTopics        UserSupportTopic[]
 }
 
 model CurrencyRate {
@@ -280,7 +281,6 @@ model Transaction {
   currency_from String
   currency_to   String
   address_to    String
-  address_from  String
   status        STATUS_EXCHANGE   @default(IN_PROGRESS)
   txHash        String?
 
@@ -288,6 +288,22 @@ model Transaction {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model UserSupportTopic {
+  id              String   @id @default(cuid())
+  userId          String
+  telegramId      String
+  adminChatId     String
+  messageThreadId Int
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([adminChatId, userId])
+  @@unique([adminChatId, messageThreadId])
+  @@index([telegramId])
 }
 
 enum TRANSACTIONS_TYPE {

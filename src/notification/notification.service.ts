@@ -6,6 +6,7 @@ import {
   Payout,
   START_VERIFY,
   STATUS_EXCHANGE,
+  Transaction,
   User,
 } from "@prisma/client";
 import { SendMessagesDto } from "./dto/send-messages.dto";
@@ -35,10 +36,11 @@ export class NotificationService {
     status: number,
     options?: { telegramIds?: string[]; userIds?: string[] },
   ) {
-    const messageAdmin = await this.telegramMessageService.updateUserMessagePayment(
-      `${payment?.exchange?.fromAmount} ${payment?.exchange?.fromCurrency}`,
-      STATUS_EXCHANGE_DTO[status],
-    );
+    const messageAdmin =
+      await this.telegramMessageService.updateUserMessagePayment(
+        `${payment?.exchange?.fromAmount} ${payment?.exchange?.fromCurrency}`,
+        STATUS_EXCHANGE_DTO[status],
+      );
     this.sendMessages({
       messageAdmin,
       messageUser: messageAdmin,
@@ -101,6 +103,21 @@ export class NotificationService {
     });
   }
 
+  async transactionCreated(transaction: Transaction, user: User) {
+    const messageAdmin = this.formatTransactionCreatedAdmin(transaction, user);
+    const messageUser = this.formatTransactionCreatedUser(transaction);
+
+    await this.createTransactionSupportTopic(transaction, user, messageAdmin);
+
+    this.sendMessages({
+      messageAdmin,
+      messageUser,
+      buttonAdmin: await this.telegramButtonService.goToAdmin(),
+      buttonUser: await this.telegramButtonService.goToAppHistory(),
+      userIds: [transaction.userId],
+    });
+  }
+
   async updatePayout(
     amount: number,
     payout: Payout,
@@ -137,10 +154,11 @@ export class NotificationService {
     options?: { telegramIds?: string[]; userIds?: string[] },
   ) {
     this.sendMessages({
-      messageAdmin: await this.telegramMessageService.updateAdminMessageVerification(
-        status,
-        user,
-      ),
+      messageAdmin:
+        await this.telegramMessageService.updateAdminMessageVerification(
+          status,
+          user,
+        ),
       messageUser:
         await this.telegramMessageService.updateUserMessageVerification(status),
       buttonAdmin: await this.telegramButtonService.goToAdmin(),
@@ -176,7 +194,10 @@ export class NotificationService {
     });
   }
 
-  async inviteReferral(options?: { telegramIds?: string[]; userIds?: string[] }) {
+  async inviteReferral(options?: {
+    telegramIds?: string[];
+    userIds?: string[];
+  }) {
     this.sendMessages({
       messageUser: await this.telegramMessageService.inviter(),
       buttonUser: await this.telegramButtonService.goToApp(),
@@ -237,5 +258,111 @@ export class NotificationService {
         );
       }
     }
+  }
+
+  private async createTransactionSupportTopic(
+    transaction: Transaction,
+    user: User,
+    messageAdmin: string,
+  ) {
+    const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID
+      ? this.telegram.normalizeTelegramGroupChatId(
+          process.env.TELEGRAM_ADMIN_CHAT_ID,
+        )
+      : undefined;
+
+    if (!adminChatId || !user.telegramId) {
+      return;
+    }
+
+    const existingTopic = await this.prisma.userSupportTopic.findUnique({
+      where: {
+        adminChatId_userId: {
+          adminChatId,
+          userId: user.id,
+        },
+      },
+    });
+
+    if (existingTopic) {
+      await this.telegram.sendMessageToThread(
+        adminChatId,
+        existingTopic.messageThreadId,
+        messageAdmin,
+      );
+      return;
+    }
+
+    try {
+      const topic = await this.telegram.createForumTopic(
+        adminChatId,
+        this.formatTopicName(user),
+      );
+
+      const messageThreadId = (topic as any).message_thread_id;
+
+      if (!messageThreadId) {
+        return;
+      }
+
+      await this.prisma.userSupportTopic.create({
+        data: {
+          userId: transaction.userId,
+          telegramId: user.telegramId,
+          adminChatId,
+          messageThreadId,
+        },
+      });
+
+      await this.telegram.sendMessageToThread(
+        adminChatId,
+        messageThreadId,
+        `${messageAdmin}\n\nОтветьте в этом топике, чтобы отправить сообщение пользователю через бота.`,
+      );
+    } catch (error) {
+      console.error(
+        `Failed to create transaction support topic for chat ${adminChatId}`,
+        error,
+      );
+    }
+  }
+
+  private formatTopicName(user: User) {
+    return (
+      user.username ? `@${user.username}` : user.telegramId || user.id
+    ).slice(0, 128);
+  }
+
+  private formatTransactionCreatedAdmin(transaction: Transaction, user: User) {
+    return [
+      "<b>Новый перевод</b>",
+      `ID: <code>${this.escapeHtml(transaction.id)}</code>`,
+      `Пользователь: ${this.escapeHtml(user.username ? `@${user.username}` : user.id)}`,
+      `Telegram ID: ${this.escapeHtml(user.telegramId || "не привязан")}`,
+      `Сумма: ${transaction.amount} ${this.escapeHtml(transaction.currency_from)} -> ${this.escapeHtml(transaction.currency_to)}`,
+      `Комиссия: ${transaction.commission}`,
+      `Кошелек отправителя: <code>${this.escapeHtml(transaction.wallet_from)}</code>`,
+      `Кошелек получателя: <code>${this.escapeHtml(transaction.wallet_to)}</code>`,
+      `Адрес получателя: <code>${this.escapeHtml(transaction.address_to)}</code>`,
+      `Статус: ${this.escapeHtml(transaction.status)}`,
+    ].join("\n");
+  }
+
+  private formatTransactionCreatedUser(transaction: Transaction) {
+    return [
+      "<b>Ваш перевод создан</b>",
+      `ID: <code>${this.escapeHtml(transaction.id)}</code>`,
+      `Сумма: ${transaction.amount} ${this.escapeHtml(transaction.currency_from)} -> ${this.escapeHtml(transaction.currency_to)}`,
+      `Статус: ${this.escapeHtml(transaction.status)}`,
+      "",
+      "Администратор получил заявку и сможет написать вам здесь через бота.",
+    ].join("\n");
+  }
+
+  private escapeHtml(value: string) {
+    return value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
   }
 }

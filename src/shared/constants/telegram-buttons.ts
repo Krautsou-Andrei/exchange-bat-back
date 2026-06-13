@@ -29,6 +29,11 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     text: "Открыть историю",
     url: `${DEFAULT_APP_URL}/history`,
   },
+  OPEN_APP_TRANSACTIONS: {
+    label: "Открыть переводы между биржами",
+    text: "Переводы между биржами",
+    url: `${DEFAULT_APP_URL}/transactions`,
+  },
   OPEN_APP_PROFILE: {
     label: "Открыть профиль",
     text: "Открыть профиль",
