@@ -7,12 +7,12 @@ datasource db {
 }
 
 model Admin {
-  id       String      @id @default(uuid())
-  username String      @unique
-  password String
-  telegramId String?   @unique
-  phone    String?
-  role     ADMIN_ROLES @default(ADMIN)
+  id         String      @id @default(uuid())
+  username   String      @unique
+  password   String
+  telegramId String?     @unique
+  phone      String?
+  role       ADMIN_ROLES @default(ADMIN)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -66,9 +66,10 @@ model User {
   payments Payment[]
   payouts  Payout[]
 
-  referralPayments Referral_Payment[]
+  referralPayments     Referral_Payment[]
   telegramAuthSessions TelegramAuthSession[]
-  phoneAuthCodes PhoneAuthCode[]
+  phoneAuthCodes       PhoneAuthCode[]
+  transactions         Transaction[]
 }
 
 model CurrencyRate {
@@ -116,7 +117,7 @@ model TelegramAuthSession {
   createdAt  DateTime                  @default(now())
   updatedAt  DateTime                  @updatedAt
 
-  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([telegramId, status])
   @@index([userId, status])
@@ -124,16 +125,16 @@ model TelegramAuthSession {
 }
 
 model PhoneAuthCode {
-  id         String              @id @default(cuid())
-  userId     String?
-  phone      String
-  refCode    String?
-  codeHash   String
-  expiresAt  DateTime
-  attempts   Int                 @default(0)
-  status     PhoneAuthCodeStatus @default(PENDING)
-  createdAt  DateTime            @default(now())
-  updatedAt  DateTime            @updatedAt
+  id        String              @id @default(cuid())
+  userId    String?
+  phone     String
+  refCode   String?
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int                 @default(0)
+  status    PhoneAuthCodeStatus @default(PENDING)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
@@ -165,37 +166,37 @@ model Exchange {
   commission           String?
   commissionBlockChein String?
 
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @updatedAt
-  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  payment         Payment?          @relation(fields: [paymentId], references: [id])
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payment          Payment?           @relation(fields: [paymentId], references: [id])
   referralPayments Referral_Payment[]
-  payouts         Payout[]
+  payouts          Payout[]
 
   @@index([userId])
 }
 
 model Payment {
-  id           String        @id @default(cuid())
-  paymentId    String?
+  id                String        @id @default(cuid())
+  paymentId         String?
   providerPaymentId String?
-  externalId   String        @unique
-  exchangeId   String
-  userId       String
-  type         TYPE_EXCHANGE
-  fromCurrency String
-  toCurrency   String
-  fromAmount   Float
-  toAmount     Float
+  externalId        String        @unique
+  exchangeId        String
+  userId            String
+  type              TYPE_EXCHANGE
+  fromCurrency      String
+  toCurrency        String
+  fromAmount        Float
+  toAmount          Float
 
-  rate        String?
-  altunWallet String?
-  provider    String?
-  paymentMethod String?
-  paymentUrl  String?
-  qrUrl       String?
-  walletAddress String?
-  callbackUrl String?
+  rate            String?
+  altunWallet     String?
+  provider        String?
+  paymentMethod   String?
+  paymentUrl      String?
+  qrUrl           String?
+  walletAddress   String?
+  callbackUrl     String?
   providerPayload Json?
   callbackPayload Json?
 
@@ -266,6 +267,30 @@ model Withdraw {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model Transaction {
+  id            String            @id @default(cuid())
+  userId        String
+  type          TRANSACTIONS_TYPE @default(WALLET_TO_WALLET)
+  amount        Float
+  wallet_to     String
+  wallet_from   String
+  currency_from String
+  currency_to   String
+  address_to    String
+  address_from  String
+  status        STATUS_EXCHANGE   @default(IN_PROGRESS)
+  txHash        String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum TRANSACTIONS_TYPE {
+  WALLET_TO_WALLET
 }
 
 enum STATUS_USER {

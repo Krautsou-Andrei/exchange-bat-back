@@ -37,6 +37,11 @@ import { UpsertTelegramMessageDto } from "./dto/upsert-telegram-message.dto";
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 import { UpsertTelegramButtonDto } from "./dto/upsert-telegram-button.dto";
 import { CreateAdminDto, UpdateAdminDto } from "./dto/upsert-admin.dto";
+import { TransactionService } from "src/transaction/transaction.service";
+import {
+  GetTransactionsDto,
+  UpdateTransactionDto,
+} from "src/transaction/dto/transaction.dto";
 
 @Controller("admin")
 export class AdminController {
@@ -45,6 +50,7 @@ export class AdminController {
     private readonly ratesService: RatesService,
     private readonly telegramMessageService: TelegramMessageService,
     private readonly telegramButtonService: TelegramButtonService,
+    private readonly transactionService: TransactionService,
   ) {}
 
   @Get()
@@ -297,57 +303,6 @@ export class AdminController {
     throw new MethodNotAllowedException("Telegram buttons cannot be deleted");
   }
 
-  @Get("/:adminId")
-  @Roles(ROLE.SUPER_ADMIN)
-  async getAdminById(@Param("adminId") adminId: string) {
-    try {
-      return await this.adminService.getAdminById(adminId);
-    } catch (error) {
-      const errorMessage = getErrorMessage(error);
-
-      return {
-        success: false,
-        message: "Ошибка при получении админа",
-        error: errorMessage,
-      };
-    }
-  }
-
-  @Put("/:adminId")
-  @Roles(ROLE.SUPER_ADMIN)
-  async editAdmin(
-    @Param("adminId") adminId: string,
-    @Body() dto: UpdateAdminDto,
-  ) {
-    try {
-      return await this.adminService.editAdmin(adminId, dto);
-    } catch (error) {
-      const errorMessage = getErrorMessage(error);
-
-      throw new BadRequestException({
-        success: false,
-        message: "Ошибка при редактировании админа",
-        error: errorMessage,
-      });
-    }
-  }
-
-  @Delete("/:adminId")
-  @Roles(ROLE.SUPER_ADMIN)
-  async deleteAdmin(@Param("adminId") adminId: string) {
-    try {
-      return await this.adminService.deleteAdmin(adminId);
-    } catch (error) {
-      const errorMessage = getErrorMessage(error);
-
-      throw new BadRequestException({
-        success: false,
-        message: "Ошибка при удалении админа",
-        error: errorMessage,
-      });
-    }
-  }
-
   @Get("/exchange/:exchangeId")
   @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
   async getExchange(@Param("exchangeId") exchangeId: string) {
@@ -452,6 +407,130 @@ export class AdminController {
         message: "Ошибка при удалении пользователя",
         error: errorMessage,
       };
+    }
+  }
+  @Get("transactions")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async getAllTransactions(@Query() query: GetTransactionsDto) {
+    const filter: any = {};
+    if (query.id) filter.id = query.id;
+    if (query.userId) filter.userId = query.userId;
+    if (query.type) filter.type = query.type;
+
+    try {
+      return await this.transactionService.findAllAdmin(
+        Number(query.page) || 1,
+        Number(query.limit) || 10,
+        filter,
+      );
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+      return {
+        success: false,
+        message: "Ошибка при получении транзакций",
+        error: errorMessage,
+      };
+    }
+  }
+
+  @Get("transactions/:id")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async getTransaction(@Param("id") id: string) {
+    try {
+      return await this.transactionService.findOneAdmin(id);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка при получении транзакции",
+        error: errorMessage,
+      });
+    }
+  }
+
+  @Put("transactions/:id")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async updateTransaction(
+    @Param("id") id: string,
+    @Body() dto: UpdateTransactionDto,
+  ) {
+    try {
+      const updated = await this.transactionService.updateAdmin(id, dto);
+      return { success: true, data: updated };
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка при обновлении транзакции",
+        error: errorMessage,
+      });
+    }
+  }
+
+  @Delete("transactions/:id")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async deleteTransaction(@Param("id") id: string) {
+    try {
+      const result = await this.transactionService.deleteAdmin(id);
+      return { success: true, ...result };
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка при удалении транзакции",
+        error: errorMessage,
+      });
+    }
+  }
+
+  @Get("/:adminId")
+  @Roles(ROLE.SUPER_ADMIN)
+  async getAdminById(@Param("adminId") adminId: string) {
+    try {
+      return await this.adminService.getAdminById(adminId);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      return {
+        success: false,
+        message: "Ошибка при получении админа",
+        error: errorMessage,
+      };
+    }
+  }
+
+  @Put("/:adminId")
+  @Roles(ROLE.SUPER_ADMIN)
+  async editAdmin(
+    @Param("adminId") adminId: string,
+    @Body() dto: UpdateAdminDto,
+  ) {
+    try {
+      return await this.adminService.editAdmin(adminId, dto);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка при редактировании админа",
+        error: errorMessage,
+      });
+    }
+  }
+
+  @Delete("/:adminId")
+  @Roles(ROLE.SUPER_ADMIN)
+  async deleteAdmin(@Param("adminId") adminId: string) {
+    try {
+      return await this.adminService.deleteAdmin(adminId);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка при удалении админа",
+        error: errorMessage,
+      });
     }
   }
 }

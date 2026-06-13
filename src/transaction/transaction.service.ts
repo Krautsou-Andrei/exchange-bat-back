@@ -1,0 +1,241 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { STATUS_EXCHANGE, TRANSACTIONS_TYPE } from "@prisma/client";
+import { randomUUID } from "crypto";
+import { NotificationService } from "src/notification/notification.service";
+import { PrismaService } from "src/prisma/prisma.service";
+
+import {
+  CreateTransactionDto,
+  GetTransactionHistoryDto,
+  UpdateTransactionDto,
+} from "./dto/transaction.dto";
+
+@Injectable()
+export class TransactionService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notification: NotificationService,
+  ) {}
+
+  async findMyHistory(userId: string, query: GetTransactionHistoryDto) {
+    const page = this.normalizePaginationValue(query.page, 1);
+    const limit = this.normalizePaginationValue(query.limit, 10);
+    const skip = (page - 1) * limit;
+    const where = { userId };
+
+    const [data, total] = await Promise.all([
+      this.prisma.transaction.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: "desc" },
+      }),
+      this.prisma.transaction.count({ where }),
+    ]);
+
+    return {
+      data,
+      meta: {
+        total,
+        page,
+        limit,
+      },
+    };
+  }
+
+  async findMyOne(userId: string, id: string) {
+    const transaction = await this.prisma.transaction.findFirst({
+      where: { id, userId },
+    });
+
+    if (!transaction) {
+      throw new NotFoundException("Transaction was not found");
+    }
+
+    return { data: transaction };
+  }
+
+  async create(userId: string, dto: CreateTransactionDto) {
+    const transactionId = randomUUID();
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new BadRequestException("User not found");
+    }
+
+    const createdTransaction = await this.prisma.transaction.create({
+      data: {
+        id: transactionId,
+        userId,
+        type: dto.type || TRANSACTIONS_TYPE.WALLET_TO_WALLET,
+        currency_from: dto.fromCurrency,
+        currency_to: dto.toCurrency,
+        amount: dto.amount,
+        wallet_from: dto.walletFrom,
+        wallet_to: dto.walletTo,
+        address_from: dto.addressFrom,
+        address_to: dto.addressTo,
+        status: STATUS_EXCHANGE.IN_PROGRESS,
+      },
+    });
+
+    // await this.notification.exchangePaymentCreated(createdTransaction, payment, {
+    //   paymentCurrency: dto.fromCurrency,
+    // });
+
+    return {
+      data: createdTransaction,
+    };
+  }
+
+  async update(
+    userId: string,
+    transactionId: string,
+    dto: UpdateTransactionDto,
+  ) {
+    const transaction = await this.prisma.transaction.findFirst({
+      where: { id: transactionId, userId },
+    });
+
+    if (!transaction) {
+      throw new NotFoundException("Transaction not found");
+    }
+
+    const updated = await this.prisma.transaction.update({
+      where: { id: transactionId },
+      data: {
+        type: dto.type,
+        currency_from: dto.currency_from,
+        currency_to: dto.currency_to,
+        amount: dto.amount,
+        wallet_from: dto.wallet_from,
+        wallet_to: dto.wallet_to,
+        address_from: dto.address_from,
+        address_to: dto.address_to,
+        status: dto.status,
+      },
+    });
+
+    return { data: updated };
+  }
+
+  async delete(userId: string, transactionId: string) {
+    const transaction = await this.prisma.transaction.findFirst({
+      where: { id: transactionId, userId },
+    });
+
+    if (!transaction) {
+      throw new NotFoundException("Transaction not found");
+    }
+
+    await this.prisma.transaction.delete({
+      where: { id: transactionId },
+    });
+
+    return { message: "Transaction deleted successfully" };
+  }
+
+  private normalizePaginationValue(
+    value: number | undefined,
+    fallback: number,
+  ) {
+    const numberValue = Number(value);
+
+    if (!Number.isFinite(numberValue) || numberValue <= 0) {
+      return fallback;
+    }
+
+    return Math.floor(numberValue);
+  }
+
+  async findAllAdmin(page: number, limit: number, filter?: any) {
+    const skip = (page - 1) * limit;
+    const where = filter || {};
+
+    const [data, total] = await Promise.all([
+      this.prisma.transaction.findMany({
+        where,
+        skip,
+        take: limit,
+        include: {
+          user: true,
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      this.prisma.transaction.count({ where }),
+    ]);
+
+    const transformedData = data.map((transaction) => ({
+      ...transaction,
+      username: transaction.user?.username,
+      telegramId: transaction.user?.telegramId,
+    }));
+
+    return {
+      data: transformedData,
+      meta: { total, page, limit },
+    };
+  }
+  async findOneAdmin(transactionId: string) {
+    const transaction = await this.prisma.transaction.findUnique({
+      where: {
+        id: transactionId,
+      },
+      include: {
+        user: true,
+      },
+    });
+    if (!transaction) {
+      throw new NotFoundException("Transaction not found");
+    }
+    return {
+      ...transaction,
+      username: transaction.user?.username,
+      telegramId: transaction.user?.telegramId,
+    };
+  }
+
+  async updateAdmin(transactionId: string, dto: UpdateTransactionDto) {
+    const exists = await this.prisma.transaction.findUnique({
+      where: { id: transactionId },
+    });
+    if (!exists) {
+      throw new NotFoundException("Transaction not found");
+    }
+
+    return this.prisma.transaction.update({
+      where: { id: transactionId },
+      data: {
+        type: dto.type,
+        currency_from: dto.currency_from,
+        currency_to: dto.currency_to,
+        amount: dto.amount,
+        wallet_from: dto.wallet_from,
+        wallet_to: dto.wallet_to,
+        address_from: dto.address_from,
+        address_to: dto.address_to,
+        status: dto.status,
+      },
+    });
+  }
+
+  async deleteAdmin(transactionId: string) {
+    const exists = await this.prisma.transaction.findUnique({
+      where: { id: transactionId },
+    });
+    if (!exists) {
+      throw new NotFoundException("Transaction not found");
+    }
+
+    await this.prisma.transaction.delete({
+      where: { id: transactionId },
+    });
+    return { message: "Transaction deleted successfully" };
+  }
+}

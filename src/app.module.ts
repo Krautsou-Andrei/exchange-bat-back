@@ -14,6 +14,7 @@ import { UploadModule } from "./upload/upload.module";
 import { ReferralModule } from "./referral/referral.module";
 import { RatesModule } from "./rates/rates.module";
 import { ExchangeModule } from "./exchange/exchange.module";
+import { TransactionModule } from "./transaction/transaction.module";
 
 @Module({
   imports: [
@@ -31,11 +32,9 @@ import { ExchangeModule } from "./exchange/exchange.module";
     ExchangeModule,
     AdminModule,
     ReferralModule,
+    TransactionModule,
   ],
   controllers: [AppController],
-  providers: [
-    AppService,
-    PrismaService,
-  ],
+  providers: [AppService, PrismaService],
 })
 export class AppModule {}

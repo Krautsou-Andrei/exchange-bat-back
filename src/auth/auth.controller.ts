@@ -46,7 +46,7 @@ export class AuthController {
 
       throw new BadRequestException({
         success: false,
-        message: "Ошибка при получении админа",
+        message: "Ошибка при получении админа ткту",
         error: errorMessage,
       });
     }
