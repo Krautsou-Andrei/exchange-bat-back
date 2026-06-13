@@ -29,6 +29,10 @@ export class CreateTransactionDto {
   @IsNumber()
   amount!: number;
 
+  @Type(() => Number)
+  @IsNumber()
+  commission!: number;
+
   @IsString()
   walletFrom!: string;
 
@@ -59,6 +63,11 @@ export class UpdateTransactionDto {
   @Type(() => Number)
   @IsNumber()
   amount?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  commission?: number;
 
   @IsOptional()
   @IsString()

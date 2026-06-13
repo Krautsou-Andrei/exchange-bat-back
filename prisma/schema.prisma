@@ -274,6 +274,7 @@ model Transaction {
   userId        String
   type          TRANSACTIONS_TYPE @default(WALLET_TO_WALLET)
   amount        Float
+  commission    Float
   wallet_to     String
   wallet_from   String
   currency_from String
