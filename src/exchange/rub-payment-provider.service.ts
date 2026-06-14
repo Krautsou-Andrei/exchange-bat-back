@@ -25,6 +25,7 @@ type RubPaymentProviderResponse = {
   qrUrl?: string;
   paymentUrl2?: string;
   qrUrl2?: string;
+  qrCookie?: string;
   status?: string;
   raw: Record<string, unknown>;
 };
@@ -70,8 +71,7 @@ export class RubPaymentProviderService {
           timeout: Number(process.env[ENV_KEYS.RUB_PAYMENT_TIMEOUT_MS] || 15000),
         },
       );
-console.log("response", response)
-      return this.normalizeResponse(response.data);
+      return this.normalizeResponse(response.data, response.headers["set-cookie"]);
     } catch (error) {
       console.error("[rub-payment] create payment failed", error);
       throw new BadRequestException("Failed to create RUB payment");
@@ -80,6 +80,7 @@ console.log("response", response)
 
   private normalizeResponse(
     response: Record<string, unknown>,
+    setCookie?: string[] | string,
   ): RubPaymentProviderResponse {
     const data = this.getObject(response, "data") || response;
     const paymentUrl = this.firstString(data, ["url_pay", "url_pay2"]);
@@ -91,6 +92,9 @@ console.log("response", response)
     const paymentUrl2 = this.firstString(data, ["url_pay2"]);
     const qrUrl2 = this.firstString(data, ["qr2"]);
     const status = this.firstString(data, ["Status", "status"]);
+    const qrCookie = Array.isArray(setCookie)
+      ? setCookie.map((cookie) => cookie.split(";")[0]).join("; ")
+      : setCookie?.split(";")[0];
 
     if (!paymentUrl && !qrUrl && !paymentUrl2 && !qrUrl2) {
       throw new BadRequestException(
@@ -104,8 +108,12 @@ console.log("response", response)
       qrUrl,
       paymentUrl2,
       qrUrl2,
+      qrCookie,
       status,
-      raw: response,
+      raw: {
+        ...response,
+        ...(qrCookie ? { __setCookie: qrCookie } : {}),
+      },
     };
   }
 

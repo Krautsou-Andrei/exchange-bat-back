@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import axios from "axios";
 
 import { PrismaService } from "src/prisma/prisma.service";
 import { TelegramService } from "src/telegram/telegram.service";
@@ -92,6 +93,29 @@ export class SupportChatService {
     return { data: message };
   }
 
+  async proxyImage(userId: string, url: string) {
+    await this.assertUser(userId);
+
+    const imageUrl = this.assertHttpUrl(url);
+    const cookie = await this.findProviderCookieForUrl(userId, imageUrl);
+    const response = await axios.get<ArrayBuffer>(imageUrl, {
+      responseType: "arraybuffer",
+      timeout: 15000,
+      headers: {
+        Accept: "image/*,*/*",
+        ...(cookie ? { Cookie: cookie } : {}),
+      },
+    });
+
+    return {
+      buffer: Buffer.from(response.data),
+      contentType:
+        typeof response.headers["content-type"] === "string"
+          ? response.headers["content-type"]
+          : "image/jpeg",
+    };
+  }
+
   async saveAdminTopicMessage(params: {
     adminChatId: string;
     messageThreadId: number;
@@ -171,6 +195,40 @@ export class SupportChatService {
     }
 
     return user;
+  }
+
+  private assertHttpUrl(url: string) {
+    try {
+      const parsedUrl = new URL(url);
+
+      if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+        throw new Error();
+      }
+
+      return parsedUrl.toString();
+    } catch {
+      throw new BadRequestException("Invalid image url");
+    }
+  }
+
+  private async findProviderCookieForUrl(userId: string, url: string) {
+    const payment = await this.prisma.payment.findFirst({
+      where: {
+        userId,
+        OR: [{ qrUrl: url }, { paymentUrl: url }],
+      },
+      select: {
+        providerPayload: true,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    const payload =
+      payment?.providerPayload && typeof payment.providerPayload === "object"
+        ? (payment.providerPayload as Record<string, unknown>)
+        : {};
+    const cookie = payload.__setCookie;
+
+    return typeof cookie === "string" ? cookie : undefined;
   }
 }
 

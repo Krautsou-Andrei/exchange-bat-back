@@ -44,6 +44,10 @@ export class UpdateExchangeDto {
 
   @IsEnum(STATUS_EXCHANGE)
   @IsOptional()
+  statusExchange?: STATUS_EXCHANGE;
+
+  @IsEnum(STATUS_EXCHANGE)
+  @IsOptional()
   statusPayment?: STATUS_EXCHANGE;
 
   @IsEnum(STATUS_EXCHANGE)

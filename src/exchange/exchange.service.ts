@@ -170,15 +170,7 @@ export class ExchangeService {
       return { exchange: updatedExchange, payment: createdPayment };
     });
 
-    if (dto.fromCurrency.toUpperCase() === CURRENCIES.RUB) {
-      return this.createRubPayment(exchange.id, payment.id);
-    }
-
-    if (dto.fromCurrency.toUpperCase() === CURRENCIES.USDT) {
-      return this.createUsdtPayment(exchange.id, payment.id, userId);
-    }
-
-    await this.notification.exchangePaymentCreated(exchange, payment, {
+    await this.notification.exchangeCreated(exchange, payment, user, {
       paymentCurrency: dto.fromCurrency,
     });
 
@@ -272,6 +264,35 @@ export class ExchangeService {
     };
   }
 
+  async sendRubQr(exchangeId: string) {
+    const exchange = await this.prisma.exchange.findUnique({
+      where: { id: exchangeId },
+      include: { payment: true },
+    });
+
+    if (!exchange) {
+      throw new NotFoundException("Exchange was not found");
+    }
+
+    if (exchange.fromCurrency.toUpperCase() !== CURRENCIES.RUB) {
+      throw new BadRequestException("QR can be sent only for RUB exchanges");
+    }
+
+    if (exchange.statusExchange !== STATUS_EXCHANGE.IN_PROGRESS) {
+      throw new BadRequestException("QR can be sent only for exchanges in progress");
+    }
+
+    if (!exchange.payment) {
+      throw new BadRequestException("Exchange payment was not found");
+    }
+
+    if (exchange.payment.paymentUrl || exchange.payment.qrUrl) {
+      throw new BadRequestException("QR has already been created for this exchange");
+    }
+
+    return this.createRubPayment(exchange.id, exchange.payment.id);
+  }
+
   private async createRubPayment(
     exchangeId: string,
     paymentId: string,
@@ -314,6 +335,7 @@ export class ExchangeService {
           paymentCurrency: exchange.fromCurrency,
           paymentUrl: providerPayment.paymentUrl,
           qrUrl: providerPayment.qrUrl,
+          qrCookie: providerPayment.qrCookie,
         },
       );
 

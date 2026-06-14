@@ -7,9 +7,10 @@ import { RatesService } from "src/rates/rates.service";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 import { TransactionService } from "src/transaction/transaction.service";
+import { ExchangeModule } from "src/exchange/exchange.module";
 
 @Module({
-  imports: [CryptoModule],
+  imports: [CryptoModule, ExchangeModule],
   controllers: [AdminController],
   providers: [
     AdminService,

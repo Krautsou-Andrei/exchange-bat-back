@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Post, Query, Req, Res } from "@nestjs/common";
+import type { Response } from "express";
 
 import { RequestWithCurrentUser } from "src/shared/types/requestWithUser";
 
@@ -20,5 +21,21 @@ export class SupportChatController {
     @Body() dto: SendSupportMessageDto,
   ) {
     return this.supportChatService.sendMessage(req.currentUser.id, dto);
+  }
+
+  @Get("image-proxy")
+  async proxyImage(
+    @Req() req: RequestWithCurrentUser,
+    @Query("url") url: string,
+    @Res() response: Response,
+  ) {
+    const image = await this.supportChatService.proxyImage(
+      req.currentUser.id,
+      url,
+    );
+
+    response.setHeader("Content-Type", image.contentType);
+    response.setHeader("Cache-Control", "private, max-age=300");
+    response.send(image.buffer);
   }
 }

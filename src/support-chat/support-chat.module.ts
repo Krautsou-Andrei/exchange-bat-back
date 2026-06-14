@@ -11,6 +11,6 @@ import { SupportChatService } from "./support-chat.service";
   controllers: [SupportChatController],
   imports: [PrismaModule, forwardRef(() => TelegramModule)],
   providers: [SupportChatService, SupportChatGateway],
-  exports: [SupportChatService],
+  exports: [SupportChatService, SupportChatGateway],
 })
 export class SupportChatModule {}

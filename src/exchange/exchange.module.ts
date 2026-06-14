@@ -9,5 +9,6 @@ import { RubPaymentProviderService } from "./rub-payment-provider.service";
   controllers: [ExchangeController],
   imports: [PrismaModule, RatesModule],
   providers: [ExchangeService, RubPaymentProviderService],
+  exports: [ExchangeService],
 })
 export class ExchangeModule {}

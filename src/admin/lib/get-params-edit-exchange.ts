@@ -40,8 +40,8 @@ export const getParamsEditExchange = (dto: UpdateExchangeDto) => {
     dataToUpdate.wallet = dto.wallet;
   }
 
-  if (dto.statusPayment) {
-    dataToUpdate.statusExchange = dto.statusPayment;
+  if (dto.statusExchange || dto.statusPayment) {
+    dataToUpdate.statusExchange = dto.statusExchange || dto.statusPayment;
   }
 
   return dataToUpdate;

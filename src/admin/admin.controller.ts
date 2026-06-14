@@ -354,6 +354,22 @@ export class AdminController {
     }
   }
 
+  @Post("/exchange/:exchangeId/send-qr")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async sendExchangeQr(@Param("exchangeId") exchangeId: string) {
+    try {
+      return await this.adminService.sendExchangeQr(exchangeId);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка QR",
+        error: errorMessage,
+      });
+    }
+  }
+
   @Put("/users/:userId")
   @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
   async editUser(@Body() dto: UpdateUserDto, @Param("userId") userId: string) {

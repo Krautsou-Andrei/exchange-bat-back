@@ -9,9 +9,11 @@ import { AuthGuard } from "./guards/auth.guard";
 import { UploadService } from "src/upload/upload.service";
 import { AdminService } from "src/admin/admin.service";
 import { CryptoService } from "src/crypto/crypto.service";
+import { ExchangeModule } from "src/exchange/exchange.module";
 
 @Module({
   imports: [
+    ExchangeModule,
     JwtModule.register({
       global: true,
       secret: process.env.JWT_SECRET,

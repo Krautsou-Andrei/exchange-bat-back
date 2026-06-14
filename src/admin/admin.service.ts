@@ -26,10 +26,14 @@ import { getUsersWithBalances } from "./lib/get-users-with-balances";
 
 import { userFilters, withdrawalsFilters } from "./lib/filtres";
 import { CreateAdminDto, UpdateAdminDto } from "./dto/upsert-admin.dto";
+import { ExchangeService } from "src/exchange/exchange.service";
 
 @Injectable()
 export class AdminService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly exchangeService: ExchangeService,
+  ) {}
 
   async getAllAdmins() {
     const admins = await this.prisma.admin.findMany({
@@ -303,6 +307,10 @@ export class AdminService {
       where: { id: exchangeId },
       data: dataToUpdateExchange,
     });
+  }
+
+  async sendExchangeQr(exchangeId: string) {
+    return this.exchangeService.sendRubQr(exchangeId);
   }
 
   async editUser(userId: string, dto: UpdateUserDto) {

@@ -1,10 +1,10 @@
 import { Injectable } from "@nestjs/common";
+import axios from "axios";
 import { InjectBot } from "nestjs-telegraf";
 import { Markup, Telegraf } from "telegraf";
-import { ParseMode } from "telegraf/typings/core/types/typegram";
 
 import { PrismaService } from "../prisma/prisma.service";
-import type { InlineKeyboardButton } from "telegraf/types";
+import type { InlineKeyboardButton, ParseMode } from "telegraf/types";
 
 @Injectable()
 export class TelegramService {
@@ -34,6 +34,33 @@ export class TelegramService {
     return this.bot.telegram.sendMessage(userId, message, options);
   }
 
+  async sendPhotoUser(
+    userId: string,
+    photoUrl: string,
+    caption?: string,
+    keyboard?: InlineKeyboardButton[][],
+    cookie?: string,
+  ) {
+    const options: {
+      caption?: string;
+      reply_markup?: any;
+      parse_mode?: ParseMode;
+    } = {
+      caption,
+      parse_mode: "HTML",
+    };
+
+    if (keyboard) {
+      options.reply_markup = Markup.inlineKeyboard(keyboard).reply_markup;
+    }
+
+    return this.bot.telegram.sendPhoto(
+      this.normalizeTelegramChatId(userId),
+      await this.getPhotoInput(photoUrl, cookie),
+      options,
+    );
+  }
+
   async createForumTopic(chatId: string, name: string) {
     return this.bot.telegram.createForumTopic(
       this.normalizeTelegramGroupChatId(chatId),
@@ -53,6 +80,24 @@ export class TelegramService {
         message_thread_id: messageThreadId,
         parse_mode: "HTML",
         disable_web_page_preview: true,
+      } as any,
+    );
+  }
+
+  async sendPhotoToThread(
+    chatId: string,
+    messageThreadId: number,
+    photoUrl: string,
+    caption?: string,
+    cookie?: string,
+  ) {
+    return this.bot.telegram.sendPhoto(
+      this.normalizeTelegramGroupChatId(chatId),
+      await this.getPhotoInput(photoUrl, cookie),
+      {
+        message_thread_id: messageThreadId,
+        caption,
+        parse_mode: "HTML",
       } as any,
     );
   }
@@ -96,5 +141,33 @@ export class TelegramService {
     }
 
     return normalized;
+  }
+
+  private async getPhotoInput(photoUrl: string, cookie?: string) {
+    if (!cookie) {
+      return photoUrl;
+    }
+
+    const response = await axios.get<ArrayBuffer>(photoUrl, {
+      responseType: "arraybuffer",
+      timeout: 15000,
+      headers: {
+        Cookie: cookie,
+        Accept: "image/*,*/*",
+      },
+    });
+
+    return {
+      source: Buffer.from(response.data),
+      filename: this.getFilename(photoUrl),
+    };
+  }
+
+  private getFilename(url: string) {
+    try {
+      return new URL(url).pathname.split("/").pop() || "qr.jpg";
+    } catch {
+      return "qr.jpg";
+    }
   }
 }
