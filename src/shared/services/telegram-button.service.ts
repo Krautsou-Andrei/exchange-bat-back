@@ -107,14 +107,6 @@ export class TelegramButtonService {
             callback_data: "menu_about",
           },
         ],
-        [await this.getInlineWebAppButton("OPEN_MINI_APP", appUrl, language)],
-        [
-          await this.getInlineWebAppButton(
-            "OPEN_APP_TRANSACTIONS",
-            undefined,
-            language,
-          ),
-        ],
         [
           {
             text: await this.telegramMessageService.menuButton(
@@ -139,6 +131,14 @@ export class TelegramButtonService {
             ),
             callback_data: "menu_requests",
           },
+        ],
+        [await this.getInlineWebAppButton("OPEN_MINI_APP", appUrl, language)],
+        [
+          await this.getInlineWebAppButton(
+            "OPEN_APP_TRANSACTIONS",
+            undefined,
+            language,
+          ),
         ],
       ];
 
