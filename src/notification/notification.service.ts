@@ -43,9 +43,15 @@ export class NotificationService {
       );
     this.sendMessages({
       messageAdmin,
-      messageUser: messageAdmin,
+      messageUser: (language) =>
+        this.telegramMessageService.updateUserMessagePayment(
+          `${payment?.exchange?.fromAmount} ${payment?.exchange?.fromCurrency}`,
+          STATUS_EXCHANGE_DTO[status],
+          language,
+        ),
       buttonAdmin: await this.telegramButtonService.goToAdmin(),
-      buttonUser: await this.telegramButtonService.goToAppHistory(),
+      buttonUser: (language) =>
+        this.telegramButtonService.goToAppHistory(language),
       telegramIds: options?.telegramIds,
       userIds: options?.userIds,
     });
@@ -63,9 +69,15 @@ export class NotificationService {
 
     this.sendMessages({
       messageAdmin: message,
-      messageUser: message,
+      messageUser: (language) =>
+        this.telegramMessageService.updateUserMessagePayment(
+          `${payment?.exchange?.fromAmount || payment.fromAmount} ${payment?.exchange?.fromCurrency || payment.fromCurrency}`,
+          status,
+          language,
+        ),
       buttonAdmin: await this.telegramButtonService.goToAdmin(),
-      buttonUser: await this.telegramButtonService.goToAppHistory(),
+      buttonUser: (language) =>
+        this.telegramButtonService.goToAppHistory(language),
       telegramIds: options?.telegramIds,
       userIds: options?.userIds,
     });
@@ -96,24 +108,41 @@ export class NotificationService {
 
     this.sendMessages({
       messageAdmin: message,
-      messageUser: message,
+      messageUser: (language) =>
+        this.telegramMessageService.exchangePaymentCreated(
+          {
+            exchangeId: exchange.id,
+            externalId: exchange.externalId,
+            fromAmount: exchange.fromAmount,
+            fromCurrency: exchange.fromCurrency,
+            toAmount: exchange.toAmount,
+            toCurrency: exchange.toCurrency,
+            paymentCurrency: details?.paymentCurrency || payment.fromCurrency,
+            paymentUrl: details?.paymentUrl || payment.paymentUrl,
+            qrUrl: details?.qrUrl || payment.qrUrl,
+            walletAddress: details?.walletAddress || payment.walletAddress,
+          },
+          language,
+        ),
       buttonAdmin: await this.telegramButtonService.goToAdmin(),
-      buttonUser: await this.telegramButtonService.goToAppHistory(),
+      buttonUser: (language) =>
+        this.telegramButtonService.goToAppHistory(language),
       userIds: [exchange.userId],
     });
   }
 
   async transactionCreated(transaction: Transaction, user: User) {
     const messageAdmin = this.formatTransactionCreatedAdmin(transaction, user);
-    const messageUser = this.formatTransactionCreatedUser(transaction);
 
     await this.createTransactionSupportTopic(transaction, user, messageAdmin);
 
     this.sendMessages({
       messageAdmin,
-      messageUser,
+      messageUser: (language) =>
+        this.formatTransactionCreatedUser(transaction, language),
       buttonAdmin: await this.telegramButtonService.goToAdmin(),
-      buttonUser: await this.telegramButtonService.goToAppHistory(),
+      buttonUser: (language) =>
+        this.telegramButtonService.goToAppHistory(language),
       userIds: [transaction.userId],
     });
   }
@@ -129,9 +158,15 @@ export class NotificationService {
     );
     this.sendMessages({
       messageAdmin: message,
-      messageUser: message,
+      messageUser: (language) =>
+        this.telegramMessageService.updateUserMessagePayout(
+          `${amount} ${payout.toCurrency}`,
+          payout.statusPayout,
+          language,
+        ),
       buttonAdmin: await this.telegramButtonService.goToAdmin(),
-      buttonUser: await this.telegramButtonService.goToAppHistory(),
+      buttonUser: (language) =>
+        this.telegramButtonService.goToAppHistory(language),
       telegramIds: options?.telegramIds,
       userIds: options?.userIds,
     });
@@ -139,11 +174,14 @@ export class NotificationService {
 
   async referralPayment(amount: number, user: User) {
     this.sendMessages({
-      messageUser: await this.telegramMessageService.messageReferralPayment(
-        amount,
-        user.balance,
-      ),
-      buttonUser: await this.telegramButtonService.goToAppReferral(),
+      messageUser: (language) =>
+        this.telegramMessageService.messageReferralPayment(
+          amount,
+          user.balance,
+          language,
+        ),
+      buttonUser: (language) =>
+        this.telegramButtonService.goToAppReferral(language),
       userIds: [user.id],
     });
   }
@@ -159,10 +197,14 @@ export class NotificationService {
           status,
           user,
         ),
-      messageUser:
-        await this.telegramMessageService.updateUserMessageVerification(status),
+      messageUser: (language) =>
+        this.telegramMessageService.updateUserMessageVerification(
+          status,
+          language,
+        ),
       buttonAdmin: await this.telegramButtonService.goToAdmin(),
-      buttonUser: await this.telegramButtonService.goToAppProfile(),
+      buttonUser: (language) =>
+        this.telegramButtonService.goToAppProfile(language),
       telegramIds: options?.telegramIds,
       userIds: options?.userIds,
     });
@@ -174,9 +216,10 @@ export class NotificationService {
   ) {
     this.sendMessages({
       messageAdmin: await this.telegramMessageService.createWithdraw(amount),
-      messageUser: await this.telegramMessageService.createWithdrawUser(amount),
+      messageUser: (language) =>
+        this.telegramMessageService.createWithdrawUser(amount, language),
       buttonAdmin: await this.telegramButtonService.goToAdmin(),
-      buttonUser: await this.telegramButtonService.goToApp(),
+      buttonUser: (language) => this.telegramButtonService.goToApp(language),
       telegramIds: options?.telegramIds,
       userIds: options?.userIds,
     });
@@ -187,8 +230,9 @@ export class NotificationService {
     options?: { telegramIds?: string[]; userIds?: string[] },
   ) {
     this.sendMessages({
-      messageUser: await this.telegramMessageService.canceledWithdraw(amount),
-      buttonUser: await this.telegramButtonService.goToApp(),
+      messageUser: (language) =>
+        this.telegramMessageService.canceledWithdraw(amount, language),
+      buttonUser: (language) => this.telegramButtonService.goToApp(language),
       telegramIds: options?.telegramIds,
       userIds: options?.userIds,
     });
@@ -199,8 +243,8 @@ export class NotificationService {
     userIds?: string[];
   }) {
     this.sendMessages({
-      messageUser: await this.telegramMessageService.inviter(),
-      buttonUser: await this.telegramButtonService.goToApp(),
+      messageUser: (language) => this.telegramMessageService.inviter(language),
+      buttonUser: (language) => this.telegramButtonService.goToApp(language),
       telegramIds: options?.telegramIds,
       userIds: options?.userIds,
     });
@@ -222,6 +266,7 @@ export class NotificationService {
           select: {
             id: true,
             telegramId: true,
+            telegramLanguage: true,
           },
         })
       : [];
@@ -238,12 +283,22 @@ export class NotificationService {
       (id, index, self): id is string =>
         id !== undefined && self.indexOf(id) === index,
     );
+    const languageByTelegramId = new Map(
+      users
+        .filter((user) => user.telegramId)
+        .map((user) => [user.telegramId!, user.telegramLanguage]),
+    );
 
     for (const telegramId of telegramRecipients) {
+      const language = languageByTelegramId.get(telegramId) || "ru";
       const message =
-        telegramId === this.superAdminTelegramID ? messageAdmin : messageUser;
+        telegramId === this.superAdminTelegramID
+          ? messageAdmin
+          : await this.resolveLocalizedValue(messageUser, language);
       const button =
-        telegramId === this.superAdminTelegramID ? buttonAdmin : buttonUser;
+        telegramId === this.superAdminTelegramID
+          ? buttonAdmin
+          : await this.resolveLocalizedValue(buttonUser, language);
 
       try {
         if (message && message !== "") {
@@ -258,6 +313,15 @@ export class NotificationService {
         );
       }
     }
+  }
+
+  private async resolveLocalizedValue<T>(
+    value: T | ((language?: string) => T | Promise<T>) | undefined,
+    language?: string,
+  ) {
+    return typeof value === "function"
+      ? await (value as (language?: string) => T | Promise<T>)(language)
+      : value;
   }
 
   private async createTransactionSupportTopic(
@@ -348,7 +412,21 @@ export class NotificationService {
     ].join("\n");
   }
 
-  private formatTransactionCreatedUser(transaction: Transaction) {
+  private formatTransactionCreatedUser(
+    transaction: Transaction,
+    language?: string,
+  ) {
+    if (language === "en") {
+      return [
+        "<b>Your transaction has been created</b>",
+        `ID: <code>${this.escapeHtml(transaction.id)}</code>`,
+        `Amount: ${transaction.amount} ${this.escapeHtml(transaction.currency_from)} -> ${this.escapeHtml(transaction.currency_to)}`,
+        `Status: ${this.escapeHtml(transaction.status)}`,
+        "",
+        "The administrator received your request and can message you here through the bot.",
+      ].join("\n");
+    }
+
     return [
       "<b>Ваш перевод создан</b>",
       `ID: <code>${this.escapeHtml(transaction.id)}</code>`,

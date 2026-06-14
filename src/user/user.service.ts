@@ -102,7 +102,9 @@ export class UserService {
     telegramId: string,
     username?: string,
     inviterCode?: string,
-    profile?: Partial<Pick<User, "firstName" | "lastName" | "photo">>,
+    profile?: Partial<
+      Pick<User, "firstName" | "lastName" | "photo" | "telegramLanguage">
+    >,
   ): Promise<User> {
     const referralCode = generateReferralCode();
 
@@ -116,6 +118,9 @@ export class UserService {
       ...(profile?.firstName ? { firstName: profile.firstName } : {}),
       ...(profile?.lastName ? { lastName: profile.lastName } : {}),
       ...(profile?.photo ? { photo: profile.photo } : {}),
+      ...(profile?.telegramLanguage
+        ? { telegramLanguage: profile.telegramLanguage }
+        : {}),
       referralCode,
     };
 

@@ -1,4 +1,4 @@
-import { Module } from "@nestjs/common";
+import { forwardRef, Module } from "@nestjs/common";
 import { Agent } from "https";
 
 import { PrismaService } from "src/prisma/prisma.service";
@@ -12,12 +12,14 @@ import { TelegramUpdate } from "./telegram.update";
 import { UploadModule } from "src/upload/upload.module";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
+import { SupportChatModule } from "src/support-chat/support-chat.module";
 
 @Module({
   imports: [
     ConfigModule,
     AuthModule,
     UploadModule,
+    forwardRef(() => SupportChatModule),
     TelegrafModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

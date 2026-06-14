@@ -2,7 +2,7 @@ import { START_VERIFY, STATUS_EXCHANGE, User } from "@prisma/client";
 
 export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
   string,
-  { label: string; text: string }
+  { label: string; text: string; textEn?: string }
 > = {
   WELCOME_MESSAGE: {
     label: "Описание бота",
@@ -146,6 +146,157 @@ QR: {{qrUrl}}
   ADMIN_ACCESS_MESSAGE: {
     label: "Админский доступ в боте",
     text: "Доступ только для админов.",
+    textEn: "Access is available only for admins.",
+  },
+  ADMIN_PANEL_TITLE: {
+    label: "Админ-панель",
+    text: "Админ-панель",
+    textEn: "Admin panel",
+  },
+  LANGUAGE_CHANGED_RU: {
+    label: "Язык переключен на русский",
+    text: "Язык: Русский",
+    textEn: "Language: Russian",
+  },
+  LANGUAGE_CHANGED_EN: {
+    label: "Язык переключен на английский",
+    text: "Язык: Английский",
+    textEn: "Language: English",
+  },
+  MENU_BUTTON_EXCHANGE_RATE: {
+    label: "Меню: курс валют",
+    text: "Курс валют",
+    textEn: "Exchange rate",
+  },
+  MENU_BUTTON_ABOUT: {
+    label: "Меню: о нас",
+    text: "О нас",
+    textEn: "About us",
+  },
+  MENU_BUTTON_LANGUAGE: {
+    label: "Меню: язык",
+    text: "Рус / EN",
+    textEn: "EN / Рус",
+  },
+  MENU_BUTTON_REFERRAL: {
+    label: "Меню: рефералка",
+    text: "Рефка",
+    textEn: "Referral",
+  },
+  MENU_BUTTON_REQUESTS: {
+    label: "Меню: мои заявки",
+    text: "Мои заявки",
+    textEn: "My requests",
+  },
+  STATUS_PAYMENT_OK: {
+    label: "Статус платежа: OK",
+    text: "получен",
+    textEn: "received",
+  },
+  STATUS_PAYMENT_IN_PROGRESS: {
+    label: "Статус платежа: IN_PROGRESS",
+    text: "ожидает оплаты",
+    textEn: "waiting for payment",
+  },
+  STATUS_PAYMENT_WAIT_BANK: {
+    label: "Статус платежа: WAIT_BANK",
+    text: "ожидает оплаты",
+    textEn: "waiting for payment",
+  },
+  STATUS_PAYMENT_HOLD: {
+    label: "Статус платежа: HOLD",
+    text: "на удержании",
+    textEn: "on hold",
+  },
+  STATUS_PAYMENT_CANCELED: {
+    label: "Статус платежа: CANCELED",
+    text: "отклонен",
+    textEn: "canceled",
+  },
+  STATUS_PAYMENT_ERROR_ANTIFRAUD: {
+    label: "Статус платежа: ERROR_ANTIFRAUD",
+    text: "отклонен",
+    textEn: "rejected",
+  },
+  STATUS_PAYMENT_ERROR_BANK: {
+    label: "Статус платежа: ERROR_BANK",
+    text: "ошибка банка",
+    textEn: "bank error",
+  },
+  STATUS_PAYMENT_REFUND_REQUESTED: {
+    label: "Статус платежа: REFUND_REQUESTED",
+    text: "ожидает возврата",
+    textEn: "refund requested",
+  },
+  STATUS_PAYMENT_REFUNDED: {
+    label: "Статус платежа: REFUNDED",
+    text: "возвращен",
+    textEn: "refunded",
+  },
+  STATUS_PAYMENT_ERROR_INIT: {
+    label: "Статус платежа: ERROR_INIT",
+    text: "отклонен",
+    textEn: "failed",
+  },
+  STATUS_PAYMENT_TIMEOUT: {
+    label: "Статус платежа: TIMEOUT",
+    text: "отклонен",
+    textEn: "timed out",
+  },
+  STATUS_PAYOUT_OK: {
+    label: "Статус выплаты: OK",
+    text: "выплачены",
+    textEn: "paid",
+  },
+  STATUS_PAYOUT_IN_PROGRESS: {
+    label: "Статус выплаты: IN_PROGRESS",
+    text: "ожидают выплаты",
+    textEn: "waiting for payout",
+  },
+  STATUS_PAYOUT_WAIT_BANK: {
+    label: "Статус выплаты: WAIT_BANK",
+    text: "ожидают выплаты",
+    textEn: "waiting for payout",
+  },
+  STATUS_PAYOUT_HOLD: {
+    label: "Статус выплаты: HOLD",
+    text: "ожидают выплаты",
+    textEn: "on hold",
+  },
+  STATUS_PAYOUT_CANCELED: {
+    label: "Статус выплаты: CANCELED",
+    text: "отклонены к выплате",
+    textEn: "rejected for payout",
+  },
+  STATUS_PAYOUT_ERROR_ANTIFRAUD: {
+    label: "Статус выплаты: ERROR_ANTIFRAUD",
+    text: "отклонены к выплате",
+    textEn: "rejected for payout",
+  },
+  STATUS_PAYOUT_ERROR_BANK: {
+    label: "Статус выплаты: ERROR_BANK",
+    text: "отклонены к выплате",
+    textEn: "rejected for payout",
+  },
+  STATUS_PAYOUT_REFUND_REQUESTED: {
+    label: "Статус выплаты: REFUND_REQUESTED",
+    text: "ожидают возврата",
+    textEn: "waiting for refund",
+  },
+  STATUS_PAYOUT_REFUNDED: {
+    label: "Статус выплаты: REFUNDED",
+    text: "возвращены",
+    textEn: "refunded",
+  },
+  STATUS_PAYOUT_ERROR_INIT: {
+    label: "Статус выплаты: ERROR_INIT",
+    text: "отклонены к выплате",
+    textEn: "rejected for payout",
+  },
+  STATUS_PAYOUT_TIMEOUT: {
+    label: "Статус выплаты: TIMEOUT",
+    text: "отклонены к выплате",
+    textEn: "rejected for payout",
   },
 };
 

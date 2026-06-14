@@ -31,7 +31,7 @@ export class TelegramService {
       options.reply_markup = Markup.inlineKeyboard(keyboard).reply_markup;
     }
 
-    await this.bot.telegram.sendMessage(userId, message, options);
+    return this.bot.telegram.sendMessage(userId, message, options);
   }
 
   async createForumTopic(chatId: string, name: string) {
@@ -46,7 +46,7 @@ export class TelegramService {
     messageThreadId: number,
     message: string,
   ) {
-    await this.bot.telegram.sendMessage(
+    return this.bot.telegram.sendMessage(
       this.normalizeTelegramGroupChatId(chatId),
       message,
       {
@@ -70,7 +70,7 @@ export class TelegramService {
       ? this.normalizeTelegramGroupChatId(targetChatId)
       : this.normalizeTelegramChatId(targetChatId);
 
-    await this.bot.telegram.copyMessage(
+    return this.bot.telegram.copyMessage(
       target,
       sourceChatId,
       messageId,

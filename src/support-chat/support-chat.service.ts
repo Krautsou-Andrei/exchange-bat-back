@@ -1,0 +1,181 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+
+import { PrismaService } from "src/prisma/prisma.service";
+import { TelegramService } from "src/telegram/telegram.service";
+
+import { SendSupportMessageDto } from "./dto/send-support-message.dto";
+import {
+  SUPPORT_CHAT_LIMITS,
+  SUPPORT_CHAT_TEXT,
+  SUPPORT_MESSAGE_SOURCE,
+} from "./support-chat.constants";
+import { SupportChatGateway } from "./support-chat.gateway";
+
+@Injectable()
+export class SupportChatService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly telegramService: TelegramService,
+    private readonly supportChatGateway: SupportChatGateway,
+  ) {}
+
+  async getMessages(userId: string) {
+    await this.assertUser(userId);
+
+    return {
+      data: await this.prisma.supportMessage.findMany({
+        where: { userId },
+        orderBy: { createdAt: "asc" },
+        take: SUPPORT_CHAT_LIMITS.HISTORY_LIMIT,
+      }),
+    };
+  }
+
+  async sendMessage(userId: string, dto: SendSupportMessageDto) {
+    const user = await this.assertUser(userId);
+
+    if (!user.telegramId) {
+      throw new BadRequestException(SUPPORT_CHAT_TEXT.ERRORS.NO_TELEGRAM_ID);
+    }
+
+    const text = dto.text.trim();
+
+    if (!text) {
+      throw new BadRequestException(SUPPORT_CHAT_TEXT.ERRORS.EMPTY_MESSAGE);
+    }
+
+    const topic = await this.getOrCreateTopic(user.id, user.telegramId);
+    const messageToTelegram = [
+      `<b>${SUPPORT_CHAT_TEXT.TELEGRAM.MINI_APP_MESSAGE_TITLE}</b>`,
+      dto.transactionId
+        ? `<b>${SUPPORT_CHAT_TEXT.TELEGRAM.TRANSACTION_LABEL}:</b> <code>${escapeHtml(dto.transactionId)}</code>`
+        : null,
+      "",
+      escapeHtml(text),
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const sentMessage = await this.telegramService.sendMessageToThread(
+      topic.adminChatId,
+      topic.messageThreadId,
+      messageToTelegram,
+    );
+    await this.telegramService
+      .sendMessageUser(
+        user.telegramId,
+        `<b>${SUPPORT_CHAT_TEXT.TELEGRAM.USER_ECHO_TITLE}</b>\n${escapeHtml(text)}`,
+      )
+      .catch((error) => {
+        console.error("Failed to send support message echo to user", error);
+      });
+
+    const message = await this.prisma.supportMessage.create({
+      data: {
+        userId: user.id,
+        telegramId: user.telegramId,
+        text,
+        source: SUPPORT_MESSAGE_SOURCE.USER,
+        transactionId: dto.transactionId,
+        telegramMessageId: sentMessage.message_id,
+        adminChatId: topic.adminChatId,
+        messageThreadId: topic.messageThreadId,
+      },
+    });
+
+    this.supportChatGateway.emitSupportMessage(user.id, message);
+
+    return { data: message };
+  }
+
+  async saveAdminTopicMessage(params: {
+    adminChatId: string;
+    messageThreadId: number;
+    telegramMessageId: number;
+    text: string;
+  }) {
+    const topic = await this.prisma.userSupportTopic.findFirst({
+      where: {
+        adminChatId: params.adminChatId,
+        messageThreadId: params.messageThreadId,
+      },
+    });
+
+    if (!topic || !params.text.trim()) {
+      return null;
+    }
+
+    const message = await this.prisma.supportMessage.create({
+      data: {
+        userId: topic.userId,
+        telegramId: topic.telegramId,
+        text: params.text.trim(),
+        source: SUPPORT_MESSAGE_SOURCE.ADMIN,
+        telegramMessageId: params.telegramMessageId,
+        adminChatId: params.adminChatId,
+        messageThreadId: params.messageThreadId,
+      },
+    });
+
+    this.supportChatGateway.emitSupportMessage(topic.userId, message);
+
+    return message;
+  }
+
+  private async getOrCreateTopic(userId: string, telegramId: string) {
+    const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID
+      ? this.telegramService.normalizeTelegramGroupChatId(
+          process.env.TELEGRAM_ADMIN_CHAT_ID,
+        )
+      : "";
+
+    if (!adminChatId) {
+      throw new BadRequestException(SUPPORT_CHAT_TEXT.ERRORS.NO_ADMIN_CHAT_ID);
+    }
+
+    const existingTopic = await this.prisma.userSupportTopic.findFirst({
+      where: { userId, adminChatId },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (existingTopic) {
+      return existingTopic;
+    }
+
+    const forumTopic = await this.telegramService.createForumTopic(
+      adminChatId,
+      `${SUPPORT_CHAT_TEXT.TELEGRAM.TOPIC_NAME_PREFIX} ${telegramId}`,
+    );
+
+    return this.prisma.userSupportTopic.create({
+      data: {
+        userId,
+        telegramId,
+        adminChatId,
+        messageThreadId: forumTopic.message_thread_id,
+      },
+    });
+  }
+
+  private async assertUser(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException(SUPPORT_CHAT_TEXT.ERRORS.USER_NOT_FOUND);
+    }
+
+    return user;
+  }
+}
+
+const escapeHtml = (value: string) =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");

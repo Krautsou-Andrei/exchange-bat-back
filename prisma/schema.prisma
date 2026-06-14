@@ -21,6 +21,7 @@ model Admin {
 model User {
   id                String   @id @default(cuid())
   telegramId        String?  @unique
+  telegramLanguage  String   @default("ru")
   accountId         String?
   username          String?
   email             String?  @unique
@@ -71,6 +72,7 @@ model User {
   phoneAuthCodes       PhoneAuthCode[]
   transactions         Transaction[]
   supportTopics        UserSupportTopic[]
+  supportMessages      SupportMessage[]
 }
 
 model CurrencyRate {
@@ -92,6 +94,7 @@ model CurrencyRate {
 model TelegramMessage {
   key       String   @id
   text      String
+  textEn    String?
   label     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -100,6 +103,7 @@ model TelegramMessage {
 model TelegramButton {
   key       String   @id
   text      String
+  textEn    String?
   url       String
   label     String?
   createdAt DateTime @default(now())
@@ -304,6 +308,25 @@ model UserSupportTopic {
   @@unique([adminChatId, userId])
   @@unique([adminChatId, messageThreadId])
   @@index([telegramId])
+}
+
+model SupportMessage {
+  id                String   @id @default(cuid())
+  userId            String
+  telegramId        String
+  text              String
+  source            String
+  transactionId     String?
+  telegramMessageId Int?
+  adminChatId       String?
+  messageThreadId   Int?
+  createdAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([telegramId])
+  @@index([adminChatId, messageThreadId])
 }
 
 enum TRANSACTIONS_TYPE {

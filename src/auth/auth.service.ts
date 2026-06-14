@@ -479,6 +479,9 @@ export class AuthService {
           firstName: this.optionalString(parsedData.user.firstName),
           lastName: this.optionalString(parsedData.user.lastName),
           photo: this.optionalString(parsedData.user.photoUrl),
+          telegramLanguage: this.normalizeTelegramLanguage(
+            parsedData.user.languageCode,
+          ),
         },
       );
 
@@ -760,5 +763,12 @@ export class AuthService {
 
   private optionalString(value: unknown) {
     return typeof value === "string" && value.trim() ? value : undefined;
+  }
+
+  private normalizeTelegramLanguage(value: unknown) {
+    const language =
+      typeof value === "string" ? value.split("-")[0]?.toLowerCase() : "";
+
+    return language === "en" ? "en" : "ru";
   }
 }

@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { PrismaService } from "src/prisma/prisma.service";
 import { DEFAULT_TELEGRAM_BUTTONS } from "src/shared/constants/telegram-buttons";
+import { TelegramMessageService } from "./telegram-message.service";
 
 type TelegramButtonKey = keyof typeof DEFAULT_TELEGRAM_BUTTONS;
 type InlineWebAppButton = {
@@ -12,13 +13,17 @@ type InlineWebAppButton = {
 
 @Injectable()
 export class TelegramButtonService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly telegramMessageService: TelegramMessageService,
+  ) {}
 
   async ensureDefaultButtons() {
     await this.prisma.telegramButton.createMany({
       data: Object.entries(DEFAULT_TELEGRAM_BUTTONS).map(([key, value]) => ({
         key,
         text: value.text,
+        textEn: value.textEn || value.text,
         url: value.url,
         label: value.label,
       })),
@@ -56,6 +61,7 @@ export class TelegramButtonService {
   async createButton(dto: {
     key: string;
     text: string;
+    textEn?: string;
     url: string;
     label?: string;
   }) {
@@ -64,7 +70,7 @@ export class TelegramButtonService {
 
   async updateButton(
     key: string,
-    dto: { text: string; url: string; label?: string },
+    dto: { text: string; textEn?: string; url: string; label?: string },
   ) {
     return this.prisma.telegramButton.update({
       where: { key },
@@ -78,81 +84,139 @@ export class TelegramButtonService {
     return { id: key, key };
   }
 
-  async mainMenu(appUrl?: string, includeAdminButton = false) {
+  async mainMenu(
+    appUrl?: string,
+    includeAdminButton = false,
+    language?: string,
+  ) {
     const keyboard: Array<Array<InlineWebAppButton | Record<string, string>>> =
       [
         [
           {
-            text: "Курс валют",
+            text: await this.telegramMessageService.menuButton(
+              "EXCHANGE_RATE",
+              language,
+            ),
             callback_data: "menu_exchange_rate",
           },
           {
-            text: "О нас",
+            text: await this.telegramMessageService.menuButton(
+              "ABOUT",
+              language,
+            ),
             callback_data: "menu_about",
           },
         ],
-        [await this.getInlineWebAppButton("OPEN_MINI_APP", appUrl)],
-        [await this.getInlineWebAppButton("OPEN_APP_TRANSACTIONS")],
+        [await this.getInlineWebAppButton("OPEN_MINI_APP", appUrl, language)],
+        [
+          await this.getInlineWebAppButton(
+            "OPEN_APP_TRANSACTIONS",
+            undefined,
+            language,
+          ),
+        ],
         [
           {
-            text: "Рус / EN",
+            text: await this.telegramMessageService.menuButton(
+              "LANGUAGE",
+              language,
+            ),
             callback_data: "menu_language",
           },
           {
-            text: "Рефка",
+            text: await this.telegramMessageService.menuButton(
+              "REFERRAL",
+              language,
+            ),
             callback_data: "menu_referral",
           },
         ],
         [
           {
-            text: "Мои заявки",
+            text: await this.telegramMessageService.menuButton(
+              "REQUESTS",
+              language,
+            ),
             callback_data: "menu_requests",
           },
         ],
       ];
 
     if (includeAdminButton) {
-      keyboard.push([await this.getInlineWebAppButton("OPEN_ADMIN")]);
+      keyboard.push([
+        await this.getInlineWebAppButton("OPEN_ADMIN", undefined, language),
+      ]);
     }
 
     return keyboard;
   }
 
-  async authReturnKeyboard(includeAdminButton = false) {
+  async authReturnKeyboard(includeAdminButton = false, language?: string) {
     const keyboard: InlineWebAppButton[][] = [
-      [await this.getInlineWebAppButton("OPEN_APP")],
+      [await this.getInlineWebAppButton("OPEN_APP", undefined, language)],
     ];
 
     if (includeAdminButton) {
-      keyboard.push([await this.getInlineWebAppButton("OPEN_ADMIN")]);
+      keyboard.push([
+        await this.getInlineWebAppButton("OPEN_ADMIN", undefined, language),
+      ]);
     }
 
     return keyboard;
   }
 
-  async goToAdmin() {
-    return [[await this.getInlineWebAppButton("OPEN_ADMIN")]];
+  async goToAdmin(language?: string) {
+    return [
+      [await this.getInlineWebAppButton("OPEN_ADMIN", undefined, language)],
+    ];
   }
 
-  async goToApp() {
-    return [[await this.getInlineWebAppButton("OPEN_APP")]];
+  async goToApp(language?: string) {
+    return [
+      [await this.getInlineWebAppButton("OPEN_APP", undefined, language)],
+    ];
   }
 
-  async goToAppHistory() {
-    return [[await this.getInlineWebAppButton("OPEN_APP_HISTORY")]];
+  async goToAppHistory(language?: string) {
+    return [
+      [
+        await this.getInlineWebAppButton(
+          "OPEN_APP_HISTORY",
+          undefined,
+          language,
+        ),
+      ],
+    ];
   }
 
-  async goToAppProfile() {
-    return [[await this.getInlineWebAppButton("OPEN_APP_PROFILE")]];
+  async goToAppProfile(language?: string) {
+    return [
+      [
+        await this.getInlineWebAppButton(
+          "OPEN_APP_PROFILE",
+          undefined,
+          language,
+        ),
+      ],
+    ];
   }
 
-  async goToAppReferral() {
-    return [[await this.getInlineWebAppButton("OPEN_APP_REFERRAL")]];
+  async goToAppReferral(language?: string) {
+    return [
+      [
+        await this.getInlineWebAppButton(
+          "OPEN_APP_REFERRAL",
+          undefined,
+          language,
+        ),
+      ],
+    ];
   }
 
   private async getInlineWebAppButton(
     key: TelegramButtonKey,
     urlOverride?: string,
+    language?: string,
   ): Promise<InlineWebAppButton> {
     const fallback = DEFAULT_TELEGRAM_BUTTONS[key];
     const button = await this.prisma.telegramButton
@@ -160,7 +224,10 @@ export class TelegramButtonService {
       .catch(() => null);
 
     return {
-      text: button?.text || fallback.text,
+      text:
+        language === "en"
+          ? button?.textEn || fallback.textEn || button?.text || fallback.text
+          : button?.text || fallback.text,
       web_app: {
         url: urlOverride || button?.url || fallback.url,
       },

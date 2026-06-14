@@ -9,5 +9,9 @@ export class UpsertTelegramMessageDto {
 
   @IsOptional()
   @IsString()
+  textEn?: string;
+
+  @IsOptional()
+  @IsString()
   label?: string;
 }

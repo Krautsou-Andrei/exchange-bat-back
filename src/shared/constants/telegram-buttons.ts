@@ -7,41 +7,48 @@ const DEFAULT_ADMIN_URL =
 
 export const DEFAULT_TELEGRAM_BUTTONS: Record<
   string,
-  { label: string; text: string; url: string }
+  { label: string; text: string; textEn?: string; url: string }
 > = {
   OPEN_MINI_APP: {
     label: "Главное меню: открыть mini app",
     text: "Открыть mini app",
+    textEn: "Open mini app",
     url: DEFAULT_APP_URL,
   },
   OPEN_APP: {
     label: "Открыть приложение после входа",
     text: "Открыть mini app",
+    textEn: "Open mini app",
     url: DEFAULT_APP_URL,
   },
   OPEN_ADMIN: {
     label: "Открыть админку",
     text: "Перейти в админку",
+    textEn: "Open admin panel",
     url: DEFAULT_ADMIN_URL,
   },
   OPEN_APP_HISTORY: {
     label: "Открыть историю",
     text: "Открыть историю",
+    textEn: "Open history",
     url: `${DEFAULT_APP_URL}/history`,
   },
   OPEN_APP_TRANSACTIONS: {
     label: "Открыть переводы между биржами",
     text: "Переводы между биржами",
+    textEn: "Exchange transfers",
     url: `${DEFAULT_APP_URL}/transactions`,
   },
   OPEN_APP_PROFILE: {
     label: "Открыть профиль",
     text: "Открыть профиль",
+    textEn: "Open profile",
     url: `${DEFAULT_APP_URL}/profile`,
   },
   OPEN_APP_REFERRAL: {
     label: "Открыть рефералку",
     text: "Открыть рефералку",
+    textEn: "Open referral",
     url: `${DEFAULT_APP_URL}/referral`,
   },
 };

@@ -7,6 +7,10 @@ export class UpsertTelegramButtonDto {
   @IsString()
   text!: string;
 
+  @IsOptional()
+  @IsString()
+  textEn?: string;
+
   @IsString()
   url!: string;
 

@@ -15,6 +15,7 @@ import { ReferralModule } from "./referral/referral.module";
 import { RatesModule } from "./rates/rates.module";
 import { ExchangeModule } from "./exchange/exchange.module";
 import { TransactionModule } from "./transaction/transaction.module";
+import { SupportChatModule } from "./support-chat/support-chat.module";
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { TransactionModule } from "./transaction/transaction.module";
     AdminModule,
     ReferralModule,
     TransactionModule,
+    SupportChatModule,
   ],
   controllers: [AppController],
   providers: [AppService, PrismaService],

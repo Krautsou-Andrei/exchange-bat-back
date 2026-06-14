@@ -8,22 +8,43 @@ import {
 } from "src/shared/constants/telegram-messages";
 
 type TemplateVariables = Record<string, string | number | undefined | null>;
+export type TelegramLanguage = "ru" | "en";
 
 @Injectable()
 export class TelegramMessageService {
   constructor(private readonly prisma: PrismaService) {}
 
+  normalizeLanguage(language?: string): TelegramLanguage {
+    return language === "en" ? "en" : "ru";
+  }
+
   async ensureDefaultMessages() {
+    const defaults = Object.entries(DEFAULT_TELEGRAM_MESSAGE_TEMPLATES);
+
     await this.prisma.telegramMessage.createMany({
-      data: Object.entries(DEFAULT_TELEGRAM_MESSAGE_TEMPLATES).map(
-        ([key, value]) => ({
-          key,
-          text: value.text,
-          label: value.label,
-        }),
-      ),
+      data: defaults.map(([key, value]) => ({
+        key,
+        text: value.text,
+        textEn: value.textEn || value.text,
+        label: value.label,
+      })),
       skipDuplicates: true,
     });
+
+    await Promise.all(
+      defaults.map(([key, value]) =>
+        this.prisma.telegramMessage.updateMany({
+          where: {
+            key,
+            OR: [{ textEn: null }, { textEn: value.text }],
+          },
+          data: {
+            ...(value.textEn ? { textEn: value.textEn } : {}),
+            label: value.label,
+          },
+        }),
+      ),
+    );
   }
 
   async getMessagesList(page = 1, limit = 10, params?: { key?: string }) {
@@ -53,17 +74,26 @@ export class TelegramMessageService {
     return this.prisma.telegramMessage.findUniqueOrThrow({ where: { key } });
   }
 
-  async updateMessage(key: string, dto: { text: string; label?: string }) {
+  async updateMessage(
+    key: string,
+    dto: { text: string; textEn?: string; label?: string },
+  ) {
     return this.prisma.telegramMessage.update({
       where: { key },
       data: {
         text: dto.text,
+        textEn: dto.textEn,
         label: dto.label,
       },
     });
   }
 
-  async createMessage(dto: { key: string; text: string; label?: string }) {
+  async createMessage(dto: {
+    key: string;
+    text: string;
+    textEn?: string;
+    label?: string;
+  }) {
     return this.prisma.telegramMessage.create({
       data: dto,
     });
@@ -75,53 +105,61 @@ export class TelegramMessageService {
     return { id: key, key };
   }
 
-  async welcomeMessage() {
-    return this.render("WELCOME_MESSAGE");
+  async welcomeMessage(language?: string) {
+    return this.render("WELCOME_MESSAGE", {}, language);
   }
 
-  async startMessage() {
-    return this.render("START_MESSAGE");
+  async startMessage(language?: string) {
+    return this.render("START_MESSAGE", {}, language);
   }
 
-  async botShortDescription() {
-    return this.render("BOT_SHORT_DESCRIPTION");
+  async botShortDescription(language?: string) {
+    return this.render("BOT_SHORT_DESCRIPTION", {}, language);
   }
 
-  async menuActionComingSoon() {
-    return this.render("TELEGRAM_MENU_ACTION_COMING_SOON");
+  async menuActionComingSoon(language?: string) {
+    return this.render("TELEGRAM_MENU_ACTION_COMING_SOON", {}, language);
   }
 
-  async authMobileRequestContact() {
-    return this.render("AUTH_MOBILE_REQUEST_CONTACT");
+  async authMobileRequestContact(language?: string) {
+    return this.render("AUTH_MOBILE_REQUEST_CONTACT", {}, language);
   }
 
-  async authMobileSessionExpired() {
-    return this.render("AUTH_MOBILE_SESSION_EXPIRED");
+  async authMobileSessionExpired(language?: string) {
+    return this.render("AUTH_MOBILE_SESSION_EXPIRED", {}, language);
   }
 
-  async authMobilePhoneMismatch() {
-    return this.render("AUTH_MOBILE_PHONE_MISMATCH");
+  async authMobilePhoneMismatch(language?: string) {
+    return this.render("AUTH_MOBILE_PHONE_MISMATCH", {}, language);
   }
 
-  async authMobileSuccess() {
-    return this.render("AUTH_MOBILE_SUCCESS");
+  async authMobileSuccess(language?: string) {
+    return this.render("AUTH_MOBILE_SUCCESS", {}, language);
   }
 
-  async authMobileReturnToApp() {
-    return this.render("AUTH_MOBILE_RETURN_TO_APP");
+  async authMobileReturnToApp(language?: string) {
+    return this.render("AUTH_MOBILE_RETURN_TO_APP", {}, language);
   }
 
-  async authMobileFailed() {
-    return this.render("AUTH_MOBILE_FAILED");
+  async authMobileFailed(language?: string) {
+    return this.render("AUTH_MOBILE_FAILED", {}, language);
   }
 
-  async updateUserMessageVerification(status: START_VERIFY) {
+  async updateUserMessageVerification(status: START_VERIFY, language?: string) {
     if (status === START_VERIFY.SUCCESS) {
-      return this.render("UPDATE_USER_MESSAGE_VERIFICATION_SUCCESS");
+      return this.render(
+        "UPDATE_USER_MESSAGE_VERIFICATION_SUCCESS",
+        {},
+        language,
+      );
     }
 
     if (status === START_VERIFY.FAILED) {
-      return this.render("UPDATE_USER_MESSAGE_VERIFICATION_FAILED");
+      return this.render(
+        "UPDATE_USER_MESSAGE_VERIFICATION_FAILED",
+        {},
+        language,
+      );
     }
 
     return "";
@@ -151,47 +189,74 @@ export class TelegramMessageService {
     return "";
   }
 
-  async updateUserMessagePayment(amount: string, status: STATUS_EXCHANGE) {
-    return this.render("UPDATE_USER_MESSAGE_PAYMENT", {
-      amount,
-      statusText: TEXT_STATUS_PAYMENT[status],
-    });
+  async updateUserMessagePayment(
+    amount: string,
+    status: STATUS_EXCHANGE,
+    language?: string,
+  ) {
+    return this.render(
+      "UPDATE_USER_MESSAGE_PAYMENT",
+      {
+        amount,
+        statusText: await this.getPaymentStatusText(status, language),
+      },
+      language,
+    );
   }
 
-  async exchangePaymentCreated(params: {
-    exchangeId: string;
-    externalId: string;
-    fromAmount: number;
-    fromCurrency: string;
-    toAmount: number;
-    toCurrency: string;
-    paymentCurrency?: string;
-    paymentUrl?: string | null;
-    qrUrl?: string | null;
-    walletAddress?: string | null;
-  }) {
-    return this.render("EXCHANGE_PAYMENT_CREATED", {
-      exchangeId: params.exchangeId,
-      externalId: params.externalId,
-      fromAmount: params.fromAmount,
-      fromCurrency: params.fromCurrency,
-      toAmount: params.toAmount,
-      toCurrency: params.toCurrency,
-      paymentCurrency: params.paymentCurrency,
-      paymentUrl: params.paymentUrl,
-      qrUrl: params.qrUrl,
-      walletAddress: params.walletAddress,
-    });
+  async exchangePaymentCreated(
+    params: {
+      exchangeId: string;
+      externalId: string;
+      fromAmount: number;
+      fromCurrency: string;
+      toAmount: number;
+      toCurrency: string;
+      paymentCurrency?: string;
+      paymentUrl?: string | null;
+      qrUrl?: string | null;
+      walletAddress?: string | null;
+    },
+    language?: string,
+  ) {
+    return this.render(
+      "EXCHANGE_PAYMENT_CREATED",
+      {
+        exchangeId: params.exchangeId,
+        externalId: params.externalId,
+        fromAmount: params.fromAmount,
+        fromCurrency: params.fromCurrency,
+        toAmount: params.toAmount,
+        toCurrency: params.toCurrency,
+        paymentCurrency: params.paymentCurrency,
+        paymentUrl: params.paymentUrl,
+        qrUrl: params.qrUrl,
+        walletAddress: params.walletAddress,
+      },
+      language,
+    );
   }
 
-  async updateUserMessagePayout(amount: string, status: STATUS_EXCHANGE) {
-    const base = await this.render("UPDATE_USER_MESSAGE_PAYOUT", {
-      amount,
-      statusText: TEXT_STATUS_PAYOUT[status],
-    });
+  async updateUserMessagePayout(
+    amount: string,
+    status: STATUS_EXCHANGE,
+    language?: string,
+  ) {
+    const base = await this.render(
+      "UPDATE_USER_MESSAGE_PAYOUT",
+      {
+        amount,
+        statusText: await this.getPayoutStatusText(status, language),
+      },
+      language,
+    );
 
     if (status === STATUS_EXCHANGE.OK) {
-      return `${base}\n${await this.render("UPDATE_USER_MESSAGE_PAYOUT_SUCCESS_SUFFIX")}`;
+      return `${base}\n${await this.render(
+        "UPDATE_USER_MESSAGE_PAYOUT_SUCCESS_SUFFIX",
+        {},
+        language,
+      )}`;
     }
 
     if (
@@ -201,48 +266,89 @@ export class TelegramMessageService {
       status === STATUS_EXCHANGE.ERROR_INIT ||
       status === STATUS_EXCHANGE.TIMEOUT
     ) {
-      return `${base}\n${await this.render("UPDATE_USER_MESSAGE_PAYOUT_ERROR_SUFFIX")}`;
+      return `${base}\n${await this.render(
+        "UPDATE_USER_MESSAGE_PAYOUT_ERROR_SUFFIX",
+        {},
+        language,
+      )}`;
     }
 
     return base;
   }
 
-  async messageReferralPayment(amount: number, balance: number) {
-    return this.render("MESSAGE_REFERRAL_PAYMENT", { amount, balance });
+  async messageReferralPayment(
+    amount: number,
+    balance: number,
+    language?: string,
+  ) {
+    return this.render(
+      "MESSAGE_REFERRAL_PAYMENT",
+      { amount, balance },
+      language,
+    );
   }
 
-  async inviter() {
-    return this.render("INVITER");
+  async inviter(language?: string) {
+    return this.render("INVITER", {}, language);
   }
 
-  async createWithdraw(amount: number) {
-    return this.render("CREATE_WITHDRAW", { amount });
+  async createWithdraw(amount: number, language?: string) {
+    return this.render("CREATE_WITHDRAW", { amount }, language);
   }
 
-  async createWithdrawUser(amount: number) {
-    return this.render("CREATE_WITHDRAW_USER", { amount });
+  async createWithdrawUser(amount: number, language?: string) {
+    return this.render("CREATE_WITHDRAW_USER", { amount }, language);
   }
 
-  async canceledWithdraw(amount: number) {
-    return this.render("CANCELED_WITHDRAW", { amount });
+  async canceledWithdraw(amount: number, language?: string) {
+    return this.render("CANCELED_WITHDRAW", { amount }, language);
   }
 
-  async errorMessage() {
-    return this.render("ERROR_MESSAGE");
+  async errorMessage(language?: string) {
+    return this.render("ERROR_MESSAGE", {}, language);
   }
 
-  async adminAccessMessage() {
-    return this.render("ADMIN_ACCESS_MESSAGE");
+  async adminAccessMessage(language?: string) {
+    return this.render("ADMIN_ACCESS_MESSAGE", {}, language);
   }
 
-  private async render(key: string, variables: TemplateVariables = {}) {
-    const fallback = DEFAULT_TELEGRAM_MESSAGE_TEMPLATES[key]?.text || "";
+  async adminPanelTitle(language?: string) {
+    return this.render("ADMIN_PANEL_TITLE", {}, language);
+  }
+
+  async languageChanged(language: string) {
+    return this.render(
+      language === "en" ? "LANGUAGE_CHANGED_EN" : "LANGUAGE_CHANGED_RU",
+      {},
+      language,
+    );
+  }
+
+  async menuButton(key: string, language?: string) {
+    return this.render(`MENU_BUTTON_${key}`, {}, language);
+  }
+
+  private async render(
+    key: string,
+    variables: TemplateVariables = {},
+    language?: string,
+  ) {
+    const normalizedLanguage = this.normalizeLanguage(language);
+    const fallbackTemplate = DEFAULT_TELEGRAM_MESSAGE_TEMPLATES[key];
+    const fallback =
+      normalizedLanguage === "en"
+        ? fallbackTemplate?.textEn || fallbackTemplate?.text || ""
+        : fallbackTemplate?.text || "";
     const message = await this.prisma.telegramMessage
       .findUnique({ where: { key } })
       .catch(() => null);
+    const text =
+      normalizedLanguage === "en" && message?.textEn
+        ? message.textEn
+        : message?.text || fallback;
 
-    return this.interpolate(message?.text || fallback, {
-      titleApp: process.env.TITLE_APP || "наш сервис",
+    return this.interpolate(text, {
+      titleApp: process.env.TITLE_APP || "РЅР°С€ СЃРµСЂРІРёСЃ",
       telegramChannelApp: process.env.TELEGRAM_CHANEL_APP || "",
       ...variables,
     });
@@ -252,5 +358,27 @@ export class TelegramMessageService {
     return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) =>
       String(variables[key] ?? ""),
     );
+  }
+
+  private async getPaymentStatusText(
+    status: STATUS_EXCHANGE,
+    language?: string,
+  ) {
+    return this.render(
+      `STATUS_PAYMENT_${status}`,
+      {},
+      language,
+    ).catch(() => TEXT_STATUS_PAYMENT[status] || status);
+  }
+
+  private async getPayoutStatusText(
+    status: STATUS_EXCHANGE,
+    language?: string,
+  ) {
+    return this.render(
+      `STATUS_PAYOUT_${status}`,
+      {},
+      language,
+    ).catch(() => TEXT_STATUS_PAYOUT[status] || status);
   }
 }

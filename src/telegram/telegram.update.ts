@@ -17,6 +17,8 @@ import { PrismaService } from "src/prisma/prisma.service";
 import { UserService } from "src/user/user.service";
 import { Context, Telegraf } from "telegraf";
 import { TelegramService } from "./telegram.service";
+import { SupportChatService } from "src/support-chat/support-chat.service";
+import { SUPPORT_CHAT_TEXT } from "src/support-chat/support-chat.constants";
 
 type StartContext = Context & {
   payload?: string;
@@ -41,6 +43,7 @@ export class TelegramUpdate implements OnModuleInit {
     private readonly telegramMessageService: TelegramMessageService,
     private readonly telegramButtonService: TelegramButtonService,
     private readonly telegramService: TelegramService,
+    private readonly supportChatService: SupportChatService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -103,24 +106,35 @@ export class TelegramUpdate implements OnModuleInit {
     ctx: Context,
     telegramId: number,
     appUrl?: string,
+    language?: string,
   ) {
     const includeAdminButton =
       await this.authService.canAccessAdminByTelegramId(telegramId.toString());
 
     await ctx.telegram.sendMessage(
       telegramId,
-      await this.telegramMessageService.startMessage(),
+      await this.telegramMessageService.startMessage(language),
       {
         parse_mode: "HTML",
         reply_markup: {
           inline_keyboard: await this.telegramButtonService.mainMenu(
             appUrl,
             includeAdminButton,
+            language,
           ),
         },
         disable_web_page_preview: true,
       } as any,
     );
+  }
+
+  private async getTelegramLanguage(telegramId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { telegramId },
+      select: { telegramLanguage: true },
+    });
+
+    return user?.telegramLanguage || "ru";
   }
 
   @Start()
@@ -136,10 +150,11 @@ export class TelegramUpdate implements OnModuleInit {
           ctx.from.id.toString(),
           ctx.from.username,
         );
+        const language = await this.getTelegramLanguage(ctx.from.id.toString());
 
         await ctx.telegram.sendMessage(
           ctx.from.id,
-          await this.telegramMessageService.authMobileRequestContact(),
+          await this.telegramMessageService.authMobileRequestContact(language),
           {
             reply_markup: BUTTONS_TELEGRAM.BUTTON_REQUEST_CONTACT(),
           },
@@ -158,11 +173,17 @@ export class TelegramUpdate implements OnModuleInit {
     }
 
     try {
-      await this.userService.findOrCreateUser(
+      const user = await this.userService.findOrCreateUser(
         ctx.from.id.toString(),
         ctx.from.username,
         ctx.payload,
       );
+      const appUrl = ctx.payload
+        ? `${process.env.APP_URL}?refCode=${ctx.payload}`
+        : process.env.APP_URL;
+
+      await this.sendMainMenu(ctx, ctx.from.id, appUrl, user.telegramLanguage);
+      return;
     } catch (error) {
       console.error(
         `Ошибка при поиске или создании пользователя ${ctx?.from?.id?.toString()}`,
@@ -186,16 +207,47 @@ export class TelegramUpdate implements OnModuleInit {
   @Action([
     "menu_exchange_rate",
     "menu_about",
-    "menu_language",
     "menu_referral",
     "menu_requests",
   ])
   async onMenuPlaceholder(@Ctx() ctx: Context) {
     if ("answerCbQuery" in ctx) {
+      const language = ctx.from
+        ? await this.getTelegramLanguage(ctx.from.id.toString())
+        : undefined;
       await ctx.answerCbQuery(
-        await this.telegramMessageService.menuActionComingSoon(),
+        await this.telegramMessageService.menuActionComingSoon(language),
       );
     }
+  }
+
+  @Action("menu_language")
+  async onMenuLanguage(@Ctx() ctx: Context) {
+    if (!ctx.from) {
+      return;
+    }
+
+    const currentLanguage = await this.getTelegramLanguage(
+      ctx.from.id.toString(),
+    );
+    const nextLanguage = currentLanguage === "en" ? "ru" : "en";
+    await this.prisma.user.updateMany({
+      where: { telegramId: ctx.from.id.toString() },
+      data: { telegramLanguage: nextLanguage },
+    });
+
+    if ("answerCbQuery" in ctx) {
+      await ctx.answerCbQuery(
+        await this.telegramMessageService.languageChanged(nextLanguage),
+      );
+    }
+
+    await this.sendMainMenu(
+      ctx,
+      ctx.from.id,
+      process.env.APP_URL,
+      nextLanguage,
+    );
   }
 
   @Command("admin")
@@ -209,11 +261,17 @@ export class TelegramUpdate implements OnModuleInit {
       return;
     }
 
-    await ctx.telegram.sendMessage(ctx.from.id, "Админ-панель", {
+    const language = await this.getTelegramLanguage(ctx.from.id.toString());
+
+    await ctx.telegram.sendMessage(
+      ctx.from.id,
+      await this.telegramMessageService.adminPanelTitle(language),
+      {
       reply_markup: {
-        inline_keyboard: await this.telegramButtonService.goToAdmin(),
+        inline_keyboard: await this.telegramButtonService.goToAdmin(language),
       },
-    });
+      },
+    );
   }
 
   @Command("chatid")
@@ -254,9 +312,10 @@ export class TelegramUpdate implements OnModuleInit {
     }
 
     if (contact.user_id && contact.user_id !== ctx.from.id) {
+      const language = await this.getTelegramLanguage(ctx.from.id.toString());
       await ctx.telegram.sendMessage(
         ctx.from.id,
-        await this.telegramMessageService.authMobilePhoneMismatch(),
+        await this.telegramMessageService.authMobilePhoneMismatch(language),
         {
           reply_markup: BUTTONS_TELEGRAM.BUTTON_REMOVE_KEYBOARD(),
         },
@@ -265,6 +324,7 @@ export class TelegramUpdate implements OnModuleInit {
     }
 
     try {
+      const language = await this.getTelegramLanguage(ctx.from.id.toString());
       await this.authService.completeTelegramAuth(
         ctx.from.id.toString(),
         phoneNumber,
@@ -277,7 +337,7 @@ export class TelegramUpdate implements OnModuleInit {
 
       await ctx.telegram.sendMessage(
         ctx.from.id,
-        await this.telegramMessageService.authMobileSuccess(),
+        await this.telegramMessageService.authMobileSuccess(language),
         {
           reply_markup: BUTTONS_TELEGRAM.BUTTON_REMOVE_KEYBOARD(),
         },
@@ -285,12 +345,13 @@ export class TelegramUpdate implements OnModuleInit {
 
       await ctx.telegram.sendMessage(
         ctx.from.id,
-        await this.telegramMessageService.authMobileReturnToApp(),
+        await this.telegramMessageService.authMobileReturnToApp(language),
         {
           reply_markup: {
             inline_keyboard:
               await this.telegramButtonService.authReturnKeyboard(
                 includeAdminButton,
+                language,
               ),
           },
         } as any,
@@ -361,6 +422,12 @@ export class TelegramUpdate implements OnModuleInit {
       ctx.chat!.id,
       message.message_id,
     );
+    await this.supportChatService.saveAdminTopicMessage({
+      adminChatId,
+      messageThreadId,
+      telegramMessageId: message.message_id,
+      text: getMessageText(message),
+    });
   }
 
   private async routeUserPrivateMessage(ctx: Context, message: any) {
@@ -389,3 +456,15 @@ export class TelegramUpdate implements OnModuleInit {
     );
   }
 }
+
+const getMessageText = (message: any) => {
+  if (typeof message.text === "string") {
+    return message.text;
+  }
+
+  if (typeof message.caption === "string") {
+    return message.caption;
+  }
+
+  return SUPPORT_CHAT_TEXT.TELEGRAM.ATTACHMENT_FALLBACK;
+};
