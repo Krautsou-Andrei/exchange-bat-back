@@ -7,7 +7,9 @@ export const userFilters = (filters?: {
   const userFilters = {
     ...(filters?.id ? { id: filters.id } : {}),
     ...(filters?.telegramId ? { telegramId: { contains: filters.telegramId } } : {}),
-    ...(filters?.username ? { username: { contains: filters.username } } : {}),
+    ...(filters?.username
+      ? { username: { contains: filters.username, mode: "insensitive" as const } }
+      : {}),
     ...(filters?.phone ? { phone: { contains: filters.phone } } : {}),
   };
 

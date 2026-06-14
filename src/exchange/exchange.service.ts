@@ -7,6 +7,7 @@ import {
 import { randomUUID } from "crypto";
 import { NotificationService } from "src/notification/notification.service";
 import { PrismaService } from "src/prisma/prisma.service";
+import { ReferralService } from "src/referral/referral.service";
 import { RatesService } from "src/rates/rates.service";
 import {
   CURRENCIES,
@@ -30,6 +31,7 @@ export class ExchangeService {
     private readonly ratesService: RatesService,
     private readonly rubPaymentProvider: RubPaymentProviderService,
     private readonly notification: NotificationService,
+    private readonly referralService: ReferralService,
   ) {}
 
   async calculate(dto: CalculateExchangeDto) {
@@ -547,6 +549,7 @@ export class ExchangeService {
           qrCookie: providerPayment.qrCookie,
         },
       );
+      await this.referralService.processReferralPayment(updatedExchange);
 
       return {
         data: {

@@ -12,6 +12,14 @@ export class UpsertTelegramButtonDto {
   textEn?: string;
 
   @IsString()
+  @IsOptional()
+  textTh?: string;
+
+  @IsString()
+  @IsOptional()
+  textZh?: string;
+
+  @IsString()
   url!: string;
 
   @IsOptional()

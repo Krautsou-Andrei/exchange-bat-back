@@ -13,6 +13,7 @@ import {
 import * as argon2 from "argon2";
 
 import { PrismaService } from "src/prisma/prisma.service";
+import { ReferralService } from "src/referral/referral.service";
 
 import { ResponseUsers } from "src/user/dto/response.dto";
 import { UpdateExchangeDto } from "./dto/update-exchange.dto";
@@ -33,6 +34,7 @@ export class AdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly exchangeService: ExchangeService,
+    private readonly referralService: ReferralService,
   ) {}
 
   async getAllAdmins() {
@@ -243,7 +245,7 @@ export class AdminService {
         include: { payment: true, payouts: true, user: true },
         orderBy: { createdAt: "desc" },
       }),
-      this.prisma.exchange.count(),
+      this.prisma.exchange.count({ where }),
     ]);
 
     return {
@@ -303,10 +305,20 @@ export class AdminService {
       });
     }
 
-    return await this.prisma.exchange.update({
+    const updatedExchange = await this.prisma.exchange.update({
       where: { id: exchangeId },
       data: dataToUpdateExchange,
     });
+
+    if (
+      updatedExchange.fromCurrency.toUpperCase() === "USDT" &&
+      exchangeExists.statusExchange !== STATUS_EXCHANGE.OK &&
+      updatedExchange.statusExchange === STATUS_EXCHANGE.OK
+    ) {
+      await this.referralService.processReferralPayment(updatedExchange);
+    }
+
+    return updatedExchange;
   }
 
   async sendExchangeQr(exchangeId: string) {
@@ -368,7 +380,7 @@ export class AdminService {
         orderBy: { createdAt: "desc" },
         include: { user: true },
       }),
-      this.prisma.withdraw.count(),
+      this.prisma.withdraw.count({ where }),
     ]);
 
     return {
@@ -390,6 +402,55 @@ export class AdminService {
     }
 
     return withdraw;
+  }
+
+  async editWithdraw(
+    withdrawId: string,
+    dto: { status?: STATUS_EXCHANGE; txHash?: string },
+  ) {
+    const withdraw = await this.prisma.withdraw.findFirst({
+      where: { id: withdrawId },
+      include: { user: true },
+    });
+
+    if (!withdraw) {
+      throw new NotFoundException(`Withdraw with id ${withdrawId} not found`);
+    }
+
+    if (dto.status === STATUS_EXCHANGE.OK && withdraw.status !== STATUS_EXCHANGE.OK) {
+      if (withdraw.user.balance < withdraw.amount) {
+        throw new BadRequestException("Недостаточно реферального баланса");
+      }
+
+      return this.prisma.$transaction(async (tx) => {
+        const updatedWithdraw = await tx.withdraw.update({
+          where: { id: withdrawId },
+          data: {
+            status: dto.status,
+            txHash: dto.txHash,
+          },
+          include: { user: true },
+        });
+
+        await tx.user.update({
+          where: { id: withdraw.userId },
+          data: {
+            balance: { decrement: withdraw.amount },
+          },
+        });
+
+        return updatedWithdraw;
+      });
+    }
+
+    return this.prisma.withdraw.update({
+      where: { id: withdrawId },
+      data: {
+        status: dto.status,
+        txHash: dto.txHash,
+      },
+      include: { user: true },
+    });
   }
 
   private withoutPassword(admin: Admin) {

@@ -13,5 +13,13 @@ export class UpsertTelegramMessageDto {
 
   @IsOptional()
   @IsString()
+  textTh?: string;
+
+  @IsOptional()
+  @IsString()
+  textZh?: string;
+
+  @IsOptional()
+  @IsString()
   label?: string;
 }

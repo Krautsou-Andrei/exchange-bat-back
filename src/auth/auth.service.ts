@@ -769,6 +769,6 @@ export class AuthService {
     const language =
       typeof value === "string" ? value.split("-")[0]?.toLowerCase() : "";
 
-    return language === "en" ? "en" : "ru";
+    return ["en", "th", "zh"].includes(language) ? language : "ru";
   }
 }

@@ -626,19 +626,6 @@ export class UserService {
       },
     });
 
-    if (withdraw) {
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: {
-          balance: { decrement: withdraw.amount },
-        },
-      });
-    }
-
-    this.notification.withdrawalRequest(withdraw.amount, {
-      userIds: [user.id],
-    });
-
     return { data: withdraw };
   }
 

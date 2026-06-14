@@ -6,40 +6,56 @@ import {
   TEXT_STATUS_PAYMENT,
   TEXT_STATUS_PAYOUT,
 } from "src/shared/constants/telegram-messages";
+import { TELEGRAM_MESSAGE_CATALOG } from "src/shared/texts/telegram-catalog";
 
 type TemplateVariables = Record<string, string | number | undefined | null>;
-export type TelegramLanguage = "ru" | "en";
+export type TelegramLanguage = "ru" | "en" | "th" | "zh";
 
 @Injectable()
 export class TelegramMessageService {
   constructor(private readonly prisma: PrismaService) {}
 
   normalizeLanguage(language?: string): TelegramLanguage {
-    return language === "en" ? "en" : "ru";
+    const normalizedLanguage = language?.split("-")[0]?.toLowerCase();
+
+    return normalizedLanguage === "en" ||
+      normalizedLanguage === "th" ||
+      normalizedLanguage === "zh"
+      ? normalizedLanguage
+      : "ru";
   }
 
   async ensureDefaultMessages() {
-    const defaults = Object.entries(DEFAULT_TELEGRAM_MESSAGE_TEMPLATES);
+    const defaults = TELEGRAM_MESSAGE_CATALOG;
 
     await this.prisma.telegramMessage.createMany({
-      data: defaults.map(([key, value]) => ({
-        key,
+      data: defaults.map((value) => ({
+        key: value.key,
         text: value.text,
         textEn: value.textEn || value.text,
+        textTh: value.textTh || value.text,
+        textZh: value.textZh || value.text,
         label: value.label,
       })),
       skipDuplicates: true,
     });
 
     await Promise.all(
-      defaults.map(([key, value]) =>
+      defaults.map((value) =>
         this.prisma.telegramMessage.updateMany({
           where: {
-            key,
-            OR: [{ textEn: null }, { textEn: value.text }],
+            key: value.key,
+            OR: [
+              { textEn: null },
+              { textEn: value.text },
+              { textTh: null },
+              { textZh: null },
+            ],
           },
           data: {
             ...(value.textEn ? { textEn: value.textEn } : {}),
+            ...(value.textTh ? { textTh: value.textTh } : {}),
+            ...(value.textZh ? { textZh: value.textZh } : {}),
             label: value.label,
           },
         }),
@@ -76,13 +92,21 @@ export class TelegramMessageService {
 
   async updateMessage(
     key: string,
-    dto: { text: string; textEn?: string; label?: string },
+    dto: {
+      text: string;
+      textEn?: string;
+      textTh?: string;
+      textZh?: string;
+      label?: string;
+    },
   ) {
     return this.prisma.telegramMessage.update({
       where: { key },
       data: {
         text: dto.text,
         textEn: dto.textEn,
+        textTh: dto.textTh,
+        textZh: dto.textZh,
         label: dto.label,
       },
     });
@@ -92,6 +116,8 @@ export class TelegramMessageService {
     key: string;
     text: string;
     textEn?: string;
+    textTh?: string;
+    textZh?: string;
     label?: string;
   }) {
     return this.prisma.telegramMessage.create({
@@ -335,20 +361,21 @@ export class TelegramMessageService {
   ) {
     const normalizedLanguage = this.normalizeLanguage(language);
     const fallbackTemplate = DEFAULT_TELEGRAM_MESSAGE_TEMPLATES[key];
+    const fallbackCatalog = TELEGRAM_MESSAGE_CATALOG.find(
+      (item) => item.key === key,
+    );
     const fallback =
-      normalizedLanguage === "en"
-        ? fallbackTemplate?.textEn || fallbackTemplate?.text || ""
-        : fallbackTemplate?.text || "";
+      this.pickLocalizedText(fallbackCatalog || fallbackTemplate, normalizedLanguage) ||
+      "";
     const message = await this.prisma.telegramMessage
       .findUnique({ where: { key } })
       .catch(() => null);
     const text =
-      normalizedLanguage === "en" && message?.textEn
-        ? message.textEn
-        : message?.text || fallback;
+      this.pickLocalizedText(message || undefined, normalizedLanguage) ||
+      fallback;
 
     return this.interpolate(text, {
-      titleApp: process.env.TITLE_APP || "РЅР°С€ СЃРµСЂРІРёСЃ",
+      titleApp: process.env.TITLE_APP || "наш сервис",
       telegramChannelApp: process.env.TELEGRAM_CHANEL_APP || "",
       ...variables,
     });
@@ -358,6 +385,36 @@ export class TelegramMessageService {
     return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) =>
       String(variables[key] ?? ""),
     );
+  }
+
+  private pickLocalizedText(
+    source:
+      | {
+          text?: string | null;
+          textEn?: string | null;
+          textTh?: string | null;
+          textZh?: string | null;
+        }
+      | undefined,
+    language: TelegramLanguage,
+  ) {
+    if (!source) {
+      return "";
+    }
+
+    if (language === "en" && source.textEn) {
+      return source.textEn;
+    }
+
+    if (language === "th" && source.textTh) {
+      return source.textTh;
+    }
+
+    if (language === "zh" && source.textZh) {
+      return source.textZh;
+    }
+
+    return source.text || source.textEn || "";
   }
 
   private async getPaymentStatusText(

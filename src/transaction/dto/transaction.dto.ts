@@ -93,5 +93,9 @@ export class GetTransactionsDto {
   @IsOptional()
   userId?: string;
   @IsOptional()
+  telegramId?: string;
+  @IsOptional()
+  username?: string;
+  @IsOptional()
   type?: string;
 }

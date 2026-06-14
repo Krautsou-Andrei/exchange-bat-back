@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { PrismaService } from "src/prisma/prisma.service";
 import { DEFAULT_TELEGRAM_BUTTONS } from "src/shared/constants/telegram-buttons";
+import { TELEGRAM_BUTTON_CATALOG, TextLanguage } from "src/shared/texts/telegram-catalog";
 import { TelegramMessageService } from "./telegram-message.service";
 
 type TelegramButtonKey = keyof typeof DEFAULT_TELEGRAM_BUTTONS;
@@ -20,10 +21,12 @@ export class TelegramButtonService {
 
   async ensureDefaultButtons() {
     await this.prisma.telegramButton.createMany({
-      data: Object.entries(DEFAULT_TELEGRAM_BUTTONS).map(([key, value]) => ({
-        key,
+      data: TELEGRAM_BUTTON_CATALOG.map((value) => ({
+        key: value.key,
         text: value.text,
         textEn: value.textEn || value.text,
+        textTh: value.textTh || value.text,
+        textZh: value.textZh || value.text,
         url: value.url,
         label: value.label,
       })),
@@ -62,6 +65,8 @@ export class TelegramButtonService {
     key: string;
     text: string;
     textEn?: string;
+    textTh?: string;
+    textZh?: string;
     url: string;
     label?: string;
   }) {
@@ -70,7 +75,14 @@ export class TelegramButtonService {
 
   async updateButton(
     key: string,
-    dto: { text: string; textEn?: string; url: string; label?: string },
+    dto: {
+      text: string;
+      textEn?: string;
+      textTh?: string;
+      textZh?: string;
+      url: string;
+      label?: string;
+    },
   ) {
     return this.prisma.telegramButton.update({
       where: { key },
@@ -223,14 +235,47 @@ export class TelegramButtonService {
       .findUnique({ where: { key } })
       .catch(() => null);
 
+    const normalizedLanguage = this.normalizeLanguage(language);
+
     return {
-      text:
-        language === "en"
-          ? button?.textEn || fallback.textEn || button?.text || fallback.text
-          : button?.text || fallback.text,
+      text: this.pickLocalizedText(button || fallback, normalizedLanguage),
       web_app: {
         url: urlOverride || button?.url || fallback.url,
       },
     };
+  }
+
+  private normalizeLanguage(language?: string): TextLanguage {
+    const normalizedLanguage = language?.split("-")[0]?.toLowerCase();
+
+    return normalizedLanguage === "en" ||
+      normalizedLanguage === "th" ||
+      normalizedLanguage === "zh"
+      ? normalizedLanguage
+      : "ru";
+  }
+
+  private pickLocalizedText(
+    source: {
+      text?: string | null;
+      textEn?: string | null;
+      textTh?: string | null;
+      textZh?: string | null;
+    },
+    language: TextLanguage,
+  ) {
+    if (language === "en" && source.textEn) {
+      return source.textEn;
+    }
+
+    if (language === "th" && source.textTh) {
+      return source.textTh;
+    }
+
+    if (language === "zh" && source.textZh) {
+      return source.textZh;
+    }
+
+    return source.text || source.textEn || "";
   }
 }

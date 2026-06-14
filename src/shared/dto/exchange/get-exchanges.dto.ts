@@ -15,6 +15,12 @@ export class GetExchangesDto {
   userId?: string;
 
   @IsOptional()
+  telegramId?: string;
+
+  @IsOptional()
+  username?: string;
+
+  @IsOptional()
   phone?: string;
 
   @IsOptional()

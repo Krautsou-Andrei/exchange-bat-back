@@ -1,0 +1,65 @@
+[
+  {
+    "key": "OPEN_ADMIN",
+    "label": "Открыть админку",
+    "text": "Перейти в админку",
+    "textEn": "Open admin panel",
+    "textTh": "Перейти в админку",
+    "textZh": "Перейти в админку",
+    "url": "https://functionally-showy-lion.cloudpub.ru"
+  },
+  {
+    "key": "OPEN_APP",
+    "label": "Открыть приложение после входа",
+    "text": "Открыть mini app",
+    "textEn": "Open mini app",
+    "textTh": "Открыть mini app",
+    "textZh": "Открыть mini app",
+    "url": "https://seriously-calm-rockfish.cloudpub.ru"
+  },
+  {
+    "key": "OPEN_APP_HISTORY",
+    "label": "Открыть историю",
+    "text": "Открыть историю",
+    "textEn": "Open history",
+    "textTh": "Открыть историю",
+    "textZh": "Открыть историю",
+    "url": "https://seriously-calm-rockfish.cloudpub.ru/history"
+  },
+  {
+    "key": "OPEN_APP_PROFILE",
+    "label": "Открыть профиль",
+    "text": "Открыть профиль",
+    "textEn": "Open profile",
+    "textTh": "Открыть профиль",
+    "textZh": "Открыть профиль",
+    "url": "https://seriously-calm-rockfish.cloudpub.ru/profile"
+  },
+  {
+    "key": "OPEN_APP_REFERRAL",
+    "label": "Открыть рефералку",
+    "text": "Открыть рефералку",
+    "textEn": "Open referral",
+    "textTh": "Открыть рефералку",
+    "textZh": "Открыть рефералку",
+    "url": "https://seriously-calm-rockfish.cloudpub.ru/referral"
+  },
+  {
+    "key": "OPEN_APP_TRANSACTIONS",
+    "label": "Открыть переводы между биржами",
+    "text": "Переводы между биржами",
+    "textEn": "Exchange transfers",
+    "textTh": "Переводы между биржами",
+    "textZh": "Переводы между биржами",
+    "url": "https://seriously-calm-rockfish.cloudpub.ru/transactions"
+  },
+  {
+    "key": "OPEN_MINI_APP",
+    "label": "Главное меню: открыть mini app",
+    "text": "Открыть mini app",
+    "textEn": "Open mini app",
+    "textTh": "Открыть mini app",
+    "textZh": "Открыть mini app",
+    "url": "https://seriously-calm-rockfish.cloudpub.ru"
+  }
+]

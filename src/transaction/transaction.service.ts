@@ -158,7 +158,28 @@ export class TransactionService {
 
   async findAllAdmin(page: number, limit: number, filter?: any) {
     const skip = (page - 1) * limit;
-    const where = filter || {};
+    const where = {
+      ...(filter?.id ? { id: filter.id } : {}),
+      ...(filter?.userId ? { userId: { contains: filter.userId } } : {}),
+      ...(filter?.type ? { type: filter.type } : {}),
+      ...((filter?.telegramId || filter?.username)
+        ? {
+            user: {
+              ...(filter.telegramId
+                ? { telegramId: { contains: filter.telegramId } }
+                : {}),
+              ...(filter.username
+                ? {
+                    username: {
+                      contains: filter.username,
+                      mode: "insensitive" as const,
+                    },
+                  }
+                : {}),
+            },
+          }
+        : {}),
+    };
 
     const [data, total] = await Promise.all([
       this.prisma.transaction.findMany({

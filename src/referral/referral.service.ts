@@ -15,6 +15,15 @@ export class ReferralService {
   ) {}
 
   async processReferralPayment(exchange: Exchange) {
+    const existingPayments = await this.prisma.referral_Payment.count({
+      where: { exchangeId: exchange.id },
+    });
+
+    if (existingPayments > 0) {
+      this.logger.log(`Referral payment for exchange ${exchange.id} already exists`);
+      return;
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { id: exchange.userId },
     });

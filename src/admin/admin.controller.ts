@@ -16,6 +16,7 @@ import { Roles } from "src/auth/decorators/roles.decorator";
 import { ROLE } from "src/shared/types/roles";
 
 import { UpdateExchangeDto } from "./dto/update-exchange.dto";
+import { UpdateWithdrawDto } from "./dto/update-withdraw.dto";
 import {
   ApiBadRequestResponse,
   ApiOkResponse,
@@ -137,6 +138,8 @@ export class AdminController {
     const filter = {
       id: query.id?.toString(),
       userId: query.userId?.toString(),
+      telegramId: query.telegramId?.toString(),
+      username: query.username?.toString(),
       type: query.type,
       phone: query.phone?.toString(),
     };
@@ -335,6 +338,25 @@ export class AdminController {
     }
   }
 
+  @Put("/withdraw/:withdrawId")
+  @Roles(ROLE.SUPER_ADMIN)
+  async editWithdraw(
+    @Body() dto: UpdateWithdrawDto,
+    @Param("withdrawId") withdrawId: string,
+  ) {
+    try {
+      return await this.adminService.editWithdraw(withdrawId, dto);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка при редактировании запроса на вывод",
+        error: errorMessage,
+      });
+    }
+  }
+
   @Put("/exchange/:exchangeId")
   @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
   async editExchange(
@@ -431,6 +453,8 @@ export class AdminController {
     const filter: any = {};
     if (query.id) filter.id = query.id;
     if (query.userId) filter.userId = query.userId;
+    if (query.telegramId) filter.telegramId = query.telegramId;
+    if (query.username) filter.username = query.username;
     if (query.type) filter.type = query.type;
 
     try {
