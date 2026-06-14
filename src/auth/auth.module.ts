@@ -10,10 +10,12 @@ import { UploadService } from "src/upload/upload.service";
 import { AdminService } from "src/admin/admin.service";
 import { CryptoService } from "src/crypto/crypto.service";
 import { ExchangeModule } from "src/exchange/exchange.module";
+import { ReferralModule } from "src/referral/referral.module";
 
 @Module({
   imports: [
     ExchangeModule,
+    ReferralModule,
     JwtModule.register({
       global: true,
       secret: process.env.JWT_SECRET,

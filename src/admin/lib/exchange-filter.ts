@@ -9,7 +9,7 @@ export const exchangeFilters = (filters?: {
   phone?: string;
 }) => {
   const userFilters = {
-    ...(filters?.id ? { id: filters.id } : {}),
+    ...(filters?.id ? { id: { contains: filters.id } } : {}),
     ...(filters?.userId ? { userId: { contains: filters.userId } } : {}),
     ...(filters?.phone ? { phone: { contains: filters.phone } } : {}),
     ...(filters?.type ? { type: filters.type } : {}),

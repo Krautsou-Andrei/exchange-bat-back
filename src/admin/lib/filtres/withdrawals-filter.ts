@@ -3,7 +3,7 @@ export const withdrawalsFilters = (filters?: {
   userId?: string;
 }) => {
   const withdrawalsFilters = {
-    ...(filters?.id ? { id: filters.id } : {}),
+    ...(filters?.id ? { id: { contains: filters.id } } : {}),
     ...(filters?.userId ? { userId: { contains: filters.userId } } : {}),
   };
 
