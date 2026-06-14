@@ -1,7 +1,7 @@
 export const CURRENCIES = {
   RUB: "RUB",
   THB: "THB",
-  USDT: "USDT",
+  USDT: "USDT online",
 } as const;
 
 export type CurrencyCode = (typeof CURRENCIES)[keyof typeof CURRENCIES];

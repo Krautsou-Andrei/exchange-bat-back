@@ -62,6 +62,11 @@ export class UpsertRateDto {
   @IsString()
   toCurrency!: string;
 
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  exchangeMinAmount?: number;
+
   @IsArray()
   @ArrayMinSize(1)
   @ValidateNested({ each: true })

@@ -42,36 +42,57 @@ export class ExchangeService {
     const [ratePair] = await this.ratesService.getRates({
       fromCurrency: dto.fromCurrency,
       toCurrency: dto.toCurrency,
-      amount: String(amount),
     });
 
     if (!ratePair) {
       throw new BadRequestException("Курс для выбранной валютной пары не найден");
     }
 
-    if (!ratePair.selectedRange) {
+    const selectedRange = this.selectRangeForCalculation(
+      ratePair.ranges,
+      amount,
+      dto.amountCurrency,
+      ratePair.fromCurrency,
+      ratePair.toCurrency,
+    );
+
+    if (!selectedRange) {
       throw new BadRequestException("Для указанной суммы не задан диапазон курса");
     }
 
-    const rate = Number(ratePair.selectedRange.fromRate);
+    const directRate = Number(selectedRange.fromRate);
+    const reverseRate = Number(selectedRange.toRate);
 
-    if (!Number.isFinite(rate) || rate <= 0) {
+    if (!Number.isFinite(directRate) || directRate <= 0) {
       throw new BadRequestException("Для выбранного диапазона задан некорректный курс");
     }
 
     const isReceiveAmount = dto.amountCurrency === dto.toCurrency;
-    const fromAmount = isReceiveAmount ? amount / rate : amount;
-    const toAmount = isReceiveAmount ? amount : amount * rate;
+
+    if (isReceiveAmount && (!Number.isFinite(reverseRate) || reverseRate <= 0)) {
+      throw new BadRequestException("Invalid reverse rate");
+    }
+
+    const fromAmount = isReceiveAmount ? amount / reverseRate : amount;
+    const toAmount = isReceiveAmount ? amount : amount * directRate;
+    const exchangeMinAmount = Number(ratePair.exchangeMinAmount || 0);
+
+    if (exchangeMinAmount > 0 && fromAmount < exchangeMinAmount) {
+      throw new BadRequestException(
+        `Minimum exchange amount is ${exchangeMinAmount} ${ratePair.fromCurrency}`,
+      );
+    }
 
     return {
       fromCurrency: ratePair.fromCurrency,
       toCurrency: ratePair.toCurrency,
       fromAmount,
       toAmount,
-      rate: ratePair.selectedRange.fromRate,
-      reverseRate: ratePair.selectedRange.toRate,
-      rateId: ratePair.selectedRange.id,
-      range: ratePair.selectedRange,
+      rate: selectedRange.fromRate,
+      reverseRate: selectedRange.toRate,
+      rateId: selectedRange.id,
+      exchangeMinAmount,
+      range: selectedRange,
     };
   }
 
@@ -124,6 +145,8 @@ export class ExchangeService {
     if (!user) {
       throw new BadRequestException("User not found");
     }
+
+    await this.assertExchangeMinAmount(dto);
 
     const { exchange, payment } = await this.prisma.$transaction(async (tx) => {
       const createdExchange = await tx.exchange.create({
@@ -291,6 +314,192 @@ export class ExchangeService {
     }
 
     return this.createRubPayment(exchange.id, exchange.payment.id);
+  }
+
+  private async assertExchangeMinAmount(dto: CreateExchangeDto) {
+    const [ratePair] = await this.ratesService.getRates({
+      fromCurrency: dto.fromCurrency,
+      toCurrency: dto.toCurrency,
+    });
+
+    if (!ratePair) {
+      throw new BadRequestException("Exchange rate was not found");
+    }
+
+    const exchangeMinAmount = Number(ratePair?.exchangeMinAmount || 0);
+
+    if (
+      exchangeMinAmount > 0 &&
+      Number.isFinite(exchangeMinAmount) &&
+      dto.fromAmount < exchangeMinAmount
+    ) {
+      throw new BadRequestException(
+        `Minimum exchange amount is ${exchangeMinAmount} ${dto.fromCurrency}`,
+      );
+    }
+  }
+
+  private selectRangeForCalculation(
+    ranges: Array<{
+      id: string;
+      minAmount: number | null;
+      maxAmount: number | null;
+      fromRate: string;
+      toRate: string;
+    }>,
+    amount: number,
+    amountCurrency: string,
+    fromCurrency: string,
+    toCurrency: string,
+  ) {
+    if (amountCurrency === fromCurrency) {
+      return this.findRangeByFromAmount(ranges, amount);
+    }
+
+    if (amountCurrency === toCurrency) {
+      return this.findRangeByToAmount(ranges, amount);
+    }
+
+    return undefined;
+  }
+
+  private findRangeByFromAmount<T extends {
+      minAmount: number | null;
+      maxAmount: number | null;
+    }>(
+    ranges: T[],
+    amount: number,
+  ) {
+    const sortedRanges = this.sortRangesByMinAmount(ranges);
+    const matchedRange = sortedRanges.find((range) =>
+      this.isAmountInRange(amount, range),
+    );
+
+    if (matchedRange) {
+      return matchedRange;
+    }
+
+    return this.findNearestRange(sortedRanges, amount);
+  }
+
+  private findRangeByToAmount<T extends {
+      minAmount: number | null;
+      maxAmount: number | null;
+      toRate: string;
+    }>(
+    ranges: T[],
+    amount: number,
+  ) {
+    const sortedRanges = this.sortRangesByMinAmount(ranges);
+    const rangeDistances = sortedRanges
+      .map((range) => {
+        const reverseRate = Number(range.toRate);
+
+        if (!Number.isFinite(reverseRate) || reverseRate <= 0) {
+          return null;
+        }
+
+        const fromAmount = amount / reverseRate;
+
+        return {
+          range,
+          fromAmount,
+          distance: this.getDistanceToRange(fromAmount, range),
+        };
+      })
+      .filter((item): item is {
+        range: T;
+        fromAmount: number;
+        distance: number;
+      } => item !== null);
+
+    const matchedRange = rangeDistances.find((item) => item.distance === 0);
+
+    if (matchedRange) {
+      return matchedRange.range;
+    }
+
+    return rangeDistances.sort((first, second) => {
+      if (first.distance !== second.distance) {
+        return first.distance - second.distance;
+      }
+
+      return (
+        (first.range.minAmount ?? 0) - (second.range.minAmount ?? 0)
+      );
+    })[0]?.range;
+  }
+
+  private sortRangesByMinAmount<T extends {
+      minAmount: number | null;
+    }>(ranges: T[]) {
+    return [...ranges].sort(
+      (first, second) => (first.minAmount ?? 0) - (second.minAmount ?? 0),
+    );
+  }
+
+  private findNearestRange<T extends {
+      minAmount: number | null;
+      maxAmount: number | null;
+    }>(
+    sortedRanges: T[],
+    amount: number,
+  ) {
+    const firstRange = sortedRanges[0];
+    const lastRange = sortedRanges[sortedRanges.length - 1];
+
+    if (!firstRange || !lastRange) {
+      return undefined;
+    }
+
+    if (firstRange.minAmount !== null && amount < firstRange.minAmount) {
+      return firstRange;
+    }
+
+    if (lastRange.maxAmount !== null && amount > lastRange.maxAmount) {
+      return lastRange;
+    }
+
+    return [...sortedRanges].sort(
+      (first, second) =>
+        this.getDistanceToRange(amount, first) -
+        this.getDistanceToRange(amount, second),
+    )[0];
+  }
+
+  private getDistanceToRange(
+    amount: number,
+    range: {
+      minAmount: number | null;
+      maxAmount: number | null;
+    },
+  ) {
+    if (this.isAmountInRange(amount, range)) {
+      return 0;
+    }
+
+    if (range.minAmount !== null && amount < range.minAmount) {
+      return range.minAmount - amount;
+    }
+
+    if (range.maxAmount !== null && amount > range.maxAmount) {
+      return amount - range.maxAmount;
+    }
+
+    return Number.POSITIVE_INFINITY;
+  }
+
+  private isAmountInRange(
+    amount: number,
+    range: {
+      minAmount: number | null;
+      maxAmount: number | null;
+    },
+  ) {
+    return (
+      (range.minAmount === null || range.minAmount <= amount) &&
+      (range.maxAmount === null || range.maxAmount >= amount)
+    );
   }
 
   private async createRubPayment(

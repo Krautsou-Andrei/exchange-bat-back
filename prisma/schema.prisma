@@ -83,6 +83,7 @@ model CurrencyRate {
   toCurrency   String
   fromRate     String
   toRate       String
+  exchangeMinAmount Float @default(0)
   minAmount    Float    @default(0)
   maxAmount    Float?
   createdAt    DateTime @default(now())

@@ -23,6 +23,7 @@ type RatePairResponse = {
   fromCurrency: string;
   toCountry: string;
   toCurrency: string;
+  exchangeMinAmount: number;
   ranges: RateRange[];
   selectedRange?: RateRange;
   fromRate: string;
@@ -142,6 +143,7 @@ export class RatesService {
         toCurrency: dto.toCurrency.toUpperCase(),
         fromRate: range.fromRate,
         toRate: range.toRate,
+        exchangeMinAmount: dto.exchangeMinAmount ?? 0,
         minAmount: range.minAmount ?? 0,
         maxAmount: range.maxAmount ?? null,
       };
@@ -187,6 +189,7 @@ export class RatesService {
         fromCurrency: first.fromCurrency,
         toCountry: first.toCountry,
         toCurrency: first.toCurrency,
+        exchangeMinAmount: first.exchangeMinAmount,
         ranges,
         ...(selectedRange ? { selectedRange } : {}),
         fromRate: displayRange.fromRate,
@@ -244,7 +247,40 @@ export class RatesService {
       return lastRange;
     }
 
-    return undefined;
+    const firstRange = sortedRanges[0];
+
+    if (
+      firstRange &&
+      firstRange.minAmount !== null &&
+      amount < firstRange.minAmount
+    ) {
+      return firstRange;
+    }
+
+    return [...sortedRanges].sort(
+      (first, second) =>
+        this.getDistanceToRange(amount, first) -
+        this.getDistanceToRange(amount, second),
+    )[0];
+  }
+
+  private getDistanceToRange(amount: number, range: RateRange) {
+    if (
+      (range.minAmount === null || range.minAmount <= amount) &&
+      (range.maxAmount === null || range.maxAmount >= amount)
+    ) {
+      return 0;
+    }
+
+    if (range.minAmount !== null && amount < range.minAmount) {
+      return range.minAmount - amount;
+    }
+
+    if (range.maxAmount !== null && amount > range.maxAmount) {
+      return amount - range.maxAmount;
+    }
+
+    return Number.POSITIVE_INFINITY;
   }
 
   private parseOptionalAmount(amount?: string) {
