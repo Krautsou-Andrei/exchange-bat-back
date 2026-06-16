@@ -1,6 +1,12 @@
-import { BadRequestException, HttpException, Injectable } from "@nestjs/common";
+import {
+  BadRequestException,
+  HttpException,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { START_VERIFY, STATUS_VERIFY, User } from "@prisma/client";
 import axios from "axios";
+import { createHmac, timingSafeEqual } from "crypto";
 
 import { NotificationService } from "src/notification/notification.service";
 import { PrismaService } from "src/prisma/prisma.service";
@@ -18,10 +24,26 @@ type DiditStatus = {
   verify: STATUS_VERIFY;
 };
 
+type DiditWorkflow = {
+  workflow_id?: string;
+  uuid?: string;
+  workflow_type?: string;
+  workflow_label?: string;
+  status?: string;
+  is_default?: boolean;
+  is_archived?: boolean;
+  features?: string;
+};
+
+type DiditWorkflowListResponse = {
+  results?: DiditWorkflow[];
+};
+
 @Injectable()
 export class DiditVerificationService {
   private readonly baseUrl =
     process.env.DIDIT_API_URL || "https://verification.didit.me/v3";
+  private workflowIdCache?: string;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -44,7 +66,7 @@ export class DiditVerificationService {
       const response = await axios.post<DiditSessionResponse>(
         `${this.baseUrl.replace(/\/$/, "")}/session/`,
         {
-          workflow_id: this.getWorkflowId(),
+          workflow_id: await this.getWorkflowId(),
           vendor_data: user.id,
           callback: this.getCallbackUrl(),
           callback_method: "both",
@@ -82,7 +104,7 @@ export class DiditVerificationService {
           diditSessionId: session.session_id,
           diditSessionUrl: session.url,
           diditStatus: session.status || null,
-          diditPayload: this.toJson(session),
+          diditPayload: this.toJson(this.sanitizePayload(session)),
           error: null,
         },
       });
@@ -110,7 +132,12 @@ export class DiditVerificationService {
     }
   }
 
-  async handleCallback(payload: Record<string, unknown>) {
+  async handleCallback(
+    payload: Record<string, unknown>,
+    headers?: Record<string, string | string[] | undefined>,
+  ) {
+    this.verifyWebhookSignature(payload, headers);
+
     const userId = this.firstString(payload, ["vendor_data", "userId", "user_id"]);
     const sessionId = this.firstString(payload, [
       "session_id",
@@ -131,11 +158,12 @@ export class DiditVerificationService {
       throw new BadRequestException("Didit verification user was not found");
     }
 
-    const status = this.mapStatus(
-      this.firstString(payload, ["status", "decision", "verification_status"]),
-    );
+    const decisionPayload = sessionId
+      ? await this.retrieveDecision(sessionId)
+      : payload;
+    const status = this.mapStatus(this.getStatus(decisionPayload));
 
-    await this.updateUserStatus(user, status, payload);
+    await this.updateUserStatus(user, status, decisionPayload);
 
     return { success: true };
   }
@@ -146,24 +174,10 @@ export class DiditVerificationService {
     }
 
     try {
-      const response = await axios.get<Record<string, unknown>>(
-        `${this.baseUrl.replace(/\/$/, "")}/session/${user.diditSessionId}/decision/`,
-        {
-          headers: {
-            "x-api-key": this.getApiKey(),
-          },
-          timeout: Number(process.env.DIDIT_TIMEOUT_MS || 15000),
-        },
-      );
-      const status = this.mapStatus(
-        this.firstString(response.data, [
-          "status",
-          "decision",
-          "verification_status",
-        ]),
-      );
+      const decision = await this.retrieveDecision(user.diditSessionId);
+      const status = this.mapStatus(this.getStatus(decision));
 
-      const updatedUser = await this.updateUserStatus(user, status, response.data);
+      const updatedUser = await this.updateUserStatus(user, status, decision);
 
       return { data: updatedUser };
     } catch (error) {
@@ -203,7 +217,7 @@ export class DiditVerificationService {
             "decision",
             "verification_status",
           ]) || null,
-        diditPayload: this.toJson(payload),
+        diditPayload: this.toJson(this.sanitizePayload(payload)),
         error:
           status.startVerify === START_VERIFY.FAILED
             ? this.firstString(payload, ["decline_reason", "error", "message"]) ||
@@ -218,9 +232,7 @@ export class DiditVerificationService {
 
     if (
       normalizedStatus &&
-      ["APPROVED", "ACCEPTED", "COMPLETED", "DONE", "SUCCESS"].includes(
-        normalizedStatus,
-      )
+      ["APPROVED", "ACCEPTED", "COMPLETED", "DONE", "SUCCESS"].includes(normalizedStatus)
     ) {
       return { startVerify: START_VERIFY.SUCCESS, verify: STATUS_VERIFY.FULL };
     }
@@ -240,7 +252,10 @@ export class DiditVerificationService {
     }
 
     return {
-      startVerify: START_VERIFY.PROCESSING,
+      startVerify:
+        normalizedStatus === "NOT_STARTED"
+          ? START_VERIFY.START
+          : START_VERIFY.PROCESSING,
       verify: STATUS_VERIFY.NOT,
     };
   }
@@ -248,8 +263,8 @@ export class DiditVerificationService {
   private getApiKey() {
     const apiKey =
       process.env.DIDIT_API_KEY ||
-      process.env.API_KEY_SECRET ||
-      process.env.DIDIT_API_KEY_SECRET;
+      process.env.DIDIT_API_KEY_SECRET ||
+      process.env.API_KEY_SECRET;
 
     if (!apiKey) {
       throw new BadRequestException("DIDIT_API_KEY is not configured");
@@ -258,17 +273,101 @@ export class DiditVerificationService {
     return apiKey;
   }
 
-  private getWorkflowId() {
-    const workflowId =
-      process.env.DIDIT_WORKFLOW_ID ||
-      process.env.DIDIT_APP_ID ||
-      process.env.API_KEY_ID;
+  private async getWorkflowId() {
+    const workflowId = process.env.DIDIT_WORKFLOW_ID || process.env.DIDIT_KYC_WORKFLOW_ID;
 
     if (!workflowId) {
-      throw new BadRequestException("DIDIT_WORKFLOW_ID is not configured");
+      const discoveredWorkflowId = await this.discoverKycWorkflowId();
+
+      if (discoveredWorkflowId) {
+        return discoveredWorkflowId;
+      }
+
+      throw new BadRequestException(
+        "DIDIT_WORKFLOW_ID is not configured and no published KYC workflow was found",
+      );
     }
 
     return workflowId;
+  }
+
+  private async discoverKycWorkflowId() {
+    if (this.workflowIdCache) {
+      return this.workflowIdCache;
+    }
+
+    const response = await axios.get<DiditWorkflowListResponse>(
+      `${this.baseUrl.replace(/\/$/, "")}/workflows/`,
+      {
+        headers: {
+          Accept: "application/json",
+          "x-api-key": this.getApiKey(),
+        },
+        timeout: Number(process.env.DIDIT_TIMEOUT_MS || 15000),
+      },
+    );
+    const workflows = response.data.results || [];
+    const publishedKycWorkflows = workflows.filter(
+      (workflow) =>
+        workflow.status === "published" &&
+        !workflow.is_archived &&
+        (workflow.workflow_id || workflow.uuid) &&
+        (workflow.workflow_type === "kyc" || this.hasKycFeatures(workflow)),
+    );
+    const preferredWorkflow =
+      publishedKycWorkflows.find(
+        (workflow) => workflow.is_default && this.hasKycFeatures(workflow),
+      ) ||
+      publishedKycWorkflows.find((workflow) => this.hasKycFeatures(workflow)) ||
+      publishedKycWorkflows.find((workflow) => workflow.is_default) ||
+      publishedKycWorkflows[0];
+
+    this.workflowIdCache =
+      preferredWorkflow?.workflow_id ||
+      preferredWorkflow?.uuid ||
+      (await this.createKycWorkflow());
+
+    return this.workflowIdCache;
+  }
+
+  private async createKycWorkflow() {
+    if (process.env.DIDIT_AUTO_CREATE_KYC_WORKFLOW === "false") {
+      return undefined;
+    }
+
+    const response = await axios.post<DiditWorkflow>(
+      `${this.baseUrl.replace(/\/$/, "")}/workflows/`,
+      {
+        workflow_label: process.env.DIDIT_WORKFLOW_LABEL || "EX88 KYC",
+        is_default: true,
+        is_desktop_allowed: true,
+        features: [
+          { feature: "OCR" },
+          {
+            feature: "LIVENESS",
+            config: { face_liveness_method: "PASSIVE" },
+          },
+          { feature: "FACE_MATCH" },
+        ],
+      },
+      {
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": this.getApiKey(),
+        },
+        timeout: Number(process.env.DIDIT_TIMEOUT_MS || 15000),
+      },
+    );
+
+    return response.data.workflow_id || response.data.uuid;
+  }
+
+  private hasKycFeatures(workflow: DiditWorkflow) {
+    const features = (workflow.features || "").toUpperCase();
+
+    return ["OCR", "LIVENESS", "FACE_MATCH"].every((feature) =>
+      features.includes(feature),
+    );
   }
 
   private getCallbackUrl() {
@@ -299,6 +398,198 @@ export class DiditVerificationService {
 
   private toJson(value: unknown) {
     return JSON.parse(JSON.stringify(value));
+  }
+
+  private async retrieveDecision(sessionId: string) {
+    const response = await axios.get<Record<string, unknown>>(
+      `${this.baseUrl.replace(/\/$/, "")}/session/${sessionId}/decision/`,
+      {
+        headers: {
+          "x-api-key": this.getApiKey(),
+        },
+        timeout: Number(process.env.DIDIT_TIMEOUT_MS || 15000),
+      },
+    );
+
+    return response.data;
+  }
+
+  private getStatus(payload: Record<string, unknown>) {
+    return this.firstString(payload, [
+      "status",
+      "decision",
+      "verification_status",
+      "session_status",
+    ]);
+  }
+
+  private sanitizePayload(value: unknown): unknown {
+    if (Array.isArray(value)) {
+      return value.map((item) => this.sanitizePayload(item));
+    }
+
+    if (!value || typeof value !== "object") {
+      return value;
+    }
+
+    return Object.entries(value as Record<string, unknown>).reduce(
+      (sanitized, [key, nestedValue]) => {
+        if (this.isSensitiveMediaKey(key)) {
+          return sanitized;
+        }
+
+        sanitized[key] = this.sanitizePayload(nestedValue);
+
+        return sanitized;
+      },
+      {} as Record<string, unknown>,
+    );
+  }
+
+  private isSensitiveMediaKey(key: string) {
+    const normalizedKey = key.toLowerCase();
+
+    return [
+      "image",
+      "images",
+      "photo",
+      "photos",
+      "selfie",
+      "portrait",
+      "document_front",
+      "document_back",
+      "document_image",
+      "front_image",
+      "back_image",
+      "video",
+      "media",
+      "base64",
+    ].some((sensitiveKey) => normalizedKey.includes(sensitiveKey));
+  }
+
+  private verifyWebhookSignature(
+    payload: Record<string, unknown>,
+    headers?: Record<string, string | string[] | undefined>,
+  ) {
+    const secret = process.env.DIDIT_WEBHOOK_SECRET;
+
+    if (!secret || !headers) {
+      return;
+    }
+
+    const timestamp = this.firstHeader(headers, "x-timestamp");
+    const signatureV2 = this.firstHeader(headers, "x-signature-v2");
+    const signatureSimple = this.firstHeader(headers, "x-signature-simple");
+
+    if (!timestamp && !signatureV2 && !signatureSimple) {
+      return;
+    }
+
+    if (!timestamp) {
+      throw new UnauthorizedException("Missing Didit webhook timestamp");
+    }
+
+    if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) {
+      throw new UnauthorizedException("Expired Didit webhook timestamp");
+    }
+
+    const isValid =
+      (signatureV2 && this.verifySignatureV2(payload, signatureV2, secret)) ||
+      (signatureSimple &&
+        this.verifySignatureSimple(payload, signatureSimple, secret));
+
+    if (!isValid) {
+      throw new UnauthorizedException("Invalid Didit webhook signature");
+    }
+  }
+
+  private verifySignatureV2(
+    payload: Record<string, unknown>,
+    signature: string,
+    secret: string,
+  ) {
+    const canonical = JSON.stringify(this.sortObjectKeys(this.shortenFloats(payload)));
+    const expected = createHmac("sha256", secret).update(canonical).digest("hex");
+
+    return this.safeCompare(signature, expected);
+  }
+
+  private verifySignatureSimple(
+    payload: Record<string, unknown>,
+    signature: string,
+    secret: string,
+  ) {
+    const canonical = [
+      this.firstString(payload, ["timestamp"]) || "",
+      this.firstString(payload, ["session_id"]) || "",
+      this.firstString(payload, ["status"]) || "",
+      this.firstString(payload, ["webhook_type"]) || "",
+    ].join(":");
+    const expected = createHmac("sha256", secret).update(canonical).digest("hex");
+
+    return this.safeCompare(signature, expected);
+  }
+
+  private firstHeader(
+    headers: Record<string, string | string[] | undefined>,
+    key: string,
+  ) {
+    const value = headers[key] ?? headers[key.toLowerCase()];
+
+    return Array.isArray(value) ? value[0] : value;
+  }
+
+  private safeCompare(first: string, second: string) {
+    const firstBuffer = Buffer.from(first);
+    const secondBuffer = Buffer.from(second);
+
+    return (
+      firstBuffer.length === secondBuffer.length &&
+      timingSafeEqual(firstBuffer, secondBuffer)
+    );
+  }
+
+  private shortenFloats(value: unknown): unknown {
+    if (Array.isArray(value)) {
+      return value.map((item) => this.shortenFloats(item));
+    }
+
+    if (value && typeof value === "object") {
+      return Object.entries(value as Record<string, unknown>).reduce(
+        (result, [key, nestedValue]) => {
+          result[key] = this.shortenFloats(nestedValue);
+
+          return result;
+        },
+        {} as Record<string, unknown>,
+      );
+    }
+
+    if (typeof value === "number" && Number.isInteger(value)) {
+      return Math.trunc(value);
+    }
+
+    return value;
+  }
+
+  private sortObjectKeys(value: unknown): unknown {
+    if (Array.isArray(value)) {
+      return value.map((item) => this.sortObjectKeys(item));
+    }
+
+    if (value && typeof value === "object") {
+      return Object.keys(value as Record<string, unknown>)
+        .sort()
+        .reduce((result, key) => {
+          result[key] = this.sortObjectKeys(
+            (value as Record<string, unknown>)[key],
+          );
+
+          return result;
+        }, {} as Record<string, unknown>);
+    }
+
+    return value;
   }
 
   private getDiditErrorMessage(error: unknown, fallback: string) {

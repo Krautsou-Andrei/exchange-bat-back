@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   Param,
   Post,
   Query,
@@ -281,8 +282,11 @@ export class UserController {
 
   @PublicRoute()
   @Post("/verification/didit/callback")
-  async diditVerificationPostCallback(@Body() body: Record<string, unknown>) {
-    return this.diditVerificationService.handleCallback(body);
+  async diditVerificationPostCallback(
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ) {
+    return this.diditVerificationService.handleCallback(body, headers);
   }
 
   @Post("/create-withdraw-usdt")
