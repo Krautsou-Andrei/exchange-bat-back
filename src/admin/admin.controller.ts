@@ -22,6 +22,7 @@ import {
   ApiOkResponse,
   ApiOperation,
 } from "@nestjs/swagger";
+import { EXCHANGE_METHOD_TYPE } from "@prisma/client";
 
 import { BadResponseDto } from "src/shared/dto/badResponseDto";
 import { UpdateUserDto } from "./dto/update-user-dto";
@@ -32,6 +33,7 @@ import { GetExchangesDto } from "src/shared/dto/exchange";
 
 import { getErrorMessage } from "src/shared/lib/get-error-message";
 import { GetRatesDto, UpsertRateDto } from "src/rates/dto/rate.dto";
+import { UpsertExchangeMethodDto } from "src/rates/dto/exchange-method.dto";
 import { RatesService } from "src/rates/rates.service";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 import { UpsertTelegramMessageDto } from "./dto/upsert-telegram-message.dto";
@@ -222,6 +224,52 @@ export class AdminController {
   @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
   deleteAdminRate(@Param("id") id: string) {
     return this.ratesService.deleteRate(id);
+  }
+
+  @Get("/exchange-methods")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  getAdminExchangeMethods(@Query("type") type?: string) {
+    return this.ratesService.getExchangeMethods({
+      type: this.parseMethodType(type),
+    });
+  }
+
+  @Get("/exchange-methods/:id")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  getAdminExchangeMethod(@Param("id") id: string) {
+    return this.ratesService.getExchangeMethodById(id);
+  }
+
+  @Post("/exchange-methods")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  createAdminExchangeMethod(@Body() dto: UpsertExchangeMethodDto) {
+    return this.ratesService.createExchangeMethod(dto);
+  }
+
+  @Put("/exchange-methods/:id")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  updateAdminExchangeMethod(
+    @Param("id") id: string,
+    @Body() dto: UpsertExchangeMethodDto,
+  ) {
+    return this.ratesService.updateExchangeMethod(id, dto);
+  }
+
+  @Delete("/exchange-methods/:id")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  deleteAdminExchangeMethod(@Param("id") id: string) {
+    return this.ratesService.deleteExchangeMethod(id);
+  }
+
+  private parseMethodType(type?: string) {
+    if (
+      type === EXCHANGE_METHOD_TYPE.PAYMENT ||
+      type === EXCHANGE_METHOD_TYPE.RECEIVE
+    ) {
+      return type;
+    }
+
+    return undefined;
   }
 
   @Get("/telegram-messages")

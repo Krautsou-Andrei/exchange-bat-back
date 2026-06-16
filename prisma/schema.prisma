@@ -83,13 +83,43 @@ model CurrencyRate {
   toCurrency   String
   fromRate     String
   toRate       String
+  rateFromAmount String @default("1")
+  rateToAmount   String @default("1")
+  order        Int      @default(0)
+  paymentMethodIds String[] @default([])
+  receiveMethodIds String[] @default([])
   exchangeMinAmount Float @default(0)
   minAmount    Float    @default(0)
   maxAmount    Float?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
+  @@index([order, fromCurrency, toCurrency, minAmount])
   @@index([fromCurrency, toCurrency, minAmount])
+}
+
+model ExchangeMethod {
+  id          String              @id
+  type        EXCHANGE_METHOD_TYPE
+  title       String
+  titleEn     String?
+  titleTh     String?
+  titleZh     String?
+  description String              @default("")
+  descriptionEn String?
+  descriptionTh String?
+  descriptionZh String?
+  time        String?
+  timeEn      String?
+  timeTh      String?
+  timeZh      String?
+  icon        String
+  order       Int                 @default(0)
+  isActive    Boolean             @default(true)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@index([type, order])
 }
 
 model TelegramMessage {
@@ -414,6 +444,11 @@ enum BANK {
 enum CURRENCIES {
   USDT
   RUB
+}
+
+enum EXCHANGE_METHOD_TYPE {
+  PAYMENT
+  RECEIVE
 }
 
 enum TelegramAuthSessionStatus {

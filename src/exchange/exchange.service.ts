@@ -1,9 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import {
-  Prisma,
-  STATUS_EXCHANGE,
-  TYPE_EXCHANGE,
-} from "@prisma/client";
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { Prisma, STATUS_EXCHANGE, TYPE_EXCHANGE } from "@prisma/client";
 import { randomUUID } from "crypto";
 import { NotificationService } from "src/notification/notification.service";
 import { PrismaService } from "src/prisma/prisma.service";
@@ -23,6 +23,16 @@ import {
 import { RubPaymentProviderService } from "./rub-payment-provider.service";
 
 type PaymentCallbackBody = Record<string, unknown>;
+
+type CalculationRateRange = {
+  id: string;
+  minAmount: number | null;
+  maxAmount: number | null;
+  fromRate: string;
+  toRate: string;
+  rateFromAmount?: string;
+  rateToAmount?: string;
+};
 
 @Injectable()
 export class ExchangeService {
@@ -47,54 +57,65 @@ export class ExchangeService {
     });
 
     if (!ratePair) {
-      throw new BadRequestException("Курс для выбранной валютной пары не найден");
+      throw new BadRequestException(
+        "Курс для выбранной валютной пары не найден",
+      );
     }
 
-    const selectedRange = this.selectRangeForCalculation(
-      ratePair.ranges,
-      amount,
-      dto.amountCurrency,
-      ratePair.fromCurrency,
-      ratePair.toCurrency,
-    );
+    const calculation = await this.resolveRateCalculation(dto, amount);
+    const selectedRange = calculation?.selectedRange;
+    const displayRange = calculation?.displayRange;
+    const exchangeRate = calculation?.exchangeRate;
+    const calculationFromCurrency = calculation?.fromCurrency;
+    const calculationToCurrency = calculation?.toCurrency;
+    const rateFromCurrency = calculation?.rateFromCurrency;
+    const rateToCurrency = calculation?.rateToCurrency;
+    const calculationExchangeMinAmount = calculation?.exchangeMinAmount;
 
-    if (!selectedRange) {
-      throw new BadRequestException("Для указанной суммы не задан диапазон курса");
+    if (
+      !selectedRange ||
+      !displayRange ||
+      !calculationFromCurrency ||
+      !calculationToCurrency ||
+      !rateFromCurrency ||
+      !rateToCurrency ||
+      exchangeRate === undefined
+    ) {
+      throw new BadRequestException(
+        "Для указанной суммы не задан диапазон курса",
+      );
     }
 
-    const directRate = Number(selectedRange.fromRate);
-    const reverseRate = Number(selectedRange.toRate);
-
-    if (!Number.isFinite(directRate) || directRate <= 0) {
-      throw new BadRequestException("Для выбранного диапазона задан некорректный курс");
+    if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
+      throw new BadRequestException(
+        "Для выбранного диапазона задан некорректный курс",
+      );
     }
 
-    const isReceiveAmount = dto.amountCurrency === dto.toCurrency;
-
-    if (isReceiveAmount && (!Number.isFinite(reverseRate) || reverseRate <= 0)) {
-      throw new BadRequestException("Invalid reverse rate");
-    }
-
-    const fromAmount = isReceiveAmount ? amount / reverseRate : amount;
-    const toAmount = isReceiveAmount ? amount : amount * directRate;
-    const exchangeMinAmount = Number(ratePair.exchangeMinAmount || 0);
+    const fromAmount = amount;
+    const toAmount = amount * exchangeRate;
+    const exchangeMinAmount = Number(calculationExchangeMinAmount || 0);
 
     if (exchangeMinAmount > 0 && fromAmount < exchangeMinAmount) {
       throw new BadRequestException(
-        `Minimum exchange amount is ${exchangeMinAmount} ${ratePair.fromCurrency}`,
+        `Minimum exchange amount is ${exchangeMinAmount} ${calculationFromCurrency}`,
       );
     }
 
     return {
-      fromCurrency: ratePair.fromCurrency,
-      toCurrency: ratePair.toCurrency,
+      fromCurrency: calculationFromCurrency,
+      toCurrency: calculationToCurrency,
       fromAmount,
       toAmount,
-      rate: selectedRange.fromRate,
-      reverseRate: selectedRange.toRate,
+      rate: `${displayRange.fromRate}/${displayRange.toRate}`,
+      reverseRate: displayRange.toRate,
+      rateFromAmount: displayRange.fromRate,
+      rateToAmount: displayRange.toRate,
+      rateFromCurrency,
+      rateToCurrency,
       rateId: selectedRange.id,
       exchangeMinAmount,
-      range: selectedRange,
+      range: displayRange,
     };
   }
 
@@ -304,7 +325,9 @@ export class ExchangeService {
     }
 
     if (exchange.statusExchange !== STATUS_EXCHANGE.IN_PROGRESS) {
-      throw new BadRequestException("QR can be sent only for exchanges in progress");
+      throw new BadRequestException(
+        "QR can be sent only for exchanges in progress",
+      );
     }
 
     if (!exchange.payment) {
@@ -312,7 +335,9 @@ export class ExchangeService {
     }
 
     if (exchange.payment.paymentUrl || exchange.payment.qrUrl) {
-      throw new BadRequestException("QR has already been created for this exchange");
+      throw new BadRequestException(
+        "QR has already been created for this exchange",
+      );
     }
 
     return this.createRubPayment(exchange.id, exchange.payment.id);
@@ -323,12 +348,13 @@ export class ExchangeService {
       fromCurrency: dto.fromCurrency,
       toCurrency: dto.toCurrency,
     });
+    const exchangeMinAmount = ratePair
+      ? Number(ratePair.exchangeMinAmount || 0)
+      : await this.getFallbackExchangeMinAmount(dto);
 
-    if (!ratePair) {
+    if (exchangeMinAmount === undefined) {
       throw new BadRequestException("Exchange rate was not found");
     }
-
-    const exchangeMinAmount = Number(ratePair?.exchangeMinAmount || 0);
 
     if (
       exchangeMinAmount > 0 &&
@@ -341,37 +367,207 @@ export class ExchangeService {
     }
   }
 
-  private selectRangeForCalculation(
-    ranges: Array<{
-      id: string;
-      minAmount: number | null;
-      maxAmount: number | null;
-      fromRate: string;
-      toRate: string;
-    }>,
-    amount: number,
-    amountCurrency: string,
-    fromCurrency: string,
-    toCurrency: string,
-  ) {
-    if (amountCurrency === fromCurrency) {
-      return this.findRangeByFromAmount(ranges, amount);
+  private async getFallbackExchangeMinAmount(dto: CreateExchangeDto) {
+    const [reverseRatePair] = await this.ratesService.getRates({
+      fromCurrency: dto.toCurrency,
+      toCurrency: dto.fromCurrency,
+    });
+
+    if (!reverseRatePair) {
+      return undefined;
     }
 
-    if (amountCurrency === toCurrency) {
-      return this.findRangeByToAmount(ranges, amount);
+    const selectedRange =
+      reverseRatePair.ranges.find((range) => range.id === dto.rateId) ??
+      this.findRangeByToAmount(reverseRatePair.ranges, dto.fromAmount);
+
+    if (!selectedRange) {
+      return Number(reverseRatePair.exchangeMinAmount || 0);
     }
 
-    return undefined;
+    return (
+      Number(reverseRatePair.exchangeMinAmount || 0) *
+      this.getExchangeRate(selectedRange)
+    );
   }
 
-  private findRangeByFromAmount<T extends {
-      minAmount: number | null;
-      maxAmount: number | null;
-    }>(
-    ranges: T[],
+  private async resolveRateCalculation(
+    dto: CalculateExchangeDto,
     amount: number,
   ) {
+    const amountCurrency = this.normalizeCurrency(dto.amountCurrency);
+    const selectedFromCurrency = this.normalizeCurrency(dto.fromCurrency);
+    const selectedToCurrency = this.normalizeCurrency(dto.toCurrency);
+
+    if (
+      amountCurrency !== selectedFromCurrency &&
+      amountCurrency !== selectedToCurrency
+    ) {
+      return undefined;
+    }
+
+    const calculationFromCurrency =
+      dto.calculationFromCurrency ?? dto.amountCurrency;
+    const calculationToCurrency =
+      dto.calculationToCurrency ??
+      (amountCurrency === selectedFromCurrency
+        ? dto.toCurrency
+        : dto.fromCurrency);
+    const normalizedCalculationFromCurrency = this.normalizeCurrency(
+      calculationFromCurrency,
+    );
+    const normalizedCalculationToCurrency = this.normalizeCurrency(
+      calculationToCurrency,
+    );
+
+    if (
+      normalizedCalculationFromCurrency !== selectedFromCurrency &&
+      normalizedCalculationFromCurrency !== selectedToCurrency
+    ) {
+      return undefined;
+    }
+
+    if (
+      normalizedCalculationToCurrency !== selectedFromCurrency &&
+      normalizedCalculationToCurrency !== selectedToCurrency
+    ) {
+      return undefined;
+    }
+
+    if (normalizedCalculationFromCurrency === normalizedCalculationToCurrency) {
+      return undefined;
+    }
+    const explicitRatePair = await this.findRatePair(
+      calculationFromCurrency,
+      calculationToCurrency,
+    );
+
+    if (explicitRatePair) {
+      const selectedRange = this.findRangeByFromAmount(
+        explicitRatePair.ranges,
+        amount,
+      );
+
+      if (!selectedRange) {
+        return undefined;
+      }
+
+      return {
+        fromCurrency: explicitRatePair.fromCurrency,
+        toCurrency: explicitRatePair.toCurrency,
+        rateFromCurrency: explicitRatePair.fromCurrency,
+        rateToCurrency: explicitRatePair.toCurrency,
+        selectedRange,
+        displayRange: this.normalizeRange(selectedRange),
+        exchangeRate: this.getExchangeRate(selectedRange),
+        exchangeMinAmount: explicitRatePair.exchangeMinAmount,
+      };
+    }
+
+    const ratePair = await this.findRatePair(dto.fromCurrency, dto.toCurrency);
+
+    if (!ratePair) {
+      return undefined;
+    }
+
+    const isFallbackDirect =
+      normalizedCalculationFromCurrency === selectedFromCurrency &&
+      normalizedCalculationToCurrency === selectedToCurrency;
+    const isFallbackReverse =
+      normalizedCalculationFromCurrency === selectedToCurrency &&
+      normalizedCalculationToCurrency === selectedFromCurrency;
+
+    if (!isFallbackDirect && !isFallbackReverse) {
+      return undefined;
+    }
+
+    const selectedRange = isFallbackDirect
+      ? this.findRangeByFromAmount(ratePair.ranges, amount)
+      : this.findRangeByToAmount(ratePair.ranges, amount);
+
+    if (!selectedRange) {
+      return undefined;
+    }
+
+    return {
+      fromCurrency: isFallbackDirect
+        ? ratePair.fromCurrency
+        : ratePair.toCurrency,
+      toCurrency: isFallbackDirect
+        ? ratePair.toCurrency
+        : ratePair.fromCurrency,
+      rateFromCurrency: ratePair.fromCurrency,
+      rateToCurrency: ratePair.toCurrency,
+      selectedRange,
+      displayRange: this.normalizeRange(selectedRange),
+      exchangeRate: isFallbackDirect
+        ? this.getExchangeRate(selectedRange)
+        : 1 / this.getExchangeRate(selectedRange),
+      exchangeMinAmount: isFallbackDirect
+        ? ratePair.exchangeMinAmount
+        : ratePair.exchangeMinAmount * this.getExchangeRate(selectedRange),
+    };
+  }
+
+  private async findRatePair(fromCurrency: string, toCurrency: string) {
+    const [strictPair] = await this.ratesService.getRates({
+      fromCurrency,
+      toCurrency,
+    });
+
+    if (strictPair) {
+      return strictPair;
+    }
+
+    const normalizedFromCurrency = this.normalizeCurrency(fromCurrency);
+    const normalizedToCurrency = this.normalizeCurrency(toCurrency);
+    const ratePairs = await this.ratesService.getRates();
+
+    return ratePairs.find(
+      (ratePair) =>
+        this.normalizeCurrency(ratePair.fromCurrency) ===
+          normalizedFromCurrency &&
+        this.normalizeCurrency(ratePair.toCurrency) === normalizedToCurrency,
+    );
+  }
+
+  private normalizeCurrency(currency: string) {
+    return currency.trim().toUpperCase();
+  }
+
+  private normalizeRange<T extends CalculationRateRange>(range: T) {
+    return {
+      ...range,
+      rateFromAmount: range.fromRate,
+      rateToAmount: range.toRate,
+    };
+  }
+
+  private getExchangeRate(range: CalculationRateRange) {
+    const fromRateAmount = Number(range.fromRate);
+    const toRateAmount = Number(range.toRate);
+    const exchangeRate = toRateAmount / fromRateAmount;
+
+    if (
+      !Number.isFinite(fromRateAmount) ||
+      !Number.isFinite(toRateAmount) ||
+      !Number.isFinite(exchangeRate) ||
+      fromRateAmount <= 0 ||
+      toRateAmount <= 0 ||
+      exchangeRate <= 0
+    ) {
+      return Number.NaN;
+    }
+
+    return exchangeRate;
+  }
+
+  private findRangeByFromAmount<
+    T extends {
+      minAmount: number | null;
+      maxAmount: number | null;
+    },
+  >(ranges: T[], amount: number) {
     const sortedRanges = this.sortRangesByMinAmount(ranges);
     const matchedRange = sortedRanges.find((range) =>
       this.isAmountInRange(amount, range),
@@ -384,24 +580,33 @@ export class ExchangeService {
     return this.findNearestRange(sortedRanges, amount);
   }
 
-  private findRangeByToAmount<T extends {
+  private findRangeByToAmount<
+    T extends {
       minAmount: number | null;
       maxAmount: number | null;
+      fromRate: string;
       toRate: string;
-    }>(
-    ranges: T[],
-    amount: number,
-  ) {
+    },
+  >(ranges: T[], amount: number) {
     const sortedRanges = this.sortRangesByMinAmount(ranges);
     const rangeDistances = sortedRanges
       .map((range) => {
-        const reverseRate = Number(range.toRate);
+        const fromRateAmount = Number(range.fromRate);
+        const toRateAmount = Number(range.toRate);
+        const exchangeRate = toRateAmount / fromRateAmount;
 
-        if (!Number.isFinite(reverseRate) || reverseRate <= 0) {
+        if (
+          !Number.isFinite(fromRateAmount) ||
+          !Number.isFinite(toRateAmount) ||
+          !Number.isFinite(exchangeRate) ||
+          fromRateAmount <= 0 ||
+          toRateAmount <= 0 ||
+          exchangeRate <= 0
+        ) {
           return null;
         }
 
-        const fromAmount = amount / reverseRate;
+        const fromAmount = amount / exchangeRate;
 
         return {
           range,
@@ -409,11 +614,15 @@ export class ExchangeService {
           distance: this.getDistanceToRange(fromAmount, range),
         };
       })
-      .filter((item): item is {
-        range: T;
-        fromAmount: number;
-        distance: number;
-      } => item !== null);
+      .filter(
+        (
+          item,
+        ): item is {
+          range: T;
+          fromAmount: number;
+          distance: number;
+        } => item !== null,
+      );
 
     const matchedRange = rangeDistances.find((item) => item.distance === 0);
 
@@ -426,27 +635,26 @@ export class ExchangeService {
         return first.distance - second.distance;
       }
 
-      return (
-        (first.range.minAmount ?? 0) - (second.range.minAmount ?? 0)
-      );
+      return (first.range.minAmount ?? 0) - (second.range.minAmount ?? 0);
     })[0]?.range;
   }
 
-  private sortRangesByMinAmount<T extends {
+  private sortRangesByMinAmount<
+    T extends {
       minAmount: number | null;
-    }>(ranges: T[]) {
+    },
+  >(ranges: T[]) {
     return [...ranges].sort(
       (first, second) => (first.minAmount ?? 0) - (second.minAmount ?? 0),
     );
   }
 
-  private findNearestRange<T extends {
+  private findNearestRange<
+    T extends {
       minAmount: number | null;
       maxAmount: number | null;
-    }>(
-    sortedRanges: T[],
-    amount: number,
-  ) {
+    },
+  >(sortedRanges: T[], amount: number) {
     const firstRange = sortedRanges[0];
     const lastRange = sortedRanges[sortedRanges.length - 1];
 
@@ -504,10 +712,7 @@ export class ExchangeService {
     );
   }
 
-  private async createRubPayment(
-    exchangeId: string,
-    paymentId: string,
-  ) {
+  private async createRubPayment(exchangeId: string, paymentId: string) {
     const exchange = await this.prisma.exchange.findUniqueOrThrow({
       where: { id: exchangeId },
       include: { user: true },
@@ -575,57 +780,6 @@ export class ExchangeService {
     }
   }
 
-  private async createUsdtPayment(
-    exchangeId: string,
-    paymentId: string,
-    userId: string,
-  ) {
-    const walletAddress = process.env[ENV_KEYS.USDT_TRC20_WALLET_ADDRESS]?.trim();
-
-    if (!walletAddress) {
-      await this.markPaymentInitError(exchangeId, paymentId);
-      throw new BadRequestException(
-        `${ENV_KEYS.USDT_TRC20_WALLET_ADDRESS} is not set`,
-      );
-    }
-
-    const updatedPayment = await this.prisma.payment.update({
-      where: { id: paymentId },
-      data: {
-        provider: PAYMENT_PROVIDERS.USDT_WALLET,
-        walletAddress,
-        statusPayment: STATUS_EXCHANGE.WAIT_BANK,
-      },
-      include: { exchange: true },
-    });
-    const updatedExchange = await this.prisma.exchange.update({
-      where: { id: exchangeId },
-      data: {
-        wallet: walletAddress,
-        statusExchange: STATUS_EXCHANGE.WAIT_BANK,
-      },
-    });
-
-    await this.notification.exchangePaymentCreated(
-      updatedExchange,
-      updatedPayment,
-      {
-        paymentCurrency: CURRENCIES.USDT,
-        walletAddress,
-      },
-    );
-
-    return {
-      data: {
-        ...updatedExchange,
-        payment: updatedPayment,
-        walletAddress,
-        wallet_address: walletAddress,
-        external_id: updatedExchange.externalId,
-      },
-    };
-  }
-
   private async markPaymentInitError(exchangeId: string, paymentId: string) {
     await this.prisma.$transaction([
       this.prisma.payment.update({
@@ -659,7 +813,10 @@ export class ExchangeService {
     return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
   }
 
-  private normalizePaginationValue(value: number | undefined, fallback: number) {
+  private normalizePaginationValue(
+    value: number | undefined,
+    fallback: number,
+  ) {
     const numberValue = Number(value);
 
     if (!Number.isFinite(numberValue) || numberValue <= 0) {

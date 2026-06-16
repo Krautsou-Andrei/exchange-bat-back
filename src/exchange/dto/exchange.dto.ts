@@ -27,6 +27,14 @@ export class CalculateExchangeDto {
 
   @IsString()
   amountCurrency!: string;
+
+  @IsOptional()
+  @IsString()
+  calculationFromCurrency?: string;
+
+  @IsOptional()
+  @IsString()
+  calculationToCurrency?: string;
 }
 
 export class CreateExchangeDto {

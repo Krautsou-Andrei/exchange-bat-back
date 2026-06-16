@@ -2,6 +2,7 @@ import { Type } from "class-transformer";
 import {
   ArrayMinSize,
   IsArray,
+  IsInt,
   IsNumber,
   IsNumberString,
   IsOptional,
@@ -42,11 +43,21 @@ export class RateRangeDto {
   @IsNumber()
   maxAmount?: number;
 
+  @IsOptional()
   @IsString()
-  fromRate!: string;
+  fromRate?: string;
 
+  @IsOptional()
   @IsString()
-  toRate!: string;
+  toRate?: string;
+
+  @IsOptional()
+  @IsString()
+  rateFromAmount?: string;
+
+  @IsOptional()
+  @IsString()
+  rateToAmount?: string;
 }
 
 export class UpsertRateDto {
@@ -66,6 +77,29 @@ export class UpsertRateDto {
   @Type(() => Number)
   @IsNumber()
   exchangeMinAmount?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  order?: number;
+
+  @IsOptional()
+  @IsString()
+  rateFromAmount?: string;
+
+  @IsOptional()
+  @IsString()
+  rateToAmount?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  paymentMethodIds?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  receiveMethodIds?: string[];
 
   @IsArray()
   @ArrayMinSize(1)

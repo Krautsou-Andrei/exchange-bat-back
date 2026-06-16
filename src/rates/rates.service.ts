@@ -1,7 +1,14 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
-import { CurrencyRate } from "@prisma/client";
+import {
+  CurrencyRate,
+  EXCHANGE_METHOD_TYPE,
+  ExchangeMethod,
+  Prisma,
+} from "@prisma/client";
 import { PrismaService } from "src/prisma/prisma.service";
+import { UpsertExchangeMethodDto } from "./dto/exchange-method.dto";
 import { RateRangeDto, UpsertRateDto } from "./dto/rate.dto";
+import { DEFAULT_EXCHANGE_METHODS } from "./constants/default-exchange-methods";
 
 type RateQuery = {
   fromCurrency?: string;
@@ -15,6 +22,8 @@ type RateRange = {
   maxAmount: number | null;
   fromRate: string;
   toRate: string;
+  rateFromAmount: string;
+  rateToAmount: string;
 };
 
 type RatePairResponse = {
@@ -24,13 +33,40 @@ type RatePairResponse = {
   toCountry: string;
   toCurrency: string;
   exchangeMinAmount: number;
+  order: number;
+  paymentMethodIds: string[];
+  receiveMethodIds: string[];
+  paymentMethods: ExchangeMethodResponse[];
+  receiveMethods: ExchangeMethodResponse[];
   ranges: RateRange[];
   selectedRange?: RateRange;
   fromRate: string;
   toRate: string;
+  rateFromAmount: string;
+  rateToAmount: string;
   minAmount: number | null;
   maxAmount: number | null;
   rate: string;
+};
+
+type ExchangeMethodResponse = {
+  id: string;
+  type: EXCHANGE_METHOD_TYPE;
+  title: string;
+  titleEn: string | null;
+  titleTh: string | null;
+  titleZh: string | null;
+  description: string;
+  descriptionEn: string | null;
+  descriptionTh: string | null;
+  descriptionZh: string | null;
+  time: string | null;
+  timeEn: string | null;
+  timeTh: string | null;
+  timeZh: string | null;
+  icon: string;
+  order: number;
+  isActive: boolean;
 };
 
 @Injectable()
@@ -39,16 +75,20 @@ export class RatesService {
 
   async getRates(params?: RateQuery): Promise<RatePairResponse[]> {
     const amount = this.parseOptionalAmount(params?.amount);
-    const rates = await this.prisma.currencyRate.findMany({
-      where: this.buildRatesWhere(params),
-      orderBy: [
-        { fromCurrency: "asc" },
-        { toCurrency: "asc" },
-        { minAmount: "asc" },
-      ],
-    });
+    const [rates, methods] = await Promise.all([
+      this.prisma.currencyRate.findMany({
+        where: this.buildRatesWhere(params),
+        orderBy: [
+          { order: "asc" },
+          { fromCurrency: "asc" },
+          { toCurrency: "asc" },
+          { minAmount: "asc" },
+        ],
+      }),
+      this.getExchangeMethods(),
+    ]);
 
-    return this.toRatePairs(rates, amount);
+    return this.toRatePairs(rates, amount, methods);
   }
 
   async getRatesList(
@@ -56,15 +96,19 @@ export class RatesService {
     limit?: number,
     params?: RateQuery,
   ): Promise<{ data: RatePairResponse[]; total: number }> {
-    const rates = await this.prisma.currencyRate.findMany({
-      where: this.buildRatesWhere(params),
-      orderBy: [
-        { fromCurrency: "asc" },
-        { toCurrency: "asc" },
-        { minAmount: "asc" },
-      ],
-    });
-    const pairs = this.toRatePairs(rates);
+    const [rates, methods] = await Promise.all([
+      this.prisma.currencyRate.findMany({
+        where: this.buildRatesWhere(params),
+        orderBy: [
+          { order: "asc" },
+          { fromCurrency: "asc" },
+          { toCurrency: "asc" },
+          { minAmount: "asc" },
+        ],
+      }),
+      this.getExchangeMethods(),
+    ]);
+    const pairs = this.toRatePairs(rates, undefined, methods);
     const safePage = Math.max(page || 1, 1);
     const safeLimit = limit ? Math.max(limit, 1) : undefined;
     const start = safeLimit ? (safePage - 1) * safeLimit : 0;
@@ -75,11 +119,14 @@ export class RatesService {
 
   async getRateById(id: string) {
     const pair = this.parsePairId(id);
-    const rates = await this.prisma.currencyRate.findMany({
-      where: pair,
-      orderBy: { minAmount: "asc" },
-    });
-    const ratePair = this.toRatePairs(rates)[0];
+    const [rates, methods] = await Promise.all([
+      this.prisma.currencyRate.findMany({
+        where: pair,
+        orderBy: { minAmount: "asc" },
+      }),
+      this.getExchangeMethods(),
+    ]);
+    const ratePair = this.toRatePairs(rates, undefined, methods)[0];
 
     if (!ratePair) {
       throw new BadRequestException("Курс валют не найден");
@@ -127,6 +174,58 @@ export class RatesService {
     return { id };
   }
 
+  async getExchangeMethods(params?: { type?: EXCHANGE_METHOD_TYPE }) {
+    await this.ensureDefaultExchangeMethods();
+
+    return this.prisma.exchangeMethod.findMany({
+      where: {
+        ...(params?.type ? { type: params.type } : {}),
+      },
+      orderBy: [{ type: "asc" }, { order: "asc" }, { title: "asc" }],
+    });
+  }
+
+  async getExchangeMethodById(id: string) {
+    await this.ensureDefaultExchangeMethods();
+
+    const method = await this.prisma.exchangeMethod.findUnique({
+      where: { id },
+    });
+
+    if (!method) {
+      throw new BadRequestException("Exchange method was not found");
+    }
+
+    return method;
+  }
+
+  async createExchangeMethod(dto: UpsertExchangeMethodDto) {
+    const existing = await this.prisma.exchangeMethod.findUnique({
+      where: { id: dto.id },
+    });
+
+    if (existing) {
+      throw new BadRequestException("Exchange method already exists");
+    }
+
+    return this.prisma.exchangeMethod.create({
+      data: this.toExchangeMethodData(dto),
+    });
+  }
+
+  async updateExchangeMethod(id: string, dto: UpsertExchangeMethodDto) {
+    return this.prisma.exchangeMethod.update({
+      where: { id },
+      data: this.toExchangeMethodData({ ...dto, id }),
+    });
+  }
+
+  async deleteExchangeMethod(id: string) {
+    await this.prisma.exchangeMethod.delete({ where: { id } });
+
+    return { id };
+  }
+
   private async createRateRanges(dto: UpsertRateDto) {
     await this.prisma.currencyRate.createMany({
       data: this.toCurrencyRateRows(dto),
@@ -141,8 +240,13 @@ export class RatesService {
         fromCurrency: dto.fromCurrency.toUpperCase(),
         toCountry: dto.toCountry,
         toCurrency: dto.toCurrency.toUpperCase(),
-        fromRate: range.fromRate,
-        toRate: range.toRate,
+        fromRate: this.getFromRateAmount(range, dto),
+        toRate: this.getToRateAmount(range, dto),
+        rateFromAmount: this.getFromRateAmount(range, dto),
+        rateToAmount: this.getToRateAmount(range, dto),
+        order: dto.order ?? 0,
+        paymentMethodIds: dto.paymentMethodIds ?? [],
+        receiveMethodIds: dto.receiveMethodIds ?? [],
         exchangeMinAmount: dto.exchangeMinAmount ?? 0,
         minAmount: range.minAmount ?? 0,
         maxAmount: range.maxAmount ?? null,
@@ -166,6 +270,7 @@ export class RatesService {
   private toRatePairs(
     rates: CurrencyRate[],
     amount?: number,
+    methods: ExchangeMethod[] = [],
   ): RatePairResponse[] {
     const pairs = new Map<string, CurrencyRate[]>();
 
@@ -190,25 +295,147 @@ export class RatesService {
         toCountry: first.toCountry,
         toCurrency: first.toCurrency,
         exchangeMinAmount: first.exchangeMinAmount,
+        order: first.order,
+        paymentMethodIds: first.paymentMethodIds,
+        receiveMethodIds: first.receiveMethodIds,
+        paymentMethods: this.resolveMethods(
+          methods,
+          first.paymentMethodIds,
+          EXCHANGE_METHOD_TYPE.PAYMENT,
+        ),
+        receiveMethods: this.resolveMethods(
+          methods,
+          first.receiveMethodIds,
+          EXCHANGE_METHOD_TYPE.RECEIVE,
+        ),
         ranges,
         ...(selectedRange ? { selectedRange } : {}),
         fromRate: displayRange.fromRate,
         toRate: displayRange.toRate,
+        rateFromAmount: displayRange.rateFromAmount,
+        rateToAmount: displayRange.rateToAmount,
         minAmount: displayRange.minAmount,
         maxAmount: displayRange.maxAmount,
-        rate: displayRange.fromRate,
+        rate: this.formatRateDisplay(displayRange),
       };
     });
   }
 
   private toRange(rate: CurrencyRate): RateRange {
+    const rateFromAmount = rate.fromRate || rate.rateFromAmount;
+    const rateToAmount = rate.toRate || rate.rateToAmount;
+
     return {
       id: rate.id,
       minAmount: rate.minAmount,
       maxAmount: rate.maxAmount,
-      fromRate: rate.fromRate,
-      toRate: rate.toRate,
+      fromRate: rateFromAmount,
+      toRate: rateToAmount,
+      rateFromAmount,
+      rateToAmount,
     };
+  }
+
+  private resolveMethods(
+    methods: ExchangeMethod[],
+    ids: string[],
+    type: EXCHANGE_METHOD_TYPE,
+  ) {
+    const allowedIds = new Set(ids);
+
+    return methods
+      .filter(
+        (method) =>
+          method.isActive &&
+          method.type === type &&
+          (allowedIds.size === 0 || allowedIds.has(method.id)),
+      )
+      .map(this.toExchangeMethodResponse);
+  }
+
+  private toExchangeMethodResponse(
+    method: ExchangeMethod,
+  ): ExchangeMethodResponse {
+    return {
+      id: method.id,
+      type: method.type,
+      title: method.title,
+      titleEn: method.titleEn,
+      titleTh: method.titleTh,
+      titleZh: method.titleZh,
+      description: method.description,
+      descriptionEn: method.descriptionEn,
+      descriptionTh: method.descriptionTh,
+      descriptionZh: method.descriptionZh,
+      time: method.time,
+      timeEn: method.timeEn,
+      timeTh: method.timeTh,
+      timeZh: method.timeZh,
+      icon: method.icon,
+      order: method.order,
+      isActive: method.isActive,
+    };
+  }
+
+  private formatRateDisplay(range: RateRange) {
+    return `${range.rateFromAmount}/${range.rateToAmount}`;
+  }
+
+  private getFromRateAmount(range: RateRangeDto, dto: UpsertRateDto) {
+    return String(
+      range.fromRate ?? range.rateFromAmount ?? dto.rateFromAmount ?? "1",
+    );
+  }
+
+  private getToRateAmount(range: RateRangeDto, dto: UpsertRateDto) {
+    return String(
+      range.toRate ?? range.rateToAmount ?? dto.rateToAmount ?? "1",
+    );
+  }
+
+  private toExchangeMethodData(
+    dto: UpsertExchangeMethodDto,
+  ): Prisma.ExchangeMethodCreateInput {
+    return {
+      id: dto.id,
+      type: dto.type as EXCHANGE_METHOD_TYPE,
+      title: dto.title,
+      titleEn: dto.titleEn ?? null,
+      titleTh: dto.titleTh ?? null,
+      titleZh: dto.titleZh ?? null,
+      description: dto.description ?? "",
+      descriptionEn: dto.descriptionEn ?? null,
+      descriptionTh: dto.descriptionTh ?? null,
+      descriptionZh: dto.descriptionZh ?? null,
+      time: dto.time ?? null,
+      timeEn: dto.timeEn ?? null,
+      timeTh: dto.timeTh ?? null,
+      timeZh: dto.timeZh ?? null,
+      icon: dto.icon,
+      order: dto.order ?? 0,
+      isActive: dto.isActive ?? true,
+    };
+  }
+
+  private async ensureDefaultExchangeMethods() {
+    for (const method of DEFAULT_EXCHANGE_METHODS) {
+      await this.prisma.exchangeMethod.upsert({
+        where: { id: method.id },
+        create: this.toExchangeMethodData(method),
+        update: {
+          titleEn: method.titleEn,
+          titleTh: method.titleTh,
+          titleZh: method.titleZh,
+          descriptionEn: method.descriptionEn,
+          descriptionTh: method.descriptionTh,
+          descriptionZh: method.descriptionZh,
+          time: method.time,
+          timeEn: method.timeEn,
+          timeTh: method.timeTh,
+          timeZh: method.timeZh,
+        },
+      });
+    }
   }
 
   private findRangeByAmount(ranges: RateRange[], amount: number) {
@@ -302,11 +529,7 @@ export class RatesService {
       const minAmount = range.minAmount ?? null;
       const maxAmount = range.maxAmount ?? null;
 
-      if (
-        minAmount !== null &&
-        maxAmount !== null &&
-        minAmount > maxAmount
-      ) {
+      if (minAmount !== null && maxAmount !== null && minAmount > maxAmount) {
         throw new BadRequestException(
           `Диапазон ${index + 1}: минимальная сумма не может быть больше максимальной`,
         );
