@@ -628,21 +628,4 @@ export class UserService {
 
     return { data: withdraw };
   }
-
-  // async test() {
-  //   try {
-  //     const url = `${this.apiUrlAltun}/merchant/phone/`;
-
-  //     const body = JSON.stringify({
-  //       phone: "+79689384057",
-  //     });
-
-  //     const response = await requestAltun(url, "POST", body);
-
-  //     console.log(response);
-  //   } catch (error) {
-  //     // console.log(error);
-  //     console.log("error.data.error :::: ", error.response.data.error);
-  //   }
-  // }
 }

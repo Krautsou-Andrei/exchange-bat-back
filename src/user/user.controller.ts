@@ -28,8 +28,6 @@ import { User } from "@prisma/client";
 import { CreateClientRequestDto } from "./dto/create-client.dto";
 import { DiditVerificationService } from "./didit-verification.service";
 
-import { UploadService } from "src/upload/upload.service";
-
 import { ClientResponseDto } from "./dto/response.dto";
 import { CreateWithdrawRequestDto } from "src/shared/dto/withdraw";
 import { UserResponseDto, GetUsersDto } from "src/shared/dto/user";
@@ -45,7 +43,6 @@ import { Response } from "express";
 export class UserController {
   constructor(
     private readonly userService: UserService,
-    private readonly uploadService: UploadService,
     private readonly notification: NotificationService,
     private readonly diditVerificationService: DiditVerificationService,
   ) {}
@@ -273,7 +270,7 @@ export class UserController {
     @Query() query: Record<string, unknown>,
     @Res() response: Response,
   ) {
-    await this.diditVerificationService.handleCallback(query);
+    await this.diditVerificationService.handleRedirect(query);
 
     return response.redirect(
       `${(process.env.APP_URL || "").replace(/\/$/, "")}/verification?didit=done`,
@@ -283,6 +280,15 @@ export class UserController {
   @PublicRoute()
   @Post("/verification/didit/callback")
   async diditVerificationPostCallback(
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ) {
+    return this.diditVerificationService.handleCallback(body, headers);
+  }
+
+  @PublicRoute()
+  @Post("/verification/didit/webhook")
+  async diditVerificationWebhook(
     @Body() body: Record<string, unknown>,
     @Headers() headers: Record<string, string | string[] | undefined>,
   ) {
@@ -322,16 +328,4 @@ export class UserController {
       });
     }
   }
-
-  // @PublicRoute()
-  // @Post("test")
-  // async testUploadFiles() {
-  //   await this.userService.test();
-  // }
-
-  // @PublicRoute()
-  // @Get("testGet")
-  // async testUploadFilesGet(@Query("file_key") file_key: string) {
-  //   await this.uploadService.getUpload(file_key);
-  // }
 }

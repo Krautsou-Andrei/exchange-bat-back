@@ -138,6 +138,10 @@ export class DiditVerificationService {
   ) {
     this.verifyWebhookSignature(payload, headers);
 
+    if (this.isTestWebhook(payload, headers)) {
+      return { success: true, test: true };
+    }
+
     const userId = this.firstString(payload, ["vendor_data", "userId", "user_id"]);
     const sessionId = this.firstString(payload, [
       "session_id",
@@ -161,6 +165,34 @@ export class DiditVerificationService {
     const decisionPayload = sessionId
       ? await this.retrieveDecision(sessionId)
       : payload;
+    const status = this.mapStatus(this.getStatus(decisionPayload));
+
+    await this.updateUserStatus(user, status, decisionPayload);
+
+    return { success: true };
+  }
+
+  async handleRedirect(payload: Record<string, unknown>) {
+    const sessionId = this.firstString(payload, [
+      "verificationSessionId",
+      "session_id",
+      "sessionId",
+      "id",
+    ]);
+
+    if (!sessionId) {
+      return { success: false };
+    }
+
+    const user = await this.prisma.user.findFirst({
+      where: { diditSessionId: sessionId },
+    });
+
+    if (!user) {
+      return { success: false };
+    }
+
+    const decisionPayload = await this.retrieveDecision(sessionId);
     const status = this.mapStatus(this.getStatus(decisionPayload));
 
     await this.updateUserStatus(user, status, decisionPayload);
@@ -501,6 +533,21 @@ export class DiditVerificationService {
     if (!isValid) {
       throw new UnauthorizedException("Invalid Didit webhook signature");
     }
+  }
+
+  private isTestWebhook(
+    payload: Record<string, unknown>,
+    headers?: Record<string, string | string[] | undefined>,
+  ) {
+    const metadata = payload.metadata;
+
+    return (
+      this.firstHeader(headers || {}, "x-didit-test-webhook") === "true" ||
+      this.firstString(payload, ["vendor_data"]) === "test-vendor-data-123" ||
+      (metadata &&
+        typeof metadata === "object" &&
+        (metadata as Record<string, unknown>).test_webhook === true)
+    );
   }
 
   private verifySignatureV2(
