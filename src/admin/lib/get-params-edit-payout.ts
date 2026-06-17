@@ -4,31 +4,31 @@ import { UpdateExchangeDto } from "../dto/update-exchange.dto";
 export const getParamsEditPayout = (dto: UpdateExchangeDto) => {
   const dataToUpdate: Partial<Payout> = {};
 
-  if (dto.fromAmount) {
+  if (dto.fromAmount !== undefined) {
     dataToUpdate.fromAmount = Number(dto.fromAmount);
   }
 
-  if (dto.toAmount) {
+  if (dto.toAmount !== undefined) {
     dataToUpdate.toAmount = Number(dto.toAmount);
   }
 
-  if (dto.fromCurrency) {
+  if (dto.fromCurrency !== undefined) {
     dataToUpdate.fromCurrency = dto.fromCurrency;
   }
 
-  if (dto.rate) {
-    dataToUpdate.rate = dto.rate.toString();
+  if (dto.rate !== undefined) {
+    dataToUpdate.rate = dto.rate;
   }
 
-  if (dto.toCurrency) {
+  if (dto.toCurrency !== undefined) {
     dataToUpdate.toCurrency = dto.toCurrency;
   }
 
-  if (dto.type) {
+  if (dto.type !== undefined) {
     dataToUpdate.type = dto.type;
   }
 
-  if (dto.statusPayout) {
+  if (dto.statusPayout !== undefined) {
     dataToUpdate.statusPayout = dto.statusPayout;
   }
 

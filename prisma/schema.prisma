@@ -75,6 +75,15 @@ model User {
   supportMessages      SupportMessage[]
 }
 
+model DiditConfig {
+  id            String   @id @default("default")
+  apiKey        String?
+  webhookSecret String?
+  workflowId    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
 model CurrencyRate {
   id           String   @id
   fromCountry  String
@@ -432,6 +441,7 @@ enum ROLE {
 
 enum ADMIN_ROLES {
   ADMIN
+  OPERATOR
   SUPER_ADMIN
 }
 

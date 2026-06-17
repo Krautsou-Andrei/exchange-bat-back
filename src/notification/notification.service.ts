@@ -498,6 +498,9 @@ export class NotificationService {
     const caption = await this.telegramMessageService.qrPaymentCaption(
       user?.telegramLanguage,
     );
+    const keyboard = await this.telegramButtonService.goToAppHistory(
+      user?.telegramLanguage,
+    );
     const recipients = [user?.telegramId].filter(
       (id, index, self): id is string =>
         id !== undefined && self.indexOf(id) === index,
@@ -506,7 +509,7 @@ export class NotificationService {
     await Promise.all(
       recipients.map((telegramId) =>
         this.telegram
-          .sendPhotoUser(telegramId, qrUrl, caption, undefined, qrCookie)
+          .sendPhotoUser(telegramId, qrUrl, caption, keyboard, qrCookie)
           .catch((error) => {
             console.error(`Failed to send QR photo to ${telegramId}`, error);
           }),

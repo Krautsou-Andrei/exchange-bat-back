@@ -26,9 +26,9 @@ export class UpdateExchangeDto {
   @IsOptional()
   toAmount?: number;
 
-  @IsNumber()
+  @IsString()
   @IsOptional()
-  rate?: number;
+  rate?: string;
 
   @IsString()
   @IsOptional()
@@ -36,11 +36,35 @@ export class UpdateExchangeDto {
 
   @IsString()
   @IsOptional()
+  bankId?: string;
+
+  @IsString()
+  @IsOptional()
+  phone?: string;
+
+  @IsString()
+  @IsOptional()
   wallet?: string;
 
-  @IsNumber()
+  @IsString()
   @IsOptional()
-  card?: number;
+  card?: string;
+
+  @IsString()
+  @IsOptional()
+  txHash?: string;
+
+  @IsString()
+  @IsOptional()
+  commission?: string;
+
+  @IsString()
+  @IsOptional()
+  commissionBlockChein?: string;
+
+  @IsString()
+  @IsOptional()
+  paymentMethod?: string;
 
   @IsEnum(STATUS_EXCHANGE)
   @IsOptional()

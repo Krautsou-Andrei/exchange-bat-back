@@ -31,7 +31,9 @@ export class TelegramService {
       options.reply_markup = Markup.inlineKeyboard(keyboard).reply_markup;
     }
 
-    return this.bot.telegram.sendMessage(userId, message, options);
+    return this.withTelegramRetry(() =>
+      this.bot.telegram.sendMessage(userId, message, options),
+    );
   }
 
   async sendPhotoUser(
@@ -54,10 +56,14 @@ export class TelegramService {
       options.reply_markup = Markup.inlineKeyboard(keyboard).reply_markup;
     }
 
-    return this.bot.telegram.sendPhoto(
-      this.normalizeTelegramChatId(userId),
-      await this.getPhotoInput(photoUrl, cookie),
-      options,
+    const photoInput = await this.getPhotoInput(photoUrl, cookie);
+
+    return this.withTelegramRetry(() =>
+      this.bot.telegram.sendPhoto(
+        this.normalizeTelegramChatId(userId),
+        photoInput,
+        options,
+      ),
     );
   }
 
@@ -80,17 +86,21 @@ export class TelegramService {
       options.reply_markup = Markup.inlineKeyboard(keyboard).reply_markup;
     }
 
-    return this.bot.telegram.sendPhoto(
-      this.normalizeTelegramChatId(userId),
-      { source: file.buffer, filename: file.filename },
-      options,
+    return this.withTelegramRetry(() =>
+      this.bot.telegram.sendPhoto(
+        this.normalizeTelegramChatId(userId),
+        { source: file.buffer, filename: file.filename },
+        options,
+      ),
     );
   }
 
   async createForumTopic(chatId: string, name: string) {
-    return this.bot.telegram.createForumTopic(
-      this.normalizeTelegramGroupChatId(chatId),
-      name,
+    return this.withTelegramRetry(() =>
+      this.bot.telegram.createForumTopic(
+        this.normalizeTelegramGroupChatId(chatId),
+        name,
+      ),
     );
   }
 
@@ -115,10 +125,12 @@ export class TelegramService {
       options.reply_markup = Markup.inlineKeyboard(keyboard).reply_markup;
     }
 
-    return this.bot.telegram.sendMessage(
-      this.normalizeTelegramGroupChatId(chatId),
-      message,
-      options as any,
+    return this.withTelegramRetry(() =>
+      this.bot.telegram.sendMessage(
+        this.normalizeTelegramGroupChatId(chatId),
+        message,
+        options as any,
+      ),
     );
   }
 
@@ -129,14 +141,18 @@ export class TelegramService {
     caption?: string,
     cookie?: string,
   ) {
-    return this.bot.telegram.sendPhoto(
-      this.normalizeTelegramGroupChatId(chatId),
-      await this.getPhotoInput(photoUrl, cookie),
-      {
-        message_thread_id: messageThreadId,
-        caption,
-        parse_mode: "HTML",
-      } as any,
+    const photoInput = await this.getPhotoInput(photoUrl, cookie);
+
+    return this.withTelegramRetry(() =>
+      this.bot.telegram.sendPhoto(
+        this.normalizeTelegramGroupChatId(chatId),
+        photoInput,
+        {
+          message_thread_id: messageThreadId,
+          caption,
+          parse_mode: "HTML",
+        } as any,
+      ),
     );
   }
 
@@ -146,19 +162,23 @@ export class TelegramService {
     file: { buffer: Buffer; filename: string },
     caption?: string,
   ) {
-    return this.bot.telegram.sendPhoto(
-      this.normalizeTelegramGroupChatId(chatId),
-      { source: file.buffer, filename: file.filename },
-      {
-        message_thread_id: messageThreadId,
-        caption,
-        parse_mode: "HTML",
-      } as any,
+    return this.withTelegramRetry(() =>
+      this.bot.telegram.sendPhoto(
+        this.normalizeTelegramGroupChatId(chatId),
+        { source: file.buffer, filename: file.filename },
+        {
+          message_thread_id: messageThreadId,
+          caption,
+          parse_mode: "HTML",
+        } as any,
+      ),
     );
   }
 
   async getFileBuffer(fileId: string) {
-    const link = await this.bot.telegram.getFileLink(fileId);
+    const link = await this.withTelegramRetry(() =>
+      this.bot.telegram.getFileLink(fileId),
+    );
     const response = await axios.get<ArrayBuffer>(link.href, {
       responseType: "arraybuffer",
       timeout: 15000,
@@ -188,11 +208,13 @@ export class TelegramService {
       ? this.normalizeTelegramGroupChatId(targetChatId)
       : this.normalizeTelegramChatId(targetChatId);
 
-    return this.bot.telegram.copyMessage(
-      target,
-      sourceChatId,
-      messageId,
-      options as any,
+    return this.withTelegramRetry(() =>
+      this.bot.telegram.copyMessage(
+        target,
+        sourceChatId,
+        messageId,
+        options as any,
+      ),
     );
   }
 
@@ -242,5 +264,84 @@ export class TelegramService {
     } catch {
       return "qr.jpg";
     }
+  }
+
+  private async withTelegramRetry<T>(request: () => Promise<T>) {
+    const maxAttempts = 3;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        return await request();
+      } catch (error) {
+        if (attempt >= maxAttempts || !this.isRetryableTelegramError(error)) {
+          throw error;
+        }
+
+        const retryAfter = this.getTelegramRetryAfterMs(error);
+        const delayMs = retryAfter || 500 * attempt;
+
+        console.warn(
+          `Telegram request failed, retry ${attempt}/${maxAttempts - 1} in ${delayMs}ms`,
+          this.getTelegramErrorSummary(error),
+        );
+        await this.sleep(delayMs);
+      }
+    }
+
+    return request();
+  }
+
+  private isRetryableTelegramError(error: unknown) {
+    const code = this.getErrorCode(error);
+    const status = this.getTelegramStatus(error);
+
+    return (
+      status === 429 ||
+      status === 500 ||
+      status === 502 ||
+      status === 503 ||
+      status === 504 ||
+      [
+        "ECONNRESET",
+        "ETIMEDOUT",
+        "ECONNREFUSED",
+        "EAI_AGAIN",
+        "ENOTFOUND",
+        "EPIPE",
+      ].includes(code || "") ||
+      this.getTelegramErrorMessage(error).toLowerCase().includes("socket hang up")
+    );
+  }
+
+  private getTelegramRetryAfterMs(error: unknown) {
+    const retryAfter =
+      (error as any)?.parameters?.retry_after ||
+      (error as any)?.response?.parameters?.retry_after;
+
+    return Number(retryAfter) > 0 ? Number(retryAfter) * 1000 : 0;
+  }
+
+  private getTelegramStatus(error: unknown) {
+    return (error as any)?.status || (error as any)?.response?.statusCode;
+  }
+
+  private getErrorCode(error: unknown) {
+    return (error as any)?.code || (error as any)?.errno;
+  }
+
+  private getTelegramErrorMessage(error: unknown) {
+    return error instanceof Error ? error.message : String(error);
+  }
+
+  private getTelegramErrorSummary(error: unknown) {
+    return {
+      code: this.getErrorCode(error),
+      status: this.getTelegramStatus(error),
+      message: this.getTelegramErrorMessage(error),
+    };
+  }
+
+  private sleep(ms: number) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }

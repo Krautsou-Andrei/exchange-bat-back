@@ -84,7 +84,7 @@ export class DiditVerificationService {
         {
           headers: {
             "Content-Type": "application/json",
-            "x-api-key": this.getApiKey(),
+            "x-api-key": await this.getApiKey(),
           },
           timeout: Number(process.env.DIDIT_TIMEOUT_MS || 15000),
         },
@@ -136,7 +136,7 @@ export class DiditVerificationService {
     payload: Record<string, unknown>,
     headers?: Record<string, string | string[] | undefined>,
   ) {
-    this.verifyWebhookSignature(payload, headers);
+    await this.verifyWebhookSignature(payload, headers);
 
     if (this.isTestWebhook(payload, headers)) {
       return { success: true, test: true };
@@ -381,8 +381,16 @@ export class DiditVerificationService {
     };
   }
 
-  private getApiKey() {
+  private async getDiditConfig() {
+    return this.prisma.diditConfig.findUnique({
+      where: { id: "default" },
+    });
+  }
+
+  private async getApiKey() {
+    const config = await this.getDiditConfig();
     const apiKey =
+      config?.apiKey ||
       process.env.DIDIT_API_KEY ||
       process.env.DIDIT_API_KEY_SECRET ||
       process.env.API_KEY_SECRET;
@@ -395,7 +403,11 @@ export class DiditVerificationService {
   }
 
   private async getWorkflowId() {
-    const workflowId = process.env.DIDIT_WORKFLOW_ID || process.env.DIDIT_KYC_WORKFLOW_ID;
+    const config = await this.getDiditConfig();
+    const workflowId =
+      config?.workflowId ||
+      process.env.DIDIT_WORKFLOW_ID ||
+      process.env.DIDIT_KYC_WORKFLOW_ID;
 
     if (!workflowId) {
       const discoveredWorkflowId = await this.discoverKycWorkflowId();
@@ -422,7 +434,7 @@ export class DiditVerificationService {
       {
         headers: {
           Accept: "application/json",
-          "x-api-key": this.getApiKey(),
+          "x-api-key": await this.getApiKey(),
         },
         timeout: Number(process.env.DIDIT_TIMEOUT_MS || 15000),
       },
@@ -474,7 +486,7 @@ export class DiditVerificationService {
       {
         headers: {
           "Content-Type": "application/json",
-          "x-api-key": this.getApiKey(),
+          "x-api-key": await this.getApiKey(),
         },
         timeout: Number(process.env.DIDIT_TIMEOUT_MS || 15000),
       },
@@ -526,7 +538,7 @@ export class DiditVerificationService {
       `${this.baseUrl.replace(/\/$/, "")}/session/${sessionId}/decision/`,
       {
         headers: {
-          "x-api-key": this.getApiKey(),
+          "x-api-key": await this.getApiKey(),
         },
         timeout: Number(process.env.DIDIT_TIMEOUT_MS || 15000),
       },
@@ -588,11 +600,12 @@ export class DiditVerificationService {
     ].some((sensitiveKey) => normalizedKey.includes(sensitiveKey));
   }
 
-  private verifyWebhookSignature(
+  private async verifyWebhookSignature(
     payload: Record<string, unknown>,
     headers?: Record<string, string | string[] | undefined>,
   ) {
-    const secret = process.env.DIDIT_WEBHOOK_SECRET;
+    const config = await this.getDiditConfig();
+    const secret = config?.webhookSecret || process.env.DIDIT_WEBHOOK_SECRET;
 
     if (!secret || !headers) {
       return;

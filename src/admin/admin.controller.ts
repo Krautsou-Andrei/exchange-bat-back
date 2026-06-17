@@ -6,6 +6,7 @@ import {
   Delete,
   Query,
   Put,
+  Req,
   BadRequestException,
   Post,
   MethodNotAllowedException,
@@ -95,7 +96,23 @@ export class AdminController {
       id: query.id?.toString(),
       telegramId: query.telegramId?.toString(),
       username: query.username?.toString(),
+      firstName: query.firstName?.toString(),
+      lastName: query.lastName?.toString(),
+      email: query.email?.toString(),
       phone: query.phone?.toString(),
+      accountId: query.accountId?.toString(),
+      address: query.address?.toString(),
+      wallet: query.wallet?.toString(),
+      altunWallet: query.altunWallet?.toString(),
+      referralCode: query.referralCode?.toString(),
+      inviterCode: query.inviterCode?.toString(),
+      diditStatus: query.diditStatus?.toString(),
+      role: query.role?.toString(),
+      status: query.status?.toString(),
+      verify: query.verify?.toString(),
+      startVerify: query.startVerify?.toString(),
+      verifyAddress: query.verifyAddress?.toString(),
+      verifyPassport: query.verifyPassport?.toString(),
     };
 
     try {
@@ -135,7 +152,7 @@ export class AdminController {
   }
 
   @Get("/exchange")
-  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async getAllExchanges(@Query() query: GetExchangesDto) {
     const filter = {
       id: query.id?.toString(),
@@ -355,7 +372,7 @@ export class AdminController {
   }
 
   @Get("/exchange/:exchangeId")
-  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async getExchange(@Param("exchangeId") exchangeId: string) {
     try {
       return await this.adminService.getExchange(exchangeId);
@@ -406,13 +423,23 @@ export class AdminController {
   }
 
   @Put("/exchange/:exchangeId")
-  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async editExchange(
     @Body() dto: UpdateExchangeDto,
     @Param("exchangeId") exchangeId: string,
+    @Req() request: { role?: string },
   ) {
     try {
-      return await this.adminService.editExchange(exchangeId, dto);
+      const payload =
+        request.role === ROLE.OPERATOR
+          ? {
+              statusExchange: dto.statusExchange,
+              statusPayment: dto.statusPayment,
+              statusPayout: dto.statusPayout,
+            }
+          : dto;
+
+      return await this.adminService.editExchange(exchangeId, payload);
     } catch (error) {
       const errorMessage = getErrorMessage(error);
 
@@ -425,7 +452,7 @@ export class AdminController {
   }
 
   @Post("/exchange/:exchangeId/send-qr")
-  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async sendExchangeQr(@Param("exchangeId") exchangeId: string) {
     try {
       return await this.adminService.sendExchangeQr(exchangeId);
@@ -453,6 +480,45 @@ export class AdminController {
         message: "Ошибка при редактировании платежа",
         error: errorMessage,
       };
+    }
+  }
+
+  @Get("/didit-config")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async getDiditConfig() {
+    try {
+      return await this.adminService.getDiditConfig();
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка получения Didit настроек",
+        error: errorMessage,
+      });
+    }
+  }
+
+  @Put("/didit-config")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async updateDiditConfig(
+    @Body()
+    dto: {
+      apiKey?: string;
+      webhookSecret?: string;
+      workflowId?: string;
+    },
+  ) {
+    try {
+      return await this.adminService.updateDiditConfig(dto);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка обновления Didit настроек",
+        error: errorMessage,
+      });
     }
   }
 
@@ -496,7 +562,7 @@ export class AdminController {
     }
   }
   @Get("transactions")
-  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async getAllTransactions(@Query() query: GetTransactionsDto) {
     const filter: any = {};
     if (query.id) filter.id = query.id;
@@ -522,7 +588,7 @@ export class AdminController {
   }
 
   @Get("transactions/:id")
-  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async getTransaction(@Param("id") id: string) {
     try {
       return await this.transactionService.findOneAdmin(id);
@@ -537,13 +603,15 @@ export class AdminController {
   }
 
   @Put("transactions/:id")
-  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async updateTransaction(
     @Param("id") id: string,
     @Body() dto: UpdateTransactionDto,
+    @Req() request: { role?: string },
   ) {
     try {
-      const updated = await this.transactionService.updateAdmin(id, dto);
+      const payload = request.role === ROLE.OPERATOR ? { status: dto.status } : dto;
+      const updated = await this.transactionService.updateAdmin(id, payload);
       return { success: true, data: updated };
     } catch (error) {
       const errorMessage = getErrorMessage(error);

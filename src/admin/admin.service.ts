@@ -40,7 +40,11 @@ export class AdminService {
   async getAllAdmins() {
     const admins = await this.prisma.admin.findMany({
       where: {
-        OR: [{ role: ADMIN_ROLES.ADMIN }, { role: ADMIN_ROLES.SUPER_ADMIN }],
+        OR: [
+          { role: ADMIN_ROLES.ADMIN },
+          { role: ADMIN_ROLES.OPERATOR },
+          { role: ADMIN_ROLES.SUPER_ADMIN },
+        ],
       },
       orderBy: { createdAt: "desc" },
     });
@@ -54,7 +58,11 @@ export class AdminService {
   async getAdminById(adminId: string) {
     const admin = await this.prisma.admin.findFirst({
       where: {
-        OR: [{ role: ADMIN_ROLES.ADMIN }, { role: ADMIN_ROLES.SUPER_ADMIN }],
+        OR: [
+          { role: ADMIN_ROLES.ADMIN },
+          { role: ADMIN_ROLES.OPERATOR },
+          { role: ADMIN_ROLES.SUPER_ADMIN },
+        ],
         id: adminId,
       },
     });
@@ -78,7 +86,7 @@ export class AdminService {
         password,
         telegramId: dto.telegramId,
         phone: dto.phone || undefined,
-        role: ADMIN_ROLES.ADMIN,
+        role: dto.role || ADMIN_ROLES.ADMIN,
       },
     });
 
@@ -129,7 +137,23 @@ export class AdminService {
       id?: string;
       telegramId?: string;
       username?: string;
+      firstName?: string;
+      lastName?: string;
+      email?: string;
       phone?: string;
+      accountId?: string;
+      address?: string;
+      wallet?: string;
+      altunWallet?: string;
+      referralCode?: string;
+      inviterCode?: string;
+      diditStatus?: string;
+      role?: string;
+      status?: string;
+      verify?: string;
+      startVerify?: string;
+      verifyAddress?: string;
+      verifyPassport?: string;
     },
   ): Promise<ResponseUsers> {
     const skip = (page - 1) * limit;
@@ -357,6 +381,42 @@ export class AdminService {
   async deleteUser(userId: string) {
     await this.prisma.user.delete({
       where: { id: userId },
+    });
+  }
+
+  async getDiditConfig() {
+    const config = await this.prisma.diditConfig.upsert({
+      where: { id: "default" },
+      create: {
+        id: "default",
+        apiKey: process.env.DIDIT_API_KEY || process.env.DIDIT_API_KEY_SECRET,
+        webhookSecret: process.env.DIDIT_WEBHOOK_SECRET,
+        workflowId: process.env.DIDIT_WORKFLOW_ID || process.env.DIDIT_KYC_WORKFLOW_ID,
+      },
+      update: {},
+    });
+
+    return config;
+  }
+
+  async updateDiditConfig(dto: {
+    apiKey?: string;
+    webhookSecret?: string;
+    workflowId?: string;
+  }) {
+    return this.prisma.diditConfig.upsert({
+      where: { id: "default" },
+      create: {
+        id: "default",
+        apiKey: dto.apiKey || null,
+        webhookSecret: dto.webhookSecret || null,
+        workflowId: dto.workflowId || null,
+      },
+      update: {
+        apiKey: dto.apiKey || null,
+        webhookSecret: dto.webhookSecret || null,
+        workflowId: dto.workflowId || null,
+      },
     });
   }
 
