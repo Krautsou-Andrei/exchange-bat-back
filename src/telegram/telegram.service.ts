@@ -61,6 +61,32 @@ export class TelegramService {
     );
   }
 
+  async sendPhotoBufferUser(
+    userId: string,
+    file: { buffer: Buffer; filename: string },
+    caption?: string,
+    keyboard?: InlineKeyboardButton[][],
+  ) {
+    const options: {
+      caption?: string;
+      reply_markup?: any;
+      parse_mode?: ParseMode;
+    } = {
+      caption,
+      parse_mode: "HTML",
+    };
+
+    if (keyboard) {
+      options.reply_markup = Markup.inlineKeyboard(keyboard).reply_markup;
+    }
+
+    return this.bot.telegram.sendPhoto(
+      this.normalizeTelegramChatId(userId),
+      { source: file.buffer, filename: file.filename },
+      options,
+    );
+  }
+
   async createForumTopic(chatId: string, name: string) {
     return this.bot.telegram.createForumTopic(
       this.normalizeTelegramGroupChatId(chatId),
@@ -72,15 +98,27 @@ export class TelegramService {
     chatId: string,
     messageThreadId: number,
     message: string,
+    keyboard?: InlineKeyboardButton[][],
   ) {
+    const options: {
+      message_thread_id: number;
+      parse_mode: ParseMode;
+      disable_web_page_preview: boolean;
+      reply_markup?: any;
+    } = {
+      message_thread_id: messageThreadId,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+    };
+
+    if (keyboard) {
+      options.reply_markup = Markup.inlineKeyboard(keyboard).reply_markup;
+    }
+
     return this.bot.telegram.sendMessage(
       this.normalizeTelegramGroupChatId(chatId),
       message,
-      {
-        message_thread_id: messageThreadId,
-        parse_mode: "HTML",
-        disable_web_page_preview: true,
-      } as any,
+      options as any,
     );
   }
 
@@ -100,6 +138,41 @@ export class TelegramService {
         parse_mode: "HTML",
       } as any,
     );
+  }
+
+  async sendPhotoBufferToThread(
+    chatId: string,
+    messageThreadId: number,
+    file: { buffer: Buffer; filename: string },
+    caption?: string,
+  ) {
+    return this.bot.telegram.sendPhoto(
+      this.normalizeTelegramGroupChatId(chatId),
+      { source: file.buffer, filename: file.filename },
+      {
+        message_thread_id: messageThreadId,
+        caption,
+        parse_mode: "HTML",
+      } as any,
+    );
+  }
+
+  async getFileBuffer(fileId: string) {
+    const link = await this.bot.telegram.getFileLink(fileId);
+    const response = await axios.get<ArrayBuffer>(link.href, {
+      responseType: "arraybuffer",
+      timeout: 15000,
+      headers: { Accept: "image/*,*/*" },
+    });
+
+    return {
+      buffer: Buffer.from(response.data),
+      contentType:
+        typeof response.headers["content-type"] === "string"
+          ? response.headers["content-type"]
+          : "image/jpeg",
+      filename: this.getFilename(link.href) || "support-image.jpg",
+    };
   }
 
   async copyMessage(

@@ -13,7 +13,7 @@ export const SUPPORT_CHAT_SOCKET = {
 
 export const SUPPORT_CHAT_LIMITS = {
   MESSAGE_MAX_LENGTH: 4000,
-  HISTORY_LIMIT: 100,
+  HISTORY_LIMIT: 10,
 } as const;
 
 export const SUPPORT_CHAT_TEXT = {

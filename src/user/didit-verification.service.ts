@@ -243,6 +243,7 @@ export class DiditVerificationService {
       data: {
         startVerify: status.startVerify,
         verify: status.verify,
+        ...this.extractUserProfile(payload),
         diditStatus:
           this.firstString(payload, [
             "status",
@@ -257,6 +258,94 @@ export class DiditVerificationService {
             : null,
       },
     });
+  }
+
+  private extractUserProfile(payload: Record<string, unknown>) {
+    const firstName = this.firstNestedString(payload, [
+      "first_name",
+      "firstName",
+      "given_name",
+      "givenName",
+      "forename",
+      "name_first",
+    ]);
+    const lastName = this.firstNestedString(payload, [
+      "last_name",
+      "lastName",
+      "family_name",
+      "familyName",
+      "surname",
+      "name_last",
+    ]);
+    const fullName = this.firstNestedString(payload, [
+      "full_name",
+      "fullName",
+      "document_full_name",
+    ]);
+    const phone = this.firstNestedString(payload, [
+      "phone",
+      "phone_number",
+      "phoneNumber",
+      "mobile",
+      "mobile_phone",
+    ]);
+    const splitFullName = this.splitFullName(fullName);
+
+    return {
+      ...(firstName || splitFullName.firstName
+        ? { firstName: firstName || splitFullName.firstName }
+        : {}),
+      ...(lastName || splitFullName.lastName
+        ? { lastName: lastName || splitFullName.lastName }
+        : {}),
+      ...(phone ? { phone: this.normalizePhone(phone) } : {}),
+    };
+  }
+
+  private firstNestedString(value: unknown, keys: string[]): string | undefined {
+    if (!value || typeof value !== "object") {
+      return undefined;
+    }
+
+    const source = value as Record<string, unknown>;
+    for (const key of keys) {
+      const directValue = source[key];
+
+      if (typeof directValue === "string" && directValue.trim()) {
+        return directValue.trim();
+      }
+
+      if (typeof directValue === "number") {
+        return String(directValue);
+      }
+    }
+
+    for (const nestedValue of Object.values(source)) {
+      const result = this.firstNestedString(nestedValue, keys);
+
+      if (result) {
+        return result;
+      }
+    }
+
+    return undefined;
+  }
+
+  private splitFullName(fullName?: string) {
+    if (!fullName) {
+      return {};
+    }
+
+    const parts = fullName.trim().split(/\s+/).filter(Boolean);
+
+    return {
+      firstName: parts[0],
+      lastName: parts.slice(1).join(" ") || undefined,
+    };
+  }
+
+  private normalizePhone(phone: string) {
+    return phone.trim().replace(/[^\d+]/g, "");
   }
 
   private mapStatus(status?: string): DiditStatus {

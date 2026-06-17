@@ -11,6 +11,15 @@ type InlineWebAppButton = {
     url: string;
   };
 };
+type CallbackButton = {
+  text: string;
+  callback_data: string;
+};
+type UrlButton = {
+  text: string;
+  url: string;
+};
+type AdminRoute = "rates" | "exchange" | "transactions";
 
 @Injectable()
 export class TelegramButtonService {
@@ -32,6 +41,28 @@ export class TelegramButtonService {
       })),
       skipDuplicates: true,
     });
+
+    await Promise.all(
+      TELEGRAM_BUTTON_CATALOG.map((value) =>
+        this.prisma.telegramButton.updateMany({
+          where: {
+            key: value.key,
+            OR: [
+              { textEn: null },
+              { textTh: null },
+              { textZh: null },
+              { label: null },
+            ],
+          },
+          data: {
+            textEn: value.textEn || value.text,
+            textTh: value.textTh || value.text,
+            textZh: value.textZh || value.text,
+            label: value.label,
+          },
+        }),
+      ),
+    );
   }
 
   async getButtonsList(page = 1, limit = 10, params?: { key?: string }) {
@@ -177,9 +208,15 @@ export class TelegramButtonService {
     return keyboard;
   }
 
-  async goToAdmin(language?: string) {
+  async goToAdmin(language?: string, route: AdminRoute = "rates") {
     return [
-      [await this.getInlineWebAppButton("OPEN_ADMIN", undefined, language)],
+      [
+        await this.getInlineWebAppButton(
+          "OPEN_ADMIN",
+          this.getAdminPanelRouteUrl(route),
+          language,
+        ),
+      ],
     ];
   }
 
@@ -225,6 +262,105 @@ export class TelegramButtonService {
     ];
   }
 
+  async supportQuickReplies(
+    language?: string,
+    userId?: string,
+  ): Promise<CallbackButton[][]> {
+    const callbackSuffix = userId ? `:${userId}` : "";
+
+    return [
+      [
+        await this.getCallbackButton(
+          "SUPPORT_REPLY_HELLO",
+          `support_quick_reply:HELLO${callbackSuffix}`,
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "SUPPORT_REPLY_WAIT_RECEIPT",
+          `support_quick_reply:WAIT_RECEIPT${callbackSuffix}`,
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "SUPPORT_REPLY_THANKS",
+          `support_quick_reply:THANKS${callbackSuffix}`,
+          language,
+        ),
+      ],
+    ];
+  }
+
+  async adminExchangeActions(
+    language?: string,
+    userId?: string,
+    route: AdminRoute = "exchange",
+  ) {
+    return [
+      ...(await this.supportQuickReplies(language, userId)),
+      [
+        await this.getUrlButton(
+          "OPEN_ADMIN",
+          this.getAdminBotDeepLink(route),
+          language,
+        ),
+      ],
+    ];
+  }
+
+  async adminExchangeBotActions(
+    language?: string,
+    userId?: string,
+    route: AdminRoute = "exchange",
+  ) {
+    return [
+      ...(await this.supportQuickReplies(language, userId)),
+      [
+        await this.getInlineWebAppButton(
+          "OPEN_ADMIN",
+          this.getAdminPanelRouteUrl(route),
+          language,
+        ),
+      ],
+    ];
+  }
+
+  private async getCallbackButton(
+    key: TelegramButtonKey,
+    callbackData: string,
+    language?: string,
+  ): Promise<CallbackButton> {
+    const fallback = DEFAULT_TELEGRAM_BUTTONS[key];
+    const button = await this.prisma.telegramButton
+      .findUnique({ where: { key } })
+      .catch(() => null);
+    const normalizedLanguage = this.normalizeLanguage(language);
+
+    return {
+      text: this.pickLocalizedText(button || fallback, normalizedLanguage),
+      callback_data: callbackData,
+    };
+  }
+
+  private async getUrlButton(
+    key: TelegramButtonKey,
+    urlOverride?: string,
+    language?: string,
+  ): Promise<UrlButton> {
+    const fallback = DEFAULT_TELEGRAM_BUTTONS[key];
+    const button = await this.prisma.telegramButton
+      .findUnique({ where: { key } })
+      .catch(() => null);
+    const normalizedLanguage = this.normalizeLanguage(language);
+
+    return {
+      text: this.pickLocalizedText(button || fallback, normalizedLanguage),
+      url: urlOverride || button?.url || fallback.url,
+    };
+  }
+
   private async getInlineWebAppButton(
     key: TelegramButtonKey,
     urlOverride?: string,
@@ -243,6 +379,37 @@ export class TelegramButtonService {
         url: urlOverride || button?.url || fallback.url,
       },
     };
+  }
+
+  private getAdminPanelUrl() {
+    return (
+      process.env.APP_URL_ADMIN_PANEL ||
+      process.env.ADMIN_APP_URL ||
+      "https://seriously-calm-rockfish.cloudpub.ru"
+    ).replace(/\/$/, "");
+  }
+
+  private getAdminPanelRouteUrl(route: AdminRoute) {
+    return `${this.getAdminPanelUrl()}/${route}`;
+  }
+
+  private getAdminBotDeepLink(route: AdminRoute) {
+    const botUsername =
+      process.env.BOT_USERNAME || process.env.TELEGRAM_BOT_USERNAME;
+    const appShortName =
+      process.env.TELEGRAM_ADMIN_WEBAPP_SHORT_NAME ||
+      process.env.TELEGRAM_WEBAPP_SHORT_NAME;
+    const payload = `admin_${route}`;
+
+    if (!botUsername) {
+      return this.getAdminPanelRouteUrl(route);
+    }
+
+    if (appShortName) {
+      return `https://t.me/${botUsername}/${appShortName}?startapp=${payload}`;
+    }
+
+    return `https://t.me/${botUsername}?start=${payload}`;
   }
 
   private normalizeLanguage(language?: string): TextLanguage {

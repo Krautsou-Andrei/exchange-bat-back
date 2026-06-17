@@ -141,6 +141,34 @@ export class TelegramUpdate implements OnModuleInit {
   async startCommand(@Ctx() ctx: StartContext) {
     if (!ctx.from) return;
 
+    if (ctx.payload?.startsWith("admin_")) {
+      if (
+        !(await this.authService.canAccessAdminByTelegramId(
+          ctx.from.id.toString(),
+        ))
+      ) {
+        await ctx.telegram.sendMessage(ctx.from.id, "Недостаточно прав");
+        return;
+      }
+
+      const route = this.getAdminRouteFromPayload(ctx.payload);
+      const language = await this.getTelegramLanguage(ctx.from.id.toString());
+
+      await ctx.telegram.sendMessage(
+        ctx.from.id,
+        await this.telegramMessageService.adminPanelTitle(language),
+        {
+          reply_markup: {
+            inline_keyboard: await this.telegramButtonService.goToAdmin(
+              language,
+              route,
+            ),
+          },
+        },
+      );
+      return;
+    }
+
     if (ctx.payload?.startsWith("login_")) {
       const authToken = ctx.payload.replace("login_", "");
 
@@ -204,6 +232,18 @@ export class TelegramUpdate implements OnModuleInit {
     }
   }
 
+  private getAdminRouteFromPayload(payload?: string) {
+    if (payload === "admin_exchange") {
+      return "exchange" as const;
+    }
+
+    if (payload === "admin_transactions") {
+      return "transactions" as const;
+    }
+
+    return "rates" as const;
+  }
+
   @Action([
     "menu_exchange_rate",
     "menu_about",
@@ -248,6 +288,87 @@ export class TelegramUpdate implements OnModuleInit {
       process.env.APP_URL,
       nextLanguage,
     );
+  }
+
+  @Action(/^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS)(?::(.+))?$/)
+  async onSupportQuickReply(@Ctx() ctx: Context) {
+    const callbackQuery = ctx.callbackQuery as any;
+    const message = callbackQuery?.message;
+    const [, action, userIdFromCallback] =
+      callbackQuery?.data?.match(
+        /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS)(?::(.+))?$/,
+      ) || [];
+    const quickReplyAction = action as
+      | "HELLO"
+      | "WAIT_RECEIPT"
+      | "THANKS"
+      | undefined;
+    const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID
+      ? this.telegramService.normalizeTelegramGroupChatId(
+          process.env.TELEGRAM_ADMIN_CHAT_ID,
+        )
+      : undefined;
+    const chatId = message?.chat?.id?.toString();
+    const messageThreadId = message?.message_thread_id;
+
+    if (
+      !ctx.from ||
+      !(await this.authService.canAccessAdminByTelegramId(
+        ctx.from.id.toString(),
+      ))
+    ) {
+      await ctx.answerCbQuery?.("Недостаточно прав");
+      return;
+    }
+
+    if (!adminChatId || !quickReplyAction) {
+      await ctx.answerCbQuery?.("Админский чат не настроен");
+      return;
+    }
+
+    if (!(chatId === adminChatId && messageThreadId) && !userIdFromCallback) {
+      await ctx.answerCbQuery?.("Откройте топик пользователя в админском чате");
+      return;
+    }
+
+    const topic = await this.prisma.userSupportTopic.findFirst({
+      where:
+        chatId === adminChatId && messageThreadId
+          ? { adminChatId, messageThreadId }
+          : { adminChatId, userId: userIdFromCallback },
+      include: {
+        user: {
+          select: {
+            telegramLanguage: true,
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!topic) {
+      await ctx.answerCbQuery?.("Топик пользователя не найден");
+      return;
+    }
+
+    const text = await this.telegramMessageService.supportQuickReply(
+      quickReplyAction,
+      topic.user.telegramLanguage,
+    );
+    const sentThreadMessage = await this.telegramService.sendMessageToThread(
+      topic.adminChatId,
+      topic.messageThreadId,
+      text,
+    );
+
+    await this.telegramService.sendMessageUser(topic.telegramId, text);
+    await this.supportChatService.saveAdminTopicMessage({
+      adminChatId: topic.adminChatId,
+      messageThreadId: topic.messageThreadId,
+      telegramMessageId: sentThreadMessage.message_id,
+      text,
+    });
+    await ctx.answerCbQuery?.("Отправлено");
   }
 
   @Command("admin")

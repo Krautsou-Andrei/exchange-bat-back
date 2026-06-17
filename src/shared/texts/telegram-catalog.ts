@@ -38,6 +38,8 @@ export const TELEGRAM_MESSAGE_CATALOG: TelegramTextRecord[] = Object.entries(
     label: value.label,
     text: value.text,
     textEn: value.textEn,
+    textTh: value.textTh,
+    textZh: value.textZh,
   }),
 );
 
@@ -49,6 +51,8 @@ export const TELEGRAM_BUTTON_CATALOG: TelegramButtonRecord[] = Object.entries(
     label: value.label,
     text: value.text,
     textEn: value.textEn,
+    textTh: value.textTh,
+    textZh: value.textZh,
     url: value.url,
   }),
 );

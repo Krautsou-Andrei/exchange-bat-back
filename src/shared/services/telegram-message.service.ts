@@ -50,6 +50,7 @@ export class TelegramMessageService {
               { textEn: value.text },
               { textTh: null },
               { textZh: null },
+              { label: null },
             ],
           },
           data: {
@@ -230,6 +231,25 @@ export class TelegramMessageService {
     );
   }
 
+  async updateAdminMessagePayment(
+    amount: string,
+    status: STATUS_EXCHANGE,
+    user?: Pick<User, "id" | "username" | "telegramId" | "firstName" | "lastName"> | null,
+    language?: string,
+  ) {
+    return this.render(
+      "UPDATE_ADMIN_MESSAGE_PAYMENT",
+      {
+        amount,
+        statusText: await this.getPaymentStatusText(status, language),
+        userName: this.getUserName(user),
+        telegramId: user?.telegramId || "не привязан",
+        fullName: this.getFullName(user),
+      },
+      language,
+    );
+  }
+
   async exchangePaymentCreated(
     params: {
       exchangeId: string;
@@ -258,9 +278,111 @@ export class TelegramMessageService {
         paymentUrl: params.paymentUrl,
         qrUrl: params.qrUrl,
         walletAddress: params.walletAddress,
+        walletLine: params.walletAddress
+          ? `Кошелек USDT: ${params.walletAddress}`
+          : "",
       },
       language,
     );
+  }
+
+  async exchangeCreatedAdmin(
+    params: {
+      exchangeId: string;
+      externalId: string;
+      fromAmount: number;
+      fromCurrency: string;
+      toAmount: number;
+      toCurrency: string;
+      rate?: string | null;
+      paymentCurrency?: string | null;
+      paymentMethod?: string | null;
+      wallet?: string | null;
+      status: string;
+      user?: Pick<User, "id" | "username" | "telegramId" | "firstName" | "lastName"> | null;
+    },
+    language?: string,
+  ) {
+    const { user, ...templateParams } = params;
+
+    return this.render(
+      "EXCHANGE_CREATED_ADMIN",
+      {
+        ...templateParams,
+        rate: params.rate || "не указан",
+        paymentCurrency: params.paymentCurrency || "не указана",
+        paymentMethod: params.paymentMethod || "не указан",
+        wallet: params.wallet || "не указан",
+        userName: this.getUserName(user),
+        telegramId: user?.telegramId || "не привязан",
+        fullName: this.getFullName(user),
+      },
+      language,
+    );
+  }
+
+  async exchangeCreatedUser(
+    params: {
+      exchangeId: string;
+      fromAmount: number;
+      fromCurrency: string;
+      toAmount: number;
+      toCurrency: string;
+      status: string;
+    },
+    language?: string,
+  ) {
+    return this.render("EXCHANGE_CREATED_USER", params, language);
+  }
+
+  async transactionCreatedAdmin(
+    params: {
+      transactionId: string;
+      amount: number;
+      currencyFrom: string;
+      currencyTo: string;
+      commission: number;
+      walletFrom: string;
+      walletTo: string;
+      addressTo: string;
+      status: string;
+      user?: Pick<User, "id" | "username" | "telegramId" | "firstName" | "lastName"> | null;
+    },
+    language?: string,
+  ) {
+    const { user, ...templateParams } = params;
+
+    return this.render(
+      "TRANSACTION_CREATED_ADMIN",
+      {
+        ...templateParams,
+        userName: this.getUserName(user),
+        telegramId: user?.telegramId || "не привязан",
+        fullName: this.getFullName(user),
+      },
+      language,
+    );
+  }
+
+  async transactionCreatedUser(
+    params: {
+      transactionId: string;
+      amount: number;
+      currencyFrom: string;
+      currencyTo: string;
+      status: string;
+    },
+    language?: string,
+  ) {
+    return this.render("TRANSACTION_CREATED_USER", params, language);
+  }
+
+  async qrPaymentCaption(language?: string) {
+    return this.render("QR_PAYMENT_CAPTION", {}, language);
+  }
+
+  async supportQuickReply(key: "HELLO" | "WAIT_RECEIPT" | "THANKS", language?: string) {
+    return this.render(`SUPPORT_QUICK_REPLY_${key}`, {}, language);
   }
 
   async updateUserMessagePayout(
@@ -437,5 +559,17 @@ export class TelegramMessageService {
       {},
       language,
     ).catch(() => TEXT_STATUS_PAYOUT[status] || status);
+  }
+
+  private getUserName(
+    user?: Pick<User, "id" | "username"> | null,
+  ) {
+    return user?.username ? `@${user.username}` : user?.id || "не указан";
+  }
+
+  private getFullName(
+    user?: Pick<User, "firstName" | "lastName"> | null,
+  ) {
+    return [user?.firstName, user?.lastName].filter(Boolean).join(" ") || "не указано";
   }
 }

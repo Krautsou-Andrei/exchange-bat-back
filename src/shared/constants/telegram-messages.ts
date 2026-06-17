@@ -2,7 +2,7 @@ import { START_VERIFY, STATUS_EXCHANGE, User } from "@prisma/client";
 
 export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
   string,
-  { label: string; text: string; textEn?: string }
+  { label: string; text: string; textEn?: string; textTh?: string; textZh?: string }
 > = {
   WELCOME_MESSAGE: {
     label: "Описание бота",
@@ -100,7 +100,214 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
 Валюта оплаты: {{paymentCurrency}}
 Ссылка на оплату: {{paymentUrl}}
 QR: {{qrUrl}}
-Кошелек USDT: {{walletAddress}}`,
+{{walletLine}}`,
+  },
+  UPDATE_ADMIN_MESSAGE_PAYMENT: {
+    label: "Админу: статус платежа",
+    text: `<b>Платеж {{statusText}}</b>
+Сумма: {{amount}}
+Пользователь: {{userName}}
+Telegram ID: {{telegramId}}
+ФИО: {{fullName}}`,
+    textEn: `<b>Payment {{statusText}}</b>
+Amount: {{amount}}
+User: {{userName}}
+Telegram ID: {{telegramId}}
+Full name: {{fullName}}`,
+    textTh: `<b>การชำระเงิน {{statusText}}</b>
+จำนวน: {{amount}}
+ผู้ใช้: {{userName}}
+Telegram ID: {{telegramId}}
+ชื่อเต็ม: {{fullName}}`,
+    textZh: `<b>付款{{statusText}}</b>
+金额: {{amount}}
+用户: {{userName}}
+Telegram ID: {{telegramId}}
+姓名: {{fullName}}`,
+  },
+  EXCHANGE_CREATED_ADMIN: {
+    label: "Админу: новая заявка на обмен",
+    text: `<b>Новый обмен</b>
+ID: <code>{{exchangeId}}</code>
+External ID: <code>{{externalId}}</code>
+Пользователь: {{userName}}
+Telegram ID: {{telegramId}}
+ФИО: {{fullName}}
+Отдает: {{fromAmount}} {{fromCurrency}}
+Получает: {{toAmount}} {{toCurrency}}
+Курс: {{rate}}
+Оплата: {{paymentCurrency}}
+Метод оплаты: {{paymentMethod}}
+Кошелек: {{wallet}}
+Статус: {{status}}`,
+    textEn: `<b>New exchange</b>
+ID: <code>{{exchangeId}}</code>
+External ID: <code>{{externalId}}</code>
+User: {{userName}}
+Telegram ID: {{telegramId}}
+Full name: {{fullName}}
+From: {{fromAmount}} {{fromCurrency}}
+To: {{toAmount}} {{toCurrency}}
+Rate: {{rate}}
+Payment: {{paymentCurrency}}
+Payment method: {{paymentMethod}}
+Wallet: {{wallet}}
+Status: {{status}}`,
+    textTh: `<b>รายการแลกเปลี่ยนใหม่</b>
+ID: <code>{{exchangeId}}</code>
+External ID: <code>{{externalId}}</code>
+ผู้ใช้: {{userName}}
+Telegram ID: {{telegramId}}
+ชื่อเต็ม: {{fullName}}
+จ่าย: {{fromAmount}} {{fromCurrency}}
+รับ: {{toAmount}} {{toCurrency}}
+อัตรา: {{rate}}
+การชำระเงิน: {{paymentCurrency}}
+วิธีชำระเงิน: {{paymentMethod}}
+กระเป๋า: {{wallet}}
+สถานะ: {{status}}`,
+    textZh: `<b>新的兑换申请</b>
+ID: <code>{{exchangeId}}</code>
+External ID: <code>{{externalId}}</code>
+用户: {{userName}}
+Telegram ID: {{telegramId}}
+姓名: {{fullName}}
+支付: {{fromAmount}} {{fromCurrency}}
+获得: {{toAmount}} {{toCurrency}}
+汇率: {{rate}}
+付款: {{paymentCurrency}}
+付款方式: {{paymentMethod}}
+钱包: {{wallet}}
+状态: {{status}}`,
+  },
+  EXCHANGE_CREATED_USER: {
+    label: "Пользователю: заявка на обмен создана",
+    text: `<b>Ваша заявка на обмен создана</b>
+ID: <code>{{exchangeId}}</code>
+Сумма: {{fromAmount}} {{fromCurrency}} -> {{toAmount}} {{toCurrency}}
+Статус: {{status}}
+
+Оператор получил заявку и свяжется с вами здесь через бота.`,
+    textEn: `<b>Your exchange request has been created</b>
+ID: <code>{{exchangeId}}</code>
+Amount: {{fromAmount}} {{fromCurrency}} -> {{toAmount}} {{toCurrency}}
+Status: {{status}}
+
+The operator received your request and will contact you here through the bot.`,
+    textTh: `<b>สร้างคำขอแลกเปลี่ยนแล้ว</b>
+ID: <code>{{exchangeId}}</code>
+จำนวน: {{fromAmount}} {{fromCurrency}} -> {{toAmount}} {{toCurrency}}
+สถานะ: {{status}}
+
+เจ้าหน้าที่ได้รับคำขอแล้วและจะติดต่อคุณที่นี่ผ่านบอท`,
+    textZh: `<b>您的兑换申请已创建</b>
+ID: <code>{{exchangeId}}</code>
+金额: {{fromAmount}} {{fromCurrency}} -> {{toAmount}} {{toCurrency}}
+状态: {{status}}
+
+客服已收到您的申请，并会在这里通过机器人联系您。`,
+  },
+  TRANSACTION_CREATED_ADMIN: {
+    label: "Админу: новый перевод",
+    text: `<b>Новый перевод</b>
+ID: <code>{{transactionId}}</code>
+Пользователь: {{userName}}
+Telegram ID: {{telegramId}}
+ФИО: {{fullName}}
+Сумма: {{amount}} {{currencyFrom}} -> {{currencyTo}}
+Комиссия: {{commission}}
+Кошелек отправителя: <code>{{walletFrom}}</code>
+Кошелек получателя: <code>{{walletTo}}</code>
+Адрес получателя: <code>{{addressTo}}</code>
+Статус: {{status}}`,
+    textEn: `<b>New transfer</b>
+ID: <code>{{transactionId}}</code>
+User: {{userName}}
+Telegram ID: {{telegramId}}
+Full name: {{fullName}}
+Amount: {{amount}} {{currencyFrom}} -> {{currencyTo}}
+Commission: {{commission}}
+Sender wallet: <code>{{walletFrom}}</code>
+Receiver wallet: <code>{{walletTo}}</code>
+Receiver address: <code>{{addressTo}}</code>
+Status: {{status}}`,
+    textTh: `<b>การโอนใหม่</b>
+ID: <code>{{transactionId}}</code>
+ผู้ใช้: {{userName}}
+Telegram ID: {{telegramId}}
+ชื่อเต็ม: {{fullName}}
+จำนวน: {{amount}} {{currencyFrom}} -> {{currencyTo}}
+ค่าธรรมเนียม: {{commission}}
+กระเป๋าผู้ส่ง: <code>{{walletFrom}}</code>
+กระเป๋าผู้รับ: <code>{{walletTo}}</code>
+ที่อยู่ผู้รับ: <code>{{addressTo}}</code>
+สถานะ: {{status}}`,
+    textZh: `<b>新的转账</b>
+ID: <code>{{transactionId}}</code>
+用户: {{userName}}
+Telegram ID: {{telegramId}}
+姓名: {{fullName}}
+金额: {{amount}} {{currencyFrom}} -> {{currencyTo}}
+手续费: {{commission}}
+发送方钱包: <code>{{walletFrom}}</code>
+接收方钱包: <code>{{walletTo}}</code>
+接收地址: <code>{{addressTo}}</code>
+状态: {{status}}`,
+  },
+  TRANSACTION_CREATED_USER: {
+    label: "Пользователю: перевод создан",
+    text: `<b>Ваш перевод создан</b>
+ID: <code>{{transactionId}}</code>
+Сумма: {{amount}} {{currencyFrom}} -> {{currencyTo}}
+Статус: {{status}}
+
+Администратор получил заявку и сможет написать вам здесь через бота.`,
+    textEn: `<b>Your transaction has been created</b>
+ID: <code>{{transactionId}}</code>
+Amount: {{amount}} {{currencyFrom}} -> {{currencyTo}}
+Status: {{status}}
+
+The administrator received your request and can message you here through the bot.`,
+    textTh: `<b>สร้างรายการโอนแล้ว</b>
+ID: <code>{{transactionId}}</code>
+จำนวน: {{amount}} {{currencyFrom}} -> {{currencyTo}}
+สถานะ: {{status}}
+
+ผู้ดูแลได้รับคำขอแล้วและสามารถเขียนถึงคุณที่นี่ผ่านบอท`,
+    textZh: `<b>您的转账已创建</b>
+ID: <code>{{transactionId}}</code>
+金额: {{amount}} {{currencyFrom}} -> {{currencyTo}}
+状态: {{status}}
+
+管理员已收到您的申请，并可以在这里通过机器人联系您。`,
+  },
+  QR_PAYMENT_CAPTION: {
+    label: "Подпись к QR для оплаты",
+    text: "QR для оплаты обмена",
+    textEn: "QR code for exchange payment",
+    textTh: "QR สำหรับชำระเงินแลกเปลี่ยน",
+    textZh: "兑换付款二维码",
+  },
+  SUPPORT_QUICK_REPLY_HELLO: {
+    label: "Быстрый ответ: оператор в пути",
+    text: "Здравствуйте, оператор уже в пути.",
+    textEn: "Hello, the operator is already on the way.",
+    textTh: "สวัสดี เจ้าหน้าที่กำลังติดต่อคุณ",
+    textZh: "您好，客服正在处理。",
+  },
+  SUPPORT_QUICK_REPLY_WAIT_RECEIPT: {
+    label: "Быстрый ответ: ожидаем квитанцию",
+    text: "Ожидаем квитанцию.",
+    textEn: "We are waiting for the receipt.",
+    textTh: "เรากำลังรอใบเสร็จ",
+    textZh: "我们正在等待付款凭证。",
+  },
+  SUPPORT_QUICK_REPLY_THANKS: {
+    label: "Быстрый ответ: спасибо за обмен",
+    text: "Спасибо за обмен.",
+    textEn: "Thank you for the exchange.",
+    textTh: "ขอบคุณสำหรับการแลกเปลี่ยน",
+    textZh: "感谢您的兑换。",
   },
   UPDATE_USER_MESSAGE_PAYOUT: {
     label: "Статус выплаты",

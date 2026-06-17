@@ -7,7 +7,7 @@ const DEFAULT_ADMIN_URL =
 
 export const DEFAULT_TELEGRAM_BUTTONS: Record<
   string,
-  { label: string; text: string; textEn?: string; url: string }
+  { label: string; text: string; textEn?: string; textTh?: string; textZh?: string; url: string }
 > = {
   OPEN_MINI_APP: {
     label: "Главное меню: открыть mini app",
@@ -50,5 +50,29 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     text: "Открыть рефералку",
     textEn: "Open referral",
     url: `${DEFAULT_APP_URL}/referral`,
+  },
+  SUPPORT_REPLY_HELLO: {
+    label: "Быстрый ответ: оператор в пути",
+    text: "Здравствуйте",
+    textEn: "Hello",
+    textTh: "สวัสดี",
+    textZh: "您好",
+    url: "",
+  },
+  SUPPORT_REPLY_WAIT_RECEIPT: {
+    label: "Быстрый ответ: ожидаем квитанцию",
+    text: "Ожидаем квитанцию",
+    textEn: "Waiting for receipt",
+    textTh: "รอใบเสร็จ",
+    textZh: "等待凭证",
+    url: "",
+  },
+  SUPPORT_REPLY_THANKS: {
+    label: "Быстрый ответ: спасибо за обмен",
+    text: "Спасибо за обмен",
+    textEn: "Thanks for exchange",
+    textTh: "ขอบคุณ",
+    textZh: "感谢兑换",
+    url: "",
   },
 };

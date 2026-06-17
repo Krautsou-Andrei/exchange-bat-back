@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { User } from "@prisma/client";
 import axios from "axios";
 
 import { PrismaService } from "src/prisma/prisma.service";
@@ -24,39 +25,73 @@ export class SupportChatService {
     private readonly supportChatGateway: SupportChatGateway,
   ) {}
 
-  async getMessages(userId: string) {
+  async getMessages(userId: string, before?: string) {
     await this.assertUser(userId);
+    const beforeDate = before ? new Date(before) : undefined;
+
+    if (before && Number.isNaN(beforeDate?.getTime())) {
+      throw new BadRequestException("Invalid before cursor");
+    }
+
+    const where = {
+      userId,
+      ...(beforeDate ? { createdAt: { lt: beforeDate } } : {}),
+    };
+    const messages = await this.prisma.supportMessage.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: SUPPORT_CHAT_LIMITS.HISTORY_LIMIT,
+    });
+    const oldestMessage = messages[messages.length - 1];
+    const hasMore = oldestMessage
+      ? Boolean(
+          await this.prisma.supportMessage.findFirst({
+            where: {
+              userId,
+              createdAt: { lt: oldestMessage.createdAt },
+            },
+            select: { id: true },
+          }),
+        )
+      : false;
 
     return {
-      data: await this.prisma.supportMessage.findMany({
-        where: { userId },
-        orderBy: { createdAt: "asc" },
-        take: SUPPORT_CHAT_LIMITS.HISTORY_LIMIT,
-      }),
+      data: messages.reverse(),
+      hasMore,
+      nextBefore: oldestMessage?.createdAt.toISOString() || null,
     };
   }
 
-  async sendMessage(userId: string, dto: SendSupportMessageDto) {
+  async sendMessage(
+    userId: string,
+    dto: SendSupportMessageDto,
+    file?: Express.Multer.File,
+  ) {
     const user = await this.assertUser(userId);
 
     if (!user.telegramId) {
       throw new BadRequestException(SUPPORT_CHAT_TEXT.ERRORS.NO_TELEGRAM_ID);
     }
 
-    const text = dto.text.trim();
+    const text = dto.text?.trim() || "";
+    const topic = await this.getOrCreateTopic(user);
+    const attachmentUrl = file
+      ? await this.sendAttachmentToTelegram(user.telegramId, topic, file)
+      : "";
+    const messageText = [text, attachmentUrl].filter(Boolean).join("\n");
 
-    if (!text) {
+    if (!messageText) {
       throw new BadRequestException(SUPPORT_CHAT_TEXT.ERRORS.EMPTY_MESSAGE);
     }
 
-    const topic = await this.getOrCreateTopic(user.id, user.telegramId);
+    const transactionId = text ? dto.transactionId : undefined;
     const messageToTelegram = [
       `<b>${SUPPORT_CHAT_TEXT.TELEGRAM.MINI_APP_MESSAGE_TITLE}</b>`,
-      dto.transactionId
-        ? `<b>${SUPPORT_CHAT_TEXT.TELEGRAM.TRANSACTION_LABEL}:</b> <code>${escapeHtml(dto.transactionId)}</code>`
+      transactionId
+        ? `<b>${SUPPORT_CHAT_TEXT.TELEGRAM.TRANSACTION_LABEL}:</b> <code>${escapeHtml(transactionId)}</code>`
         : null,
       "",
-      escapeHtml(text),
+      escapeHtml(messageText),
     ]
       .filter(Boolean)
       .join("\n");
@@ -69,7 +104,7 @@ export class SupportChatService {
     await this.telegramService
       .sendMessageUser(
         user.telegramId,
-        `<b>${SUPPORT_CHAT_TEXT.TELEGRAM.USER_ECHO_TITLE}</b>\n${escapeHtml(text)}`,
+        `<b>${SUPPORT_CHAT_TEXT.TELEGRAM.USER_ECHO_TITLE}</b>\n${escapeHtml(messageText)}`,
       )
       .catch((error) => {
         console.error("Failed to send support message echo to user", error);
@@ -79,9 +114,9 @@ export class SupportChatService {
       data: {
         userId: user.id,
         telegramId: user.telegramId,
-        text,
+        text: messageText,
         source: SUPPORT_MESSAGE_SOURCE.USER,
-        transactionId: dto.transactionId,
+        transactionId,
         telegramMessageId: sentMessage.message_id,
         adminChatId: topic.adminChatId,
         messageThreadId: topic.messageThreadId,
@@ -97,6 +132,12 @@ export class SupportChatService {
     await this.assertUser(userId);
 
     const imageUrl = this.assertHttpUrl(url);
+    const telegramFileId = this.getTelegramFileIdFromUrl(imageUrl);
+
+    if (telegramFileId) {
+      return this.telegramService.getFileBuffer(telegramFileId);
+    }
+
     const cookie = await this.findProviderCookieForUrl(userId, imageUrl);
     const response = await axios.get<ArrayBuffer>(imageUrl, {
       responseType: "arraybuffer",
@@ -114,6 +155,14 @@ export class SupportChatService {
           ? response.headers["content-type"]
           : "image/jpeg",
     };
+  }
+
+  async proxyTelegramFile(fileId: string) {
+    if (!fileId) {
+      throw new BadRequestException("Telegram file id is required");
+    }
+
+    return this.telegramService.getFileBuffer(fileId);
   }
 
   async saveAdminTopicMessage(params: {
@@ -150,7 +199,12 @@ export class SupportChatService {
     return message;
   }
 
-  private async getOrCreateTopic(userId: string, telegramId: string) {
+  private async getOrCreateTopic(
+    user: Pick<
+      User,
+      "id" | "telegramId" | "username" | "firstName" | "lastName"
+    >,
+  ) {
     const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID
       ? this.telegramService.normalizeTelegramGroupChatId(
           process.env.TELEGRAM_ADMIN_CHAT_ID,
@@ -162,7 +216,7 @@ export class SupportChatService {
     }
 
     const existingTopic = await this.prisma.userSupportTopic.findFirst({
-      where: { userId, adminChatId },
+      where: { userId: user.id, adminChatId },
       orderBy: { createdAt: "desc" },
     });
 
@@ -172,17 +226,32 @@ export class SupportChatService {
 
     const forumTopic = await this.telegramService.createForumTopic(
       adminChatId,
-      `${SUPPORT_CHAT_TEXT.TELEGRAM.TOPIC_NAME_PREFIX} ${telegramId}`,
+      this.formatTopicName(user),
     );
 
     return this.prisma.userSupportTopic.create({
       data: {
-        userId,
-        telegramId,
+        userId: user.id,
+        telegramId: user.telegramId!,
         adminChatId,
         messageThreadId: forumTopic.message_thread_id,
       },
     });
+  }
+
+  private formatTopicName(user: {
+    firstName?: string | null;
+    lastName?: string | null;
+    username?: string | null;
+    telegramId?: string | null;
+    id: string;
+  }) {
+    const fullName = [user.firstName, user.lastName].filter(Boolean).join(" ");
+    const fallback = user.username
+      ? `@${user.username}`
+      : user.telegramId || user.id;
+
+    return (fullName || fallback).slice(0, 128);
   }
 
   private async assertUser(userId: string) {
@@ -195,6 +264,97 @@ export class SupportChatService {
     }
 
     return user;
+  }
+
+  private async sendAttachmentToTelegram(
+    telegramId: string,
+    topic: { adminChatId: string; messageThreadId: number },
+    file: Express.Multer.File,
+  ) {
+    this.assertImageAttachment(file);
+
+    const filename = file.originalname || "support-image.jpg";
+    const sentThreadPhoto = await this.telegramService.sendPhotoBufferToThread(
+      topic.adminChatId,
+      topic.messageThreadId,
+      { buffer: file.buffer, filename },
+    );
+
+    await this.telegramService
+      .sendPhotoBufferUser(telegramId, { buffer: file.buffer, filename })
+      .catch((error) => {
+        console.error("Failed to send support attachment echo to user", error);
+      });
+
+    const fileId = this.getLargestPhotoFileId(sentThreadPhoto);
+
+    if (!fileId) {
+      throw new BadRequestException("Telegram did not return image file id");
+    }
+
+    return this.getTelegramFileProxyUrl(fileId, filename);
+  }
+
+  private assertImageAttachment(file: Express.Multer.File) {
+    if (!["image/jpeg", "image/jpg", "image/png"].includes(file.mimetype)) {
+      throw new BadRequestException("Only jpg, jpeg and png images are allowed");
+    }
+  }
+
+  private getLargestPhotoFileId(message: any) {
+    const photos = Array.isArray(message?.photo) ? message.photo : [];
+    const largestPhoto = photos
+      .filter((photo: any) => typeof photo?.file_id === "string")
+      .sort((first: any, second: any) => {
+        const firstSize = Number(first.file_size || 0);
+        const secondSize = Number(second.file_size || 0);
+
+        return secondSize - firstSize;
+      })[0];
+
+    return largestPhoto?.file_id as string | undefined;
+  }
+
+  getSafeImageFilename(filename?: string | null, fallback?: string) {
+    const source = filename || fallback || "support-image.jpg";
+    const sanitized = source
+      .replace(/[\\/:*?"<>|]+/g, "-")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 120);
+    const withExtension = /\.(jpe?g|png)$/i.test(sanitized)
+      ? sanitized
+      : `${sanitized || "support-image"}.jpg`;
+
+    return withExtension.replace(/"/g, "");
+  }
+
+  private getTelegramFileProxyUrl(fileId: string, filename?: string) {
+    const publicApiUrl = (
+      process.env.PUBLIC_API_URL ||
+      process.env.APP_URL_API ||
+      ""
+    ).replace(/\/$/, "");
+
+    if (!publicApiUrl) {
+      throw new BadRequestException("PUBLIC_API_URL is not configured");
+    }
+
+    const url = new URL(`${publicApiUrl}/api/support-chat/telegram-file`);
+    url.searchParams.set("fileId", fileId);
+    url.searchParams.set("filename", this.getSafeImageFilename(filename));
+
+    return url.toString();
+  }
+
+  private getTelegramFileIdFromUrl(url: string) {
+    const parsedUrl = new URL(url);
+
+    if (!parsedUrl.pathname.includes("/support-chat/telegram-file")) {
+      return undefined;
+    }
+
+    return parsedUrl.searchParams.get("fileId") || undefined;
   }
 
   private assertHttpUrl(url: string) {

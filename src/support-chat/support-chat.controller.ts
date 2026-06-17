@@ -1,6 +1,18 @@
-import { Body, Controller, Get, Post, Query, Req, Res } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Query,
+  Post,
+  Req,
+  Res,
+  UploadedFile,
+  UseInterceptors,
+} from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
 import type { Response } from "express";
 
+import { PublicRoute } from "src/auth/decorators/public-route.decorator";
 import { RequestWithCurrentUser } from "src/shared/types/requestWithUser";
 
 import { SendSupportMessageDto } from "./dto/send-support-message.dto";
@@ -11,16 +23,21 @@ export class SupportChatController {
   constructor(private readonly supportChatService: SupportChatService) {}
 
   @Get("messages")
-  getMessages(@Req() req: RequestWithCurrentUser) {
-    return this.supportChatService.getMessages(req.currentUser.id);
+  getMessages(
+    @Req() req: RequestWithCurrentUser,
+    @Query("before") before?: string,
+  ) {
+    return this.supportChatService.getMessages(req.currentUser.id, before);
   }
 
   @Post("messages")
+  @UseInterceptors(FileInterceptor("file"))
   sendMessage(
     @Req() req: RequestWithCurrentUser,
     @Body() dto: SendSupportMessageDto,
+    @UploadedFile() file?: Express.Multer.File,
   ) {
-    return this.supportChatService.sendMessage(req.currentUser.id, dto);
+    return this.supportChatService.sendMessage(req.currentUser.id, dto, file);
   }
 
   @Get("image-proxy")
@@ -35,6 +52,24 @@ export class SupportChatController {
     );
 
     response.setHeader("Content-Type", image.contentType);
+    response.setHeader("Cache-Control", "private, max-age=300");
+    response.send(image.buffer);
+  }
+
+  @Get("telegram-file")
+  @PublicRoute()
+  async telegramFile(
+    @Query("fileId") fileId: string,
+    @Res() response: Response,
+    @Query("filename") filename?: string,
+  ) {
+    const image = await this.supportChatService.proxyTelegramFile(fileId);
+
+    response.setHeader("Content-Type", image.contentType);
+    response.setHeader(
+      "Content-Disposition",
+      `inline; filename="${this.supportChatService.getSafeImageFilename(filename, image.filename)}"`,
+    );
     response.setHeader("Cache-Control", "private, max-age=300");
     response.send(image.buffer);
   }

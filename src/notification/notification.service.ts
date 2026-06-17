@@ -65,16 +65,27 @@ export class NotificationService {
     status: STATUS_EXCHANGE,
     options?: { telegramIds?: string[]; userIds?: string[] },
   ) {
-    const message = await this.telegramMessageService.updateUserMessagePayment(
-      `${payment?.exchange?.fromAmount || payment.fromAmount} ${payment?.exchange?.fromCurrency || payment.fromCurrency}`,
-      status,
-    );
+    const amount = `${payment?.exchange?.fromAmount || payment.fromAmount} ${payment?.exchange?.fromCurrency || payment.fromCurrency}`;
+    const user = await this.prisma.user.findUnique({
+      where: { id: payment.userId },
+      select: {
+        id: true,
+        username: true,
+        telegramId: true,
+        firstName: true,
+        lastName: true,
+      },
+    });
 
     await this.sendMessages({
-      messageAdmin: message,
+      messageAdmin: await this.telegramMessageService.updateAdminMessagePayment(
+        amount,
+        status,
+        user,
+      ),
       messageUser: (language) =>
         this.telegramMessageService.updateUserMessagePayment(
-          `${payment?.exchange?.fromAmount || payment.fromAmount} ${payment?.exchange?.fromCurrency || payment.fromCurrency}`,
+          amount,
           status,
           language,
         ),
@@ -97,21 +108,7 @@ export class NotificationService {
       qrCookie?: string;
     },
   ) {
-    const message = await this.telegramMessageService.exchangePaymentCreated({
-      exchangeId: exchange.id,
-      externalId: exchange.externalId,
-      fromAmount: exchange.fromAmount,
-      fromCurrency: exchange.fromCurrency,
-      toAmount: exchange.toAmount,
-      toCurrency: exchange.toCurrency,
-      paymentCurrency: details?.paymentCurrency || payment.fromCurrency,
-      paymentUrl: details?.paymentUrl || payment.paymentUrl,
-      qrUrl: details?.qrUrl || payment.qrUrl,
-      walletAddress: details?.walletAddress || payment.walletAddress,
-    });
-
     await this.sendMessages({
-      messageAdmin: message,
       messageUser: (language) =>
         this.telegramMessageService.exchangePaymentCreated(
           {
@@ -124,17 +121,17 @@ export class NotificationService {
             paymentCurrency: details?.paymentCurrency || payment.fromCurrency,
             paymentUrl: details?.paymentUrl || payment.paymentUrl,
             qrUrl: details?.qrUrl || payment.qrUrl,
-            walletAddress: details?.walletAddress || payment.walletAddress,
+            walletAddress: this.shouldShowUsdtWallet(exchange)
+              ? details?.walletAddress || payment.walletAddress
+              : "",
           },
           language,
         ),
-      buttonAdmin: await this.telegramButtonService.goToAdmin(),
       buttonUser: (language) =>
         this.telegramButtonService.goToAppHistory(language),
       userIds: [exchange.userId],
     });
 
-    await this.sendExchangePaymentToSupportTopic(exchange, message);
     await this.sendQrImage(
       exchange.userId,
       details?.qrUrl || payment.qrUrl,
@@ -148,20 +145,49 @@ export class NotificationService {
     user: User,
     details?: { paymentCurrency?: string },
   ) {
-    const messageAdmin = this.formatExchangeCreatedAdmin(
-      exchange,
-      payment,
+    const messageAdmin = await this.telegramMessageService.exchangeCreatedAdmin({
+      exchangeId: exchange.id,
+      externalId: exchange.externalId,
+      fromAmount: exchange.fromAmount,
+      fromCurrency: exchange.fromCurrency,
+      toAmount: exchange.toAmount,
+      toCurrency: exchange.toCurrency,
+      rate: exchange.rate,
+      paymentCurrency: details?.paymentCurrency || payment.fromCurrency,
+      paymentMethod: payment.paymentMethod,
+      wallet: exchange.wallet,
+      status: exchange.statusExchange,
       user,
-      details?.paymentCurrency,
+    });
+    const topicKeyboard = await this.telegramButtonService.adminExchangeActions(
+      undefined,
+      user.id,
+      "exchange",
     );
+    const adminBotKeyboard =
+      await this.telegramButtonService.adminExchangeBotActions(
+        undefined,
+        user.id,
+        "exchange",
+      );
 
-    await this.createUserSupportTopic(user, messageAdmin);
+    await this.createUserSupportTopic(user, messageAdmin, topicKeyboard);
 
     await this.sendMessages({
       messageAdmin,
       messageUser: (language) =>
-        this.formatExchangeCreatedUser(exchange, language),
-      buttonAdmin: await this.telegramButtonService.goToAdmin(),
+        this.telegramMessageService.exchangeCreatedUser(
+          {
+            exchangeId: exchange.id,
+            fromAmount: exchange.fromAmount,
+            fromCurrency: exchange.fromCurrency,
+            toAmount: exchange.toAmount,
+            toCurrency: exchange.toCurrency,
+            status: exchange.statusExchange,
+          },
+          language,
+        ),
+      buttonAdmin: adminBotKeyboard,
       buttonUser: (language) =>
         this.telegramButtonService.goToAppHistory(language),
       userIds: [exchange.userId],
@@ -169,15 +195,46 @@ export class NotificationService {
   }
 
   async transactionCreated(transaction: Transaction, user: User) {
-    const messageAdmin = this.formatTransactionCreatedAdmin(transaction, user);
+    const messageAdmin = await this.telegramMessageService.transactionCreatedAdmin({
+      transactionId: transaction.id,
+      amount: transaction.amount,
+      currencyFrom: transaction.currency_from,
+      currencyTo: transaction.currency_to,
+      commission: transaction.commission,
+      walletFrom: transaction.wallet_from,
+      walletTo: transaction.wallet_to,
+      addressTo: transaction.address_to,
+      status: transaction.status,
+      user,
+    });
+    const topicKeyboard = await this.telegramButtonService.adminExchangeActions(
+      undefined,
+      user.id,
+      "transactions",
+    );
+    const adminBotKeyboard =
+      await this.telegramButtonService.adminExchangeBotActions(
+        undefined,
+        user.id,
+        "transactions",
+      );
 
-    await this.createTransactionSupportTopic(user, messageAdmin);
+    await this.createTransactionSupportTopic(user, messageAdmin, topicKeyboard);
 
     await this.sendMessages({
       messageAdmin,
       messageUser: (language) =>
-        this.formatTransactionCreatedUser(transaction, language),
-      buttonAdmin: await this.telegramButtonService.goToAdmin(),
+        this.telegramMessageService.transactionCreatedUser(
+          {
+            transactionId: transaction.id,
+            amount: transaction.amount,
+            currencyFrom: transaction.currency_from,
+            currencyTo: transaction.currency_to,
+            status: transaction.status,
+          },
+          language,
+        ),
+      buttonAdmin: adminBotKeyboard,
       buttonUser: (language) =>
         this.telegramButtonService.goToAppHistory(language),
       userIds: [transaction.userId],
@@ -405,82 +462,10 @@ export class NotificationService {
     }
   }
 
-  private async sendExchangePaymentToSupportTopic(
-    exchange: Exchange,
-    text: string,
-  ) {
-    const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID
-      ? this.telegram.normalizeTelegramGroupChatId(
-          process.env.TELEGRAM_ADMIN_CHAT_ID,
-        )
-      : undefined;
-
-    if (!adminChatId) {
-      return;
-    }
-
-    let topic = await this.prisma.userSupportTopic.findFirst({
-      where: {
-        adminChatId,
-        userId: exchange.userId,
-      },
-      orderBy: { createdAt: "desc" },
-    });
-
-    const shouldCreateTopic = !topic;
-
-    if (shouldCreateTopic) {
-      const user = await this.prisma.user.findUnique({
-        where: { id: exchange.userId },
-      });
-
-      if (!user?.telegramId) {
-        return;
-      }
-
-      await this.createUserSupportTopic(user, text);
-      topic = await this.prisma.userSupportTopic.findFirst({
-        where: {
-          adminChatId,
-          userId: exchange.userId,
-        },
-        orderBy: { createdAt: "desc" },
-      });
-    }
-
-    if (!topic) {
-      return;
-    }
-
-    const sentMessage = shouldCreateTopic
-      ? undefined
-      : await this.telegram.sendMessageToThread(
-          topic.adminChatId,
-          topic.messageThreadId,
-          text,
-        );
-
-    if (sentMessage) {
-      await this.prisma.supportMessage.updateMany({
-        where: {
-          userId: topic.userId,
-          source: SUPPORT_MESSAGE_SOURCE.ADMIN,
-          text: this.stripHtml(text),
-          adminChatId: topic.adminChatId,
-          messageThreadId: topic.messageThreadId,
-          telegramMessageId: null,
-        },
-        data: {
-          telegramMessageId: sentMessage.message_id,
-        },
-      });
-    }
-  }
-
   private async getLatestSupportTopic(userId: string) {
     const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID
       ? this.telegram.normalizeTelegramGroupChatId(
-          process.env.TELEGRAM_ADMIN_CHAT_ID,
+          process.env.TELEGRAM_ADMIN_CHAT_ID!,
         )
       : undefined;
 
@@ -506,12 +491,14 @@ export class NotificationService {
       return;
     }
 
-    const caption = "QR для оплаты обмена";
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { telegramId: true },
+      select: { telegramId: true, telegramLanguage: true },
     });
-    const recipients = [user?.telegramId, this.superAdminTelegramID].filter(
+    const caption = await this.telegramMessageService.qrPaymentCaption(
+      user?.telegramLanguage,
+    );
+    const recipients = [user?.telegramId].filter(
       (id, index, self): id is string =>
         id !== undefined && self.indexOf(id) === index,
     );
@@ -526,46 +513,21 @@ export class NotificationService {
       ),
     );
 
-    const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID
-      ? this.telegram.normalizeTelegramGroupChatId(
-          process.env.TELEGRAM_ADMIN_CHAT_ID,
-        )
-      : undefined;
-
-    if (!adminChatId) {
-      return;
-    }
-
-    const topic = await this.prisma.userSupportTopic.findFirst({
-      where: { adminChatId, userId },
-      orderBy: { createdAt: "desc" },
-    });
-
-    if (!topic) {
-      return;
-    }
-
-    await this.telegram
-      .sendPhotoToThread(
-        topic.adminChatId,
-        topic.messageThreadId,
-        qrUrl,
-        caption,
-        qrCookie,
-      )
-      .catch((error) => {
-        console.error("Failed to send QR photo to support topic", error);
-      });
   }
 
   private async createTransactionSupportTopic(
     user: User,
     messageAdmin: string,
+    keyboard?: Parameters<TelegramService["sendMessageToThread"]>[3],
   ) {
-    await this.createUserSupportTopic(user, messageAdmin);
+    await this.createUserSupportTopic(user, messageAdmin, keyboard);
   }
 
-  private async createUserSupportTopic(user: User, messageAdmin: string) {
+  private async createUserSupportTopic(
+    user: User,
+    messageAdmin: string,
+    keyboard?: Parameters<TelegramService["sendMessageToThread"]>[3],
+  ) {
     const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID
       ? this.telegram.normalizeTelegramGroupChatId(
           process.env.TELEGRAM_ADMIN_CHAT_ID,
@@ -590,6 +552,7 @@ export class NotificationService {
         adminChatId,
         existingTopic.messageThreadId,
         messageAdmin,
+        keyboard,
       );
       return;
     }
@@ -618,7 +581,11 @@ export class NotificationService {
       await this.telegram.sendMessageToThread(
         adminChatId,
         messageThreadId,
-        `${messageAdmin}\n\nОтветьте в этом топике, чтобы отправить сообщение пользователю через бота.`,
+        [
+          messageAdmin,
+          "Ответьте в этом топике, чтобы отправить сообщение пользователю через бота.",
+        ].join("\n\n"),
+        keyboard,
       );
     } catch (error) {
       console.error(
@@ -629,100 +596,19 @@ export class NotificationService {
   }
 
   private formatTopicName(user: User) {
-    return (
-      user.username ? `@${user.username}` : user.telegramId || user.id
-    ).slice(0, 128);
+    const fullName = [user.firstName, user.lastName].filter(Boolean).join(" ");
+    const fallback = user.username
+      ? `@${user.username}`
+      : user.telegramId || user.id;
+
+    return (fullName || fallback).slice(0, 128);
   }
 
-  private formatTransactionCreatedAdmin(transaction: Transaction, user: User) {
-    return [
-      "<b>Новый перевод</b>",
-      `ID: <code>${this.escapeHtml(transaction.id)}</code>`,
-      `Пользователь: ${this.escapeHtml(user.username ? `@${user.username}` : user.id)}`,
-      `Telegram ID: ${this.escapeHtml(user.telegramId || "не привязан")}`,
-      `Сумма: ${transaction.amount} ${this.escapeHtml(transaction.currency_from)} -> ${this.escapeHtml(transaction.currency_to)}`,
-      `Комиссия: ${transaction.commission}`,
-      `Кошелек отправителя: <code>${this.escapeHtml(transaction.wallet_from)}</code>`,
-      `Кошелек получателя: <code>${this.escapeHtml(transaction.wallet_to)}</code>`,
-      `Адрес получателя: <code>${this.escapeHtml(transaction.address_to)}</code>`,
-      `Статус: ${this.escapeHtml(transaction.status)}`,
-    ].join("\n");
-  }
-
-  private formatTransactionCreatedUser(
-    transaction: Transaction,
-    language?: string,
-  ) {
-    if (language === "en") {
-      return [
-        "<b>Your transaction has been created</b>",
-        `ID: <code>${this.escapeHtml(transaction.id)}</code>`,
-        `Amount: ${transaction.amount} ${this.escapeHtml(transaction.currency_from)} -> ${this.escapeHtml(transaction.currency_to)}`,
-        `Status: ${this.escapeHtml(transaction.status)}`,
-        "",
-        "The administrator received your request and can message you here through the bot.",
-      ].join("\n");
-    }
-
-    return [
-      "<b>Ваш перевод создан</b>",
-      `ID: <code>${this.escapeHtml(transaction.id)}</code>`,
-      `Сумма: ${transaction.amount} ${this.escapeHtml(transaction.currency_from)} -> ${this.escapeHtml(transaction.currency_to)}`,
-      `Статус: ${this.escapeHtml(transaction.status)}`,
-      "",
-      "Администратор получил заявку и сможет написать вам здесь через бота.",
-    ].join("\n");
-  }
-
-  private formatExchangeCreatedAdmin(
-    exchange: Exchange,
-    payment: Payment,
-    user: User,
-    paymentCurrency?: string,
-  ) {
-    return [
-      "<b>Новый обмен</b>",
-      `ID: <code>${this.escapeHtml(exchange.id)}</code>`,
-      `External ID: <code>${this.escapeHtml(exchange.externalId)}</code>`,
-      `Пользователь: ${this.escapeHtml(user.username ? `@${user.username}` : user.id)}`,
-      `Telegram ID: ${this.escapeHtml(user.telegramId || "не привязан")}`,
-      `Отдает: ${exchange.fromAmount} ${this.escapeHtml(exchange.fromCurrency)}`,
-      `Получает: ${exchange.toAmount} ${this.escapeHtml(exchange.toCurrency)}`,
-      `Курс: ${this.escapeHtml(exchange.rate || "не указан")}`,
-      `Оплата: ${this.escapeHtml(paymentCurrency || payment.fromCurrency)}`,
-      `Метод оплаты: ${this.escapeHtml(payment.paymentMethod || "не указан")}`,
-      `Кошелек: ${this.escapeHtml(exchange.wallet || "не указан")}`,
-      `Статус: ${this.escapeHtml(exchange.statusExchange)}`,
-    ].join("\n");
-  }
-
-  private formatExchangeCreatedUser(exchange: Exchange, language?: string) {
-    if (language === "en") {
-      return [
-        "<b>Your exchange request has been created</b>",
-        `ID: <code>${this.escapeHtml(exchange.id)}</code>`,
-        `Amount: ${exchange.fromAmount} ${this.escapeHtml(exchange.fromCurrency)} -> ${exchange.toAmount} ${this.escapeHtml(exchange.toCurrency)}`,
-        `Status: ${this.escapeHtml(exchange.statusExchange)}`,
-        "",
-        "The operator received your request and will contact you here through the bot.",
-      ].join("\n");
-    }
-
-    return [
-      "<b>Ваша заявка на обмен создана</b>",
-      `ID: <code>${this.escapeHtml(exchange.id)}</code>`,
-      `Сумма: ${exchange.fromAmount} ${this.escapeHtml(exchange.fromCurrency)} -> ${exchange.toAmount} ${this.escapeHtml(exchange.toCurrency)}`,
-      `Статус: ${this.escapeHtml(exchange.statusExchange)}`,
-      "",
-      "Оператор получил заявку и свяжется с вами здесь через бота.",
-    ].join("\n");
-  }
-
-  private escapeHtml(value: string) {
-    return value
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
+  private shouldShowUsdtWallet(exchange: Exchange) {
+    return ![
+      exchange.fromCurrency,
+      exchange.toCurrency,
+    ].some((currency) => currency.trim().toUpperCase() === "RUB");
   }
 
   private stripHtml(value: string) {
