@@ -169,11 +169,11 @@
   },
   {
     "key": "MENU_BUTTON_REQUESTS",
-    "label": "Меню: мои заявки",
-    "text": "Мои заявки",
-    "textEn": "My requests",
-    "textTh": "Мои заявки",
-    "textZh": "Мои заявки"
+    "label": "Меню: оператор",
+    "text": "Оператор",
+    "textEn": "Operator",
+    "textTh": "โอเปอเรเตอร์",
+    "textZh": "客服"
   },
   {
     "key": "MESSAGE_REFERRAL_PAYMENT",

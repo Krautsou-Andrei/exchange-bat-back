@@ -392,6 +392,9 @@ export class AdminService {
         apiKey: process.env.DIDIT_API_KEY || process.env.DIDIT_API_KEY_SECRET,
         webhookSecret: process.env.DIDIT_WEBHOOK_SECRET,
         workflowId: process.env.DIDIT_WORKFLOW_ID || process.env.DIDIT_KYC_WORKFLOW_ID,
+        telegramChannelUrl: this.getDefaultTelegramChannelUrl(),
+        transactionMinCommission: this.getDefaultTransactionMinCommission(),
+        amlCheckCost: this.getDefaultAmlCheckCost(),
       },
       update: {},
     });
@@ -403,7 +406,22 @@ export class AdminService {
     apiKey?: string;
     webhookSecret?: string;
     workflowId?: string;
+    telegramChannelUrl?: string | null;
+    transactionMinCommission?: number | string | null;
+    amlCheckCost?: number | string | null;
   }) {
+    const hasTelegramChannelUrl =
+      dto.telegramChannelUrl !== undefined;
+    const hasTransactionMinCommission =
+      dto.transactionMinCommission !== undefined;
+    const transactionMinCommission = hasTransactionMinCommission
+      ? this.normalizeTransactionMinCommission(dto.transactionMinCommission)
+      : this.getDefaultTransactionMinCommission();
+    const hasAmlCheckCost = dto.amlCheckCost !== undefined;
+    const amlCheckCost = hasAmlCheckCost
+      ? this.normalizeAmlCheckCost(dto.amlCheckCost)
+      : this.getDefaultAmlCheckCost();
+
     return this.prisma.diditConfig.upsert({
       where: { id: "default" },
       create: {
@@ -411,13 +429,79 @@ export class AdminService {
         apiKey: dto.apiKey || null,
         webhookSecret: dto.webhookSecret || null,
         workflowId: dto.workflowId || null,
+        telegramChannelUrl:
+          dto.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
+        transactionMinCommission,
+        amlCheckCost,
       },
       update: {
         apiKey: dto.apiKey || null,
         webhookSecret: dto.webhookSecret || null,
         workflowId: dto.workflowId || null,
+        ...(hasTelegramChannelUrl
+          ? {
+              telegramChannelUrl:
+                dto.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
+            }
+          : {}),
+        ...(hasTransactionMinCommission ? { transactionMinCommission } : {}),
+        ...(hasAmlCheckCost ? { amlCheckCost } : {}),
       },
     });
+  }
+
+  async getPublicConfig() {
+    const config = await this.getDiditConfig();
+
+    return {
+      telegramChannelUrl:
+        config.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
+      transactionMinCommission: config.transactionMinCommission || 0,
+      amlCheckCost: config.amlCheckCost || 0,
+    };
+  }
+
+  private getDefaultTelegramChannelUrl() {
+    const configured =
+      process.env.TELEGRAM_CHANNEL_URL || process.env.CHANNEL_LINK;
+
+    if (configured) {
+      return configured.startsWith("@")
+        ? `https://t.me/${configured.slice(1)}`
+        : configured;
+    }
+
+    return "https://t.me/ex88ru";
+  }
+
+  private getDefaultTransactionMinCommission() {
+    return this.normalizeTransactionMinCommission(
+      process.env.TRANSACTION_MIN_COMMISSION,
+    );
+  }
+
+  private normalizeTransactionMinCommission(value?: number | string | null) {
+    const numericValue = Number(value || 0);
+
+    if (!Number.isFinite(numericValue) || numericValue < 0) {
+      return 0;
+    }
+
+    return numericValue;
+  }
+
+  private getDefaultAmlCheckCost() {
+    return this.normalizeAmlCheckCost(process.env.AML_CHECK_COST);
+  }
+
+  private normalizeAmlCheckCost(value?: number | string | null) {
+    const numericValue = Number(value || 0);
+
+    if (!Number.isFinite(numericValue) || numericValue < 0) {
+      return 0;
+    }
+
+    return numericValue;
   }
 
   async getAllWithdrawals(

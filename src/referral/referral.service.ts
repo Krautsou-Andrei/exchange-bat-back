@@ -1,6 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
-import { Exchange, User } from "@prisma/client";
+import { Exchange, Transaction, User } from "@prisma/client";
 
 import { NotificationService } from "src/notification/notification.service";
 import { CURRENCIES } from "src/shared/constants/currencies";
@@ -95,5 +95,74 @@ export class ReferralService {
         `Реферальная выплата ${referral.id} - level ${level} - ${amount}`,
       );
     }
+  }
+
+  async processTransactionReferralPayment(transaction: Transaction) {
+    const existingPayments = await this.prisma.referral_Payment.count({
+      where: { transactionId: transaction.id },
+    });
+
+    if (existingPayments > 0) {
+      this.logger.log(
+        `Referral payment for transaction ${transaction.id} already exists`,
+      );
+      return;
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: transaction.userId },
+    });
+
+    if (!user?.inviterCode) {
+      this.logger.warn(`No transaction referral found for user ${transaction.userId}`);
+      return;
+    }
+
+    const referral = await this.prisma.user.findUnique({
+      where: { referralCode: user.inviterCode },
+    });
+
+    if (!referral) {
+      this.logger.log(
+        `Transaction referral chain broken for user ${transaction.userId}`,
+      );
+      return;
+    }
+
+    const rate = Number(referral.refTransaction || 20);
+    const baseAmount = Math.max(transaction.commission, 0);
+    const amount = Number((baseAmount * (rate / 100)).toFixed(5));
+
+    if (amount <= 0) {
+      this.logger.log(
+        `Transaction referral amount is zero for transaction ${transaction.id}`,
+      );
+      return;
+    }
+
+    const [, updatedReferral] = await this.prisma.$transaction([
+      this.prisma.referral_Payment.create({
+        data: {
+          transactionId: transaction.id,
+          amount,
+          level: 1,
+          userId: referral.id,
+        },
+      }),
+      this.prisma.user.update({
+        where: { id: referral.id },
+        data: {
+          balance: {
+            increment: amount,
+          },
+        },
+      }),
+    ]);
+
+    this.notification.referralPayment(amount, updatedReferral);
+
+    this.logger.log(
+      `Transaction referral payment ${referral.id} - level 1 - ${amount}`,
+    );
   }
 }

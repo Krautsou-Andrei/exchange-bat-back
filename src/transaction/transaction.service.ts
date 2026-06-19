@@ -7,6 +7,7 @@ import { STATUS_EXCHANGE, TRANSACTIONS_TYPE } from "@prisma/client";
 import { randomUUID } from "crypto";
 import { NotificationService } from "src/notification/notification.service";
 import { PrismaService } from "src/prisma/prisma.service";
+import { ReferralService } from "src/referral/referral.service";
 
 import {
   CreateTransactionDto,
@@ -19,6 +20,7 @@ export class TransactionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notification: NotificationService,
+    private readonly referralService: ReferralService,
   ) {}
 
   async findMyHistory(userId: string, query: GetTransactionHistoryDto) {
@@ -61,13 +63,18 @@ export class TransactionService {
 
   async create(userId: string, dto: CreateTransactionDto) {
     const transactionId = randomUUID();
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-    });
+    const [user, minCommission] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: userId },
+      }),
+      this.getTransactionMinCommission(),
+    ]);
 
     if (!user) {
       throw new BadRequestException("User not found");
     }
+
+    const commission = Math.max(this.normalizeCommission(dto.commission), minCommission);
 
     const createdTransaction = await this.prisma.transaction.create({
       data: {
@@ -77,7 +84,7 @@ export class TransactionService {
         currency_from: dto.fromCurrency,
         currency_to: dto.toCurrency,
         amount: dto.amount,
-        commission: dto.commission,
+        commission,
         wallet_from: dto.walletFrom,
         wallet_to: dto.walletTo,
         address_to: dto.addressTo,
@@ -124,6 +131,13 @@ export class TransactionService {
       },
     });
 
+    if (
+      transaction.status !== STATUS_EXCHANGE.OK &&
+      updated.status === STATUS_EXCHANGE.OK
+    ) {
+      await this.referralService.processTransactionReferralPayment(updated);
+    }
+
     return { data: updated };
   }
 
@@ -154,6 +168,30 @@ export class TransactionService {
     }
 
     return Math.floor(numberValue);
+  }
+
+  private async getTransactionMinCommission() {
+    const config = await this.prisma.diditConfig
+      .findUnique({
+        where: { id: "default" },
+        select: { transactionMinCommission: true },
+      })
+      .catch(() => null);
+    const minCommission = Number(
+      config?.transactionMinCommission ||
+        process.env.TRANSACTION_MIN_COMMISSION ||
+        0,
+    );
+
+    return Number.isFinite(minCommission) && minCommission > 0
+      ? minCommission
+      : 0;
+  }
+
+  private normalizeCommission(value: number | undefined) {
+    const commission = Number(value || 0);
+
+    return Number.isFinite(commission) && commission > 0 ? commission : 0;
   }
 
   async findAllAdmin(page: number, limit: number, filter?: any) {
@@ -232,7 +270,7 @@ export class TransactionService {
       throw new NotFoundException("Transaction not found");
     }
 
-    return this.prisma.transaction.update({
+    const updated = await this.prisma.transaction.update({
       where: { id: transactionId },
       data: {
         type: dto.type,
@@ -246,6 +284,15 @@ export class TransactionService {
         status: dto.status,
       },
     });
+
+    if (
+      exists.status !== STATUS_EXCHANGE.OK &&
+      updated.status === STATUS_EXCHANGE.OK
+    ) {
+      await this.referralService.processTransactionReferralPayment(updated);
+    }
+
+    return updated;
   }
 
   async deleteAdmin(transactionId: string) {

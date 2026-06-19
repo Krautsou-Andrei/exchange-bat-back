@@ -50,8 +50,9 @@ model User {
   referralCode      String?    @unique
   inviterCode       String?
   balance           Float      @default(0)
-  refLevel1         Float      @default(0.5)
+  refLevel1         Float      @default(0.4)
   refLevel2         Float      @default(0.1)
+  refTransaction    Float      @default(20)
   WithdrawalRequest Withdraw[]
 
   createdAt DateTime @default(now())
@@ -76,12 +77,15 @@ model User {
 }
 
 model DiditConfig {
-  id            String   @id @default("default")
-  apiKey        String?
-  webhookSecret String?
-  workflowId    String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id                       String   @id @default("default")
+  apiKey                   String?
+  webhookSecret            String?
+  workflowId               String?
+  telegramChannelUrl       String?
+  transactionMinCommission Float    @default(0)
+  amlCheckCost             Float    @default(0)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
 }
 
 model CurrencyRate {
@@ -100,6 +104,8 @@ model CurrencyRate {
   exchangeMinAmount Float @default(0)
   minAmount    Float    @default(0)
   maxAmount    Float?
+  rounded      Boolean  @default(false)
+  roundingStep Float    @default(100)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -288,17 +294,22 @@ model Payout {
 }
 
 model Referral_Payment {
-  id         String @id @default(cuid())
-  exchangeId String
-  amount     Float
-  level      Int
-  userId     String
+  id            String @id @default(cuid())
+  exchangeId    String?
+  transactionId String?
+  amount        Float
+  level         Int
+  userId        String
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  exchange Exchange @relation(fields: [exchangeId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exchange    Exchange?    @relation(fields: [exchangeId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([exchangeId])
+  @@index([transactionId])
 }
 
 model Withdraw {
@@ -333,6 +344,7 @@ model Transaction {
   txHash        String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referralPayments Referral_Payment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

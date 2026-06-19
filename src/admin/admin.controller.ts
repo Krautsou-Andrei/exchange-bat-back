@@ -46,6 +46,7 @@ import {
   GetTransactionsDto,
   UpdateTransactionDto,
 } from "src/transaction/dto/transaction.dto";
+import { PublicRoute } from "src/auth/decorators/public-route.decorator";
 
 @Controller("admin")
 export class AdminController {
@@ -507,7 +508,10 @@ export class AdminController {
       apiKey?: string;
       webhookSecret?: string;
       workflowId?: string;
-    },
+      telegramChannelUrl?: string | null;
+        transactionMinCommission?: number | string | null;
+        amlCheckCost?: number | string | null;
+      },
   ) {
     try {
       return await this.adminService.updateDiditConfig(dto);
@@ -520,6 +524,12 @@ export class AdminController {
         error: errorMessage,
       });
     }
+  }
+
+  @Get("/public-config")
+  @PublicRoute()
+  async getPublicConfig() {
+    return this.adminService.getPublicConfig();
   }
 
   @Delete("/exchange/:exchangeId")

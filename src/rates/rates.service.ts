@@ -46,6 +46,8 @@ type RatePairResponse = {
   rateToAmount: string;
   minAmount: number | null;
   maxAmount: number | null;
+  rounded: boolean;
+  roundingStep: number;
   rate: string;
 };
 
@@ -250,6 +252,8 @@ export class RatesService {
         exchangeMinAmount: dto.exchangeMinAmount ?? 0,
         minAmount: range.minAmount ?? 0,
         maxAmount: range.maxAmount ?? null,
+        rounded: dto.rounded ?? false,
+        roundingStep: this.normalizeRoundingStep(dto.roundingStep),
       };
     });
   }
@@ -296,6 +300,8 @@ export class RatesService {
         toCurrency: first.toCurrency,
         exchangeMinAmount: first.exchangeMinAmount,
         order: first.order,
+        rounded: first.rounded,
+        roundingStep: first.roundingStep,
         paymentMethodIds: first.paymentMethodIds,
         receiveMethodIds: first.receiveMethodIds,
         paymentMethods: this.resolveMethods(
@@ -379,6 +385,16 @@ export class RatesService {
 
   private formatRateDisplay(range: RateRange) {
     return `${range.rateFromAmount}/${range.rateToAmount}`;
+  }
+
+  private normalizeRoundingStep(value?: number | null) {
+    const numericValue = Number(value ?? 100);
+
+    if (!Number.isFinite(numericValue) || numericValue <= 0) {
+      return 100;
+    }
+
+    return numericValue;
   }
 
   private getFromRateAmount(range: RateRangeDto, dto: UpsertRateDto) {

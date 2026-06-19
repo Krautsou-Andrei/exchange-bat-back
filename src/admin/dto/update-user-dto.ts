@@ -119,6 +119,10 @@ export class UpdateUserDto {
 
   @IsNumber()
   @IsOptional()
+  refTransaction?: number;
+
+  @IsNumber()
+  @IsOptional()
   balance?: number;
 
   @IsBoolean()

@@ -56,6 +56,10 @@ export const getParamsEditUser = (dto: UpdateUserDto) => {
     dataToUpdate.refLevel2 = dto.refLevel2;
   }
 
+  if (dto.refTransaction !== undefined) {
+    dataToUpdate.refTransaction = dto.refTransaction;
+  }
+
   if (dto.balance !== undefined) {
     dataToUpdate.balance = dto.balance;
   }

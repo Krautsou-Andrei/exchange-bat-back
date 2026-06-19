@@ -116,6 +116,8 @@ export class ExchangeService {
       rateId: selectedRange.id,
       exchangeMinAmount,
       range: displayRange,
+      rounded: ratePair.rounded,
+      roundingStep: ratePair.roundingStep,
     };
   }
 

@@ -391,9 +391,11 @@ ID: <code>{{transactionId}}</code>
     textEn: "Referral",
   },
   MENU_BUTTON_REQUESTS: {
-    label: "Меню: мои заявки",
-    text: "Мои заявки",
-    textEn: "My requests",
+    label: "Меню: оператор",
+    text: "Оператор",
+    textEn: "Operator",
+    textTh: "โอเปอเรเตอร์",
+    textZh: "客服",
   },
   STATUS_PAYMENT_OK: {
     label: "Статус платежа: OK",

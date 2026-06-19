@@ -132,38 +132,25 @@ export class TelegramButtonService {
     includeAdminButton = false,
     language?: string,
   ) {
-    const keyboard: Array<Array<InlineWebAppButton | Record<string, string>>> =
+    const resolvedAppUrl = appUrl || this.getAppUrl();
+    const keyboard: Array<
+      Array<InlineWebAppButton | CallbackButton | UrlButton>
+    > =
       [
         [
-          {
-            text: await this.telegramMessageService.menuButton(
-              "EXCHANGE_RATE",
-              language,
-            ),
-            callback_data: "menu_exchange_rate",
-          },
           {
             text: await this.telegramMessageService.menuButton(
               "ABOUT",
               language,
             ),
-            callback_data: "menu_about",
+            url: await this.getTelegramChannelUrl(),
           },
-        ],
-        [
           {
             text: await this.telegramMessageService.menuButton(
               "LANGUAGE",
               language,
             ),
             callback_data: "menu_language",
-          },
-          {
-            text: await this.telegramMessageService.menuButton(
-              "REFERRAL",
-              language,
-            ),
-            callback_data: "menu_referral",
           },
         ],
         [
@@ -172,14 +159,15 @@ export class TelegramButtonService {
               "REQUESTS",
               language,
             ),
-            callback_data: "menu_requests",
+            web_app: {
+              url: `${resolvedAppUrl.replace(/\/$/, "")}/chat`,
+            },
           },
         ],
-        [await this.getInlineWebAppButton("OPEN_MINI_APP", appUrl, language)],
         [
           await this.getInlineWebAppButton(
-            "OPEN_APP_TRANSACTIONS",
-            undefined,
+            "OPEN_MINI_APP",
+            resolvedAppUrl,
             language,
           ),
         ],
@@ -387,6 +375,31 @@ export class TelegramButtonService {
       process.env.ADMIN_APP_URL ||
       "https://seriously-calm-rockfish.cloudpub.ru"
     ).replace(/\/$/, "");
+  }
+
+  private getAppUrl() {
+    return (process.env.APP_URL || "https://ponderously-musical-ringtail.cloudpub.ru").replace(
+      /\/$/,
+      "",
+    );
+  }
+
+  private async getTelegramChannelUrl() {
+    const config = await this.prisma.diditConfig
+      .findUnique({
+        where: { id: "default" },
+        select: { telegramChannelUrl: true },
+      })
+      .catch(() => null);
+    const configured =
+      config?.telegramChannelUrl ||
+      process.env.TELEGRAM_CHANNEL_URL ||
+      process.env.CHANNEL_LINK ||
+      "https://t.me/ex88ru";
+
+    return configured.startsWith("@")
+      ? `https://t.me/${configured.slice(1)}`
+      : configured;
   }
 
   private getAdminPanelRouteUrl(route: AdminRoute) {

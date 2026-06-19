@@ -62,6 +62,20 @@ export class TelegramMessageService {
         }),
       ),
     );
+
+    await this.prisma.telegramMessage.updateMany({
+      where: {
+        key: "MENU_BUTTON_REQUESTS",
+        text: { in: ["Мои заявки", "РњРѕРё Р·Р°СЏРІРєРё"] },
+      },
+      data: {
+        label: "Меню: оператор",
+        text: "Оператор",
+        textEn: "Operator",
+        textTh: "โอเปอเรเตอร์",
+        textZh: "客服",
+      },
+    });
   }
 
   async getMessagesList(page = 1, limit = 10, params?: { key?: string }) {

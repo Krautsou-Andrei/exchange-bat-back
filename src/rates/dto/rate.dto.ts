@@ -2,6 +2,7 @@ import { Type } from "class-transformer";
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsInt,
   IsNumber,
   IsNumberString,
@@ -100,6 +101,16 @@ export class UpsertRateDto {
   @IsArray()
   @IsString({ each: true })
   receiveMethodIds?: string[];
+
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  rounded?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  roundingStep?: number;
 
   @IsArray()
   @ArrayMinSize(1)
