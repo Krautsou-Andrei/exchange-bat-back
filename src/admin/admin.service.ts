@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import {
   Admin,
@@ -28,6 +29,10 @@ import { getUsersWithBalances } from "./lib/get-users-with-balances";
 import { userFilters, withdrawalsFilters } from "./lib/filtres";
 import { CreateAdminDto, UpdateAdminDto } from "./dto/upsert-admin.dto";
 import { ExchangeService } from "src/exchange/exchange.service";
+import { SupportChatService } from "src/support-chat/support-chat.service";
+import { TelegramMessageService } from "src/shared/services/telegram-message.service";
+
+type ExchangeQuickReplyAction = "HELLO" | "WAIT_RECEIPT" | "THANKS";
 
 @Injectable()
 export class AdminService {
@@ -35,6 +40,10 @@ export class AdminService {
     private readonly prisma: PrismaService,
     private readonly exchangeService: ExchangeService,
     private readonly referralService: ReferralService,
+    @Optional()
+    private readonly supportChatService?: SupportChatService,
+    @Optional()
+    private readonly telegramMessageService?: TelegramMessageService,
   ) {}
 
   async getAllAdmins() {
@@ -347,6 +356,40 @@ export class AdminService {
 
   async sendExchangeQr(exchangeId: string) {
     return this.exchangeService.sendRubQr(exchangeId);
+  }
+
+  async sendExchangeQuickReply(
+    exchangeId: string,
+    action: ExchangeQuickReplyAction,
+  ) {
+    const exchange = await this.prisma.exchange.findUnique({
+      where: { id: exchangeId },
+      include: { user: true },
+    });
+
+    if (!exchange) {
+      throw new NotFoundException(`Exchange with id ${exchangeId} not found`);
+    }
+
+    if (!this.supportChatService || !this.telegramMessageService) {
+      throw new BadRequestException("Quick replies are not configured");
+    }
+
+    const text = await this.telegramMessageService.supportQuickReply(
+      action,
+      exchange.user.telegramLanguage,
+    );
+
+    await this.supportChatService.sendAdminQuickReply(exchange.userId, text);
+
+    if (action === "THANKS") {
+      await this.editExchange(exchangeId, {
+        statusExchange: STATUS_EXCHANGE.OK,
+        statusPayment: STATUS_EXCHANGE.OK,
+      });
+    }
+
+    return { success: true };
   }
 
   async editUser(userId: string, dto: UpdateUserDto) {

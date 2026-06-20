@@ -9,9 +9,10 @@ import { TelegramButtonService } from "src/shared/services/telegram-button.servi
 import { TransactionService } from "src/transaction/transaction.service";
 import { ExchangeModule } from "src/exchange/exchange.module";
 import { ReferralModule } from "src/referral/referral.module";
+import { SupportChatModule } from "src/support-chat/support-chat.module";
 
 @Module({
-  imports: [CryptoModule, ExchangeModule, ReferralModule],
+  imports: [CryptoModule, ExchangeModule, ReferralModule, SupportChatModule],
   controllers: [AdminController],
   providers: [
     AdminService,

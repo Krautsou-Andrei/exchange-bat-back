@@ -199,6 +199,39 @@ export class SupportChatService {
     return message;
   }
 
+  async sendAdminQuickReply(userId: string, text: string) {
+    const user = await this.assertUser(userId);
+
+    if (!user.telegramId) {
+      throw new BadRequestException(SUPPORT_CHAT_TEXT.ERRORS.NO_TELEGRAM_ID);
+    }
+
+    const topic = await this.getOrCreateTopic(user);
+    const sentThreadMessage = await this.telegramService.sendMessageToThread(
+      topic.adminChatId,
+      topic.messageThreadId,
+      text,
+    );
+
+    await this.telegramService.sendMessageUser(user.telegramId, text);
+
+    const message = await this.prisma.supportMessage.create({
+      data: {
+        userId: user.id,
+        telegramId: user.telegramId,
+        text,
+        source: SUPPORT_MESSAGE_SOURCE.ADMIN,
+        telegramMessageId: sentThreadMessage.message_id,
+        adminChatId: topic.adminChatId,
+        messageThreadId: topic.messageThreadId,
+      },
+    });
+
+    this.supportChatGateway.emitSupportMessage(user.id, message);
+
+    return { data: message };
+  }
+
   private async getOrCreateTopic(
     user: Pick<
       User,

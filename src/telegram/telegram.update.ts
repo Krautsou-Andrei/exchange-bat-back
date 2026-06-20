@@ -19,6 +19,7 @@ import { Context, Telegraf } from "telegraf";
 import { TelegramService } from "./telegram.service";
 import { SupportChatService } from "src/support-chat/support-chat.service";
 import { SUPPORT_CHAT_TEXT } from "src/support-chat/support-chat.constants";
+import { STATUS_EXCHANGE } from "@prisma/client";
 
 type StartContext = Context & {
   payload?: string;
@@ -368,7 +369,37 @@ export class TelegramUpdate implements OnModuleInit {
       telegramMessageId: sentThreadMessage.message_id,
       text,
     });
+    if (quickReplyAction === "THANKS") {
+      await this.markLatestExchangeOk(topic.userId);
+    }
     await ctx.answerCbQuery?.("Отправлено");
+  }
+
+  private async markLatestExchangeOk(userId: string) {
+    const exchange = await this.prisma.exchange.findFirst({
+      where: {
+        userId,
+        statusExchange: { not: STATUS_EXCHANGE.OK },
+      },
+      include: { payment: true },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!exchange) {
+      return;
+    }
+
+    await this.prisma.exchange.update({
+      where: { id: exchange.id },
+      data: { statusExchange: STATUS_EXCHANGE.OK },
+    });
+
+    if (exchange.payment) {
+      await this.prisma.payment.update({
+        where: { id: exchange.payment.id },
+        data: { statusPayment: STATUS_EXCHANGE.OK },
+      });
+    }
   }
 
   @Command("admin")

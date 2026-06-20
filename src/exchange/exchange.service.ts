@@ -439,33 +439,6 @@ export class ExchangeService {
     if (normalizedCalculationFromCurrency === normalizedCalculationToCurrency) {
       return undefined;
     }
-    const explicitRatePair = await this.findRatePair(
-      calculationFromCurrency,
-      calculationToCurrency,
-    );
-
-    if (explicitRatePair) {
-      const selectedRange = this.findRangeByFromAmount(
-        explicitRatePair.ranges,
-        amount,
-      );
-
-      if (!selectedRange) {
-        return undefined;
-      }
-
-      return {
-        fromCurrency: explicitRatePair.fromCurrency,
-        toCurrency: explicitRatePair.toCurrency,
-        rateFromCurrency: explicitRatePair.fromCurrency,
-        rateToCurrency: explicitRatePair.toCurrency,
-        selectedRange,
-        displayRange: this.normalizeRange(selectedRange),
-        exchangeRate: this.getExchangeRate(selectedRange),
-        exchangeMinAmount: explicitRatePair.exchangeMinAmount,
-      };
-    }
-
     const ratePair = await this.findRatePair(dto.fromCurrency, dto.toCurrency);
 
     if (!ratePair) {

@@ -196,7 +196,7 @@ export class TelegramButtonService {
     return keyboard;
   }
 
-  async goToAdmin(language?: string, route: AdminRoute = "rates") {
+  async goToAdmin(language?: string, route: AdminRoute = "exchange") {
     return [
       [
         await this.getInlineWebAppButton(

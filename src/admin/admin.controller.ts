@@ -468,6 +468,36 @@ export class AdminController {
     }
   }
 
+  @Post("/exchange/:exchangeId/quick-reply")
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
+  async sendExchangeQuickReply(
+    @Param("exchangeId") exchangeId: string,
+    @Body() dto: { action?: "HELLO" | "WAIT_RECEIPT" | "THANKS" },
+  ) {
+    try {
+      if (
+        dto.action !== "HELLO" &&
+        dto.action !== "WAIT_RECEIPT" &&
+        dto.action !== "THANKS"
+      ) {
+        throw new BadRequestException("Invalid quick reply action");
+      }
+
+      return await this.adminService.sendExchangeQuickReply(
+        exchangeId,
+        dto.action,
+      );
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка быстрой отправки сообщения",
+        error: errorMessage,
+      });
+    }
+  }
+
   @Put("/users/:userId")
   @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
   async editUser(@Body() dto: UpdateUserDto, @Param("userId") userId: string) {
