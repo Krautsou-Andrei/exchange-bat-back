@@ -8,6 +8,7 @@ import {
   Put,
   Req,
   BadRequestException,
+  HttpException,
   Post,
   MethodNotAllowedException,
 } from "@nestjs/common";
@@ -496,6 +497,10 @@ export class AdminController {
     try {
       return await this.adminService.sendExchangeQr(exchangeId);
     } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
+
       const errorMessage = getErrorMessage(error);
 
       throw new BadRequestException({

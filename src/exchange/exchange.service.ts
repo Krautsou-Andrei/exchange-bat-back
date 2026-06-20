@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  HttpException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
@@ -700,31 +701,46 @@ export class ExchangeService {
     });
     const callbackUrl = this.rubPaymentProvider.getCallbackUrl();
 
+    let providerPayment: Awaited<
+      ReturnType<RubPaymentProviderService["createPayment"]>
+    >;
+
     try {
-      const providerPayment = await this.rubPaymentProvider.createPayment({
+      providerPayment = await this.rubPaymentProvider.createPayment({
         externalId: exchange.externalId,
         amount: exchange.fromAmount,
         callbackUrl,
       });
-      const updatedPayment = await this.prisma.payment.update({
-        where: { id: paymentId },
-        data: {
-          provider: this.rubPaymentProvider.getProviderName(),
-          paymentId: providerPayment.providerPaymentId,
-          providerPaymentId: providerPayment.providerPaymentId,
-          paymentUrl: providerPayment.paymentUrl,
-          qrUrl: providerPayment.qrUrl,
-          callbackUrl,
-          providerPayload: this.toJsonInput(providerPayment.raw),
-          statusPayment: STATUS_EXCHANGE.WAIT_BANK,
-        },
-        include: { exchange: true },
-      });
-      const updatedExchange = await this.prisma.exchange.update({
-        where: { id: exchangeId },
-        data: { statusExchange: STATUS_EXCHANGE.WAIT_BANK },
-      });
+    } catch (error) {
+      await this.markPaymentInitErrorSafe(exchangeId, paymentId, error);
 
+      if (error instanceof HttpException) {
+        throw error;
+      }
+
+      throw new BadRequestException("Failed to create RUB payment");
+    }
+
+    const updatedPayment = await this.prisma.payment.update({
+      where: { id: paymentId },
+      data: {
+        provider: this.rubPaymentProvider.getProviderName(),
+        paymentId: providerPayment.providerPaymentId,
+        providerPaymentId: providerPayment.providerPaymentId,
+        paymentUrl: providerPayment.paymentUrl,
+        qrUrl: providerPayment.qrUrl,
+        callbackUrl,
+        providerPayload: this.toJsonInput(providerPayment.raw),
+        statusPayment: STATUS_EXCHANGE.WAIT_BANK,
+      },
+      include: { exchange: true },
+    });
+    const updatedExchange = await this.prisma.exchange.update({
+      where: { id: exchangeId },
+      data: { statusExchange: STATUS_EXCHANGE.WAIT_BANK },
+    });
+
+    try {
       await this.notification.exchangePaymentCreated(
         updatedExchange,
         updatedPayment,
@@ -736,42 +752,58 @@ export class ExchangeService {
         },
       );
       await this.referralService.processReferralPayment(updatedExchange);
-
-      return {
-        data: {
-          ...updatedExchange,
-          payment: updatedPayment,
-          paymentUrl: providerPayment.paymentUrl,
-          qrUrl: providerPayment.qrUrl,
-          paymentUrl2: providerPayment.paymentUrl2,
-          qrUrl2: providerPayment.qrUrl2,
-          payment_url: providerPayment.paymentUrl,
-          qr_url: providerPayment.qrUrl,
-          payment_url2: providerPayment.paymentUrl2,
-          qr_url2: providerPayment.qrUrl2,
-          external_id: updatedExchange.externalId,
-          id_order: updatedExchange.externalId,
-          id_order_glob: providerPayment.providerPaymentId,
-          providerOrderId: providerPayment.providerPaymentId,
-        },
-      };
     } catch (error) {
-      await this.markPaymentInitError(exchangeId, paymentId);
-      throw error;
+      console.error("[exchange] post QR notification failed", {
+        exchangeId,
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
+
+    return {
+      data: {
+        ...updatedExchange,
+        payment: updatedPayment,
+        paymentUrl: providerPayment.paymentUrl,
+        qrUrl: providerPayment.qrUrl,
+        paymentUrl2: providerPayment.paymentUrl2,
+        qrUrl2: providerPayment.qrUrl2,
+        payment_url: providerPayment.paymentUrl,
+        qr_url: providerPayment.qrUrl,
+        payment_url2: providerPayment.paymentUrl2,
+        qr_url2: providerPayment.qrUrl2,
+        external_id: updatedExchange.externalId,
+        id_order: updatedExchange.externalId,
+        id_order_glob: providerPayment.providerPaymentId,
+        providerOrderId: providerPayment.providerPaymentId,
+      },
+    };
   }
 
-  private async markPaymentInitError(exchangeId: string, paymentId: string) {
-    await this.prisma.$transaction([
-      this.prisma.payment.update({
-        where: { id: paymentId },
-        data: { statusPayment: STATUS_EXCHANGE.ERROR_INIT },
-      }),
-      this.prisma.exchange.update({
-        where: { id: exchangeId },
-        data: { statusExchange: STATUS_EXCHANGE.ERROR_INIT },
-      }),
-    ]);
+  private async markPaymentInitErrorSafe(
+    exchangeId: string,
+    paymentId: string,
+    sourceError: unknown,
+  ) {
+    try {
+      await this.prisma.$transaction([
+        this.prisma.payment.update({
+          where: { id: paymentId },
+          data: { statusPayment: STATUS_EXCHANGE.ERROR_INIT },
+        }),
+        this.prisma.exchange.update({
+          where: { id: exchangeId },
+          data: { statusExchange: STATUS_EXCHANGE.ERROR_INIT },
+        }),
+      ]);
+    } catch (error) {
+      console.error("[exchange] mark QR init error failed", {
+        exchangeId,
+        paymentId,
+        sourceMessage:
+          sourceError instanceof Error ? sourceError.message : String(sourceError),
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   private firstString(source: PaymentCallbackBody, keys: string[]) {

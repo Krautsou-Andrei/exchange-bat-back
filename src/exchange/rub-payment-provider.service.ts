@@ -1,5 +1,5 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
-import axios from "axios";
+import { BadRequestException, Injectable, ServiceUnavailableException } from "@nestjs/common";
+import axios, { AxiosError } from "axios";
 import { Buffer } from "buffer";
 import {
   ENV_KEYS,
@@ -73,9 +73,55 @@ export class RubPaymentProviderService {
       );
       return this.normalizeResponse(response.data, response.headers["set-cookie"]);
     } catch (error) {
-      console.error("[rub-payment] create payment failed", error);
-      throw new BadRequestException("Failed to create RUB payment");
+      const details = this.getProviderErrorDetails(error);
+      console.error("[rub-payment] create payment failed", details);
+      throw new ServiceUnavailableException({
+        message: "Failed to create RUB payment",
+        error: details.message,
+        code: details.code,
+      });
     }
+  }
+
+  private getProviderErrorDetails(error: unknown) {
+    if (axios.isAxiosError(error)) {
+      const axiosError = error as AxiosError<{ message?: unknown; error?: unknown }>;
+      const responseMessage =
+        this.valueToString(axiosError.response?.data?.message) ||
+        this.valueToString(axiosError.response?.data?.error);
+
+      return {
+        message: responseMessage || axiosError.message || "Provider request failed",
+        code: axiosError.code || String(axiosError.cause?.["code"] || ""),
+        status: axiosError.response?.status,
+      };
+    }
+
+    if (error instanceof Error) {
+      return {
+        message: error.message,
+        code: (error as { code?: string }).code || "",
+        status: undefined,
+      };
+    }
+
+    return {
+      message: String(error || "Provider request failed"),
+      code: "",
+      status: undefined,
+    };
+  }
+
+  private valueToString(value: unknown) {
+    if (typeof value === "string") {
+      return value;
+    }
+
+    if (Array.isArray(value)) {
+      return value.filter((item) => typeof item === "string").join("; ");
+    }
+
+    return "";
   }
 
   private normalizeResponse(
