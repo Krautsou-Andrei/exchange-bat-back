@@ -399,23 +399,23 @@ ID: <code>{{transactionId}}</code>
   },
   STATUS_PAYMENT_OK: {
     label: "Статус платежа: OK",
-    text: "получен",
-    textEn: "received",
+    text: "деньги получены",
+    textEn: "money received",
   },
   STATUS_PAYMENT_IN_PROGRESS: {
     label: "Статус платежа: IN_PROGRESS",
-    text: "ожидает оплаты",
-    textEn: "waiting for payment",
+    text: "обмен создан",
+    textEn: "exchange created",
   },
   STATUS_PAYMENT_WAIT_BANK: {
     label: "Статус платежа: WAIT_BANK",
-    text: "ожидает оплаты",
+    text: "ожидаем платеж",
     textEn: "waiting for payment",
   },
   STATUS_PAYMENT_HOLD: {
     label: "Статус платежа: HOLD",
-    text: "на удержании",
-    textEn: "on hold",
+    text: "ожидаем квитанцию",
+    textEn: "waiting for receipt",
   },
   STATUS_PAYMENT_CANCELED: {
     label: "Статус платежа: CANCELED",
@@ -630,10 +630,10 @@ export const TEXT_STATUS_PAYOUT = {
 };
 
 export const TEXT_STATUS_PAYMENT = {
-  [STATUS_EXCHANGE.OK]: "получен",
-  [STATUS_EXCHANGE.IN_PROGRESS]: "ожидает оплаты",
-  [STATUS_EXCHANGE.WAIT_BANK]: "ожидает оплаты",
-  [STATUS_EXCHANGE.HOLD]: "ожидает оплаты",
+  [STATUS_EXCHANGE.OK]: "деньги получены",
+  [STATUS_EXCHANGE.IN_PROGRESS]: "обмен создан",
+  [STATUS_EXCHANGE.WAIT_BANK]: "ожидаем платеж",
+  [STATUS_EXCHANGE.HOLD]: "ожидаем квитанцию",
   [STATUS_EXCHANGE.CANCELED]: "отклонен",
   [STATUS_EXCHANGE.ERROR_ANTIFRAUD]: "отклонен",
   [STATUS_EXCHANGE.ERROR_BANK]: "отклонен",

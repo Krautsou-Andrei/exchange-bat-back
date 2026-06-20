@@ -369,10 +369,40 @@ export class TelegramUpdate implements OnModuleInit {
       telegramMessageId: sentThreadMessage.message_id,
       text,
     });
+    if (quickReplyAction === "WAIT_RECEIPT") {
+      await this.markLatestExchangeWaitReceipt(topic.userId);
+    }
     if (quickReplyAction === "THANKS") {
       await this.markLatestExchangeOk(topic.userId);
     }
     await ctx.answerCbQuery?.("Отправлено");
+  }
+
+  private async markLatestExchangeWaitReceipt(userId: string) {
+    const exchange = await this.prisma.exchange.findFirst({
+      where: {
+        userId,
+        statusExchange: { notIn: [STATUS_EXCHANGE.OK, STATUS_EXCHANGE.HOLD] },
+      },
+      include: { payment: true },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!exchange) {
+      return;
+    }
+
+    await this.prisma.exchange.update({
+      where: { id: exchange.id },
+      data: { statusExchange: STATUS_EXCHANGE.HOLD },
+    });
+
+    if (exchange.payment) {
+      await this.prisma.payment.update({
+        where: { id: exchange.payment.id },
+        data: { statusPayment: STATUS_EXCHANGE.HOLD },
+      });
+    }
   }
 
   private async markLatestExchangeOk(userId: string) {

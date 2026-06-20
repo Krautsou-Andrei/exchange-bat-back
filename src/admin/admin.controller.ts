@@ -17,6 +17,8 @@ import { Roles } from "src/auth/decorators/roles.decorator";
 import { ROLE } from "src/shared/types/roles";
 
 import { UpdateExchangeDto } from "./dto/update-exchange.dto";
+import { CreateAdminExchangeDto } from "./dto/create-admin-exchange.dto";
+import { CreateAdminTransactionDto } from "./dto/create-admin-transaction.dto";
 import { UpdateWithdrawDto } from "./dto/update-withdraw.dto";
 import {
   ApiBadRequestResponse,
@@ -91,7 +93,7 @@ export class AdminController {
   }
 
   @Get("/users")
-  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async getAllUsesrs(@Query() query: GetUsersDto) {
     const filter = {
       id: query.id?.toString(),
@@ -134,7 +136,7 @@ export class AdminController {
   }
 
   @Get("/users/by-id/:userId")
-  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   @ApiOperation({ summary: "Получение юзера по id" })
   @ApiOkResponse({ type: UserResponseDto })
   @ApiBadRequestResponse({ type: BadResponseDto })
@@ -147,6 +149,22 @@ export class AdminController {
       throw new BadRequestException({
         success: false,
         message: "Ошибка при получении пользователя",
+        error: errorMessage,
+      });
+    }
+  }
+
+  @Post("/users")
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
+  async createUser(@Body() dto: UpdateUserDto) {
+    try {
+      return await this.adminService.createUser(dto);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка при создании пользователя",
         error: errorMessage,
       });
     }
@@ -245,7 +263,7 @@ export class AdminController {
   }
 
   @Get("/exchange-methods")
-  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   getAdminExchangeMethods(@Query("type") type?: string) {
     return this.ratesService.getExchangeMethods({
       type: this.parseMethodType(type),
@@ -253,7 +271,7 @@ export class AdminController {
   }
 
   @Get("/exchange-methods/:id")
-  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   getAdminExchangeMethod(@Param("id") id: string) {
     return this.ratesService.getExchangeMethodById(id);
   }
@@ -370,6 +388,26 @@ export class AdminController {
   @Roles(ROLE.SUPER_ADMIN)
   deleteTelegramButton(@Param("key") key: string) {
     throw new MethodNotAllowedException("Telegram buttons cannot be deleted");
+  }
+
+  @Post("/exchange")
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
+  async createExchange(@Body() dto: CreateAdminExchangeDto) {
+    try {
+      if (!dto.userId) {
+        throw new BadRequestException("User is required");
+      }
+
+      return await this.adminService.createExchange(dto.userId, dto);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка при создании обмена",
+        error: errorMessage,
+      });
+    }
   }
 
   @Get("/exchange/:exchangeId")
@@ -627,6 +665,25 @@ export class AdminController {
     }
   }
 
+  @Post("transactions")
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
+  async createTransaction(@Body() dto: CreateAdminTransactionDto) {
+    try {
+      if (!dto.userId) {
+        throw new BadRequestException("User is required");
+      }
+
+      return await this.transactionService.create(dto.userId, dto);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка при создании транзакции",
+        error: errorMessage,
+      });
+    }
+  }
+
   @Get("transactions/:id")
   @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async getTransaction(@Param("id") id: string) {
@@ -637,6 +694,35 @@ export class AdminController {
       throw new BadRequestException({
         success: false,
         message: "Ошибка при получении транзакции",
+        error: errorMessage,
+      });
+    }
+  }
+
+  @Post("transactions/:id/quick-reply")
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
+  async sendTransactionQuickReply(
+    @Param("id") id: string,
+    @Body() dto: { action?: "HELLO" | "WAIT_RECEIPT" | "THANKS" },
+  ) {
+    try {
+      if (
+        dto.action !== "HELLO" &&
+        dto.action !== "WAIT_RECEIPT" &&
+        dto.action !== "THANKS"
+      ) {
+        throw new BadRequestException("Invalid quick reply action");
+      }
+
+      return await this.adminService.sendTransactionQuickReply(
+        id,
+        dto.action,
+      );
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка быстрой отправки сообщения по переводу",
         error: errorMessage,
       });
     }

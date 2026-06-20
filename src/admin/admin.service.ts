@@ -28,11 +28,13 @@ import { getUsersWithBalances } from "./lib/get-users-with-balances";
 
 import { userFilters, withdrawalsFilters } from "./lib/filtres";
 import { CreateAdminDto, UpdateAdminDto } from "./dto/upsert-admin.dto";
+import { CreateExchangeDto } from "src/exchange/dto/exchange.dto";
 import { ExchangeService } from "src/exchange/exchange.service";
 import { SupportChatService } from "src/support-chat/support-chat.service";
+import { generateReferralCode } from "src/shared/lib/generate-referral-code";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 
-type ExchangeQuickReplyAction = "HELLO" | "WAIT_RECEIPT" | "THANKS";
+type QuickReplyAction = "HELLO" | "WAIT_RECEIPT" | "THANKS";
 
 @Injectable()
 export class AdminService {
@@ -216,6 +218,31 @@ export class AdminService {
     };
   }
 
+  async createUser(dto: UpdateUserDto): Promise<User> {
+    return this.prisma.user.create({
+      data: {
+        telegramId: dto.telegramId || undefined,
+        telegramLanguage: dto.telegramLanguage || "ru",
+        username: dto.username || undefined,
+        email: dto.email || undefined,
+        firstName: dto.firstName || undefined,
+        lastName: dto.lastName || undefined,
+        role: dto.role,
+        phone: dto.phone || undefined,
+        accountId: dto.accountId || undefined,
+        address: dto.address || undefined,
+        wallet: dto.wallet || undefined,
+        altunWallet: dto.altunWallet || undefined,
+        referralCode: dto.referralCode || generateReferralCode(),
+        inviterCode: dto.inviterCode || undefined,
+        balance: dto.balance,
+        refLevel1: dto.refLevel1,
+        refLevel2: dto.refLevel2,
+        refTransaction: dto.refTransaction,
+      },
+    });
+  }
+
   async getUserById(userId: string): Promise<User> {
     const [users, paymentSums, payoutSums] = await Promise.all([
       this.prisma.user.findMany({
@@ -254,6 +281,10 @@ export class AdminService {
     }
 
     return usersWithTotals[0];
+  }
+
+  async createExchange(userId: string, dto: CreateExchangeDto) {
+    return this.exchangeService.create(userId, dto);
   }
 
   async getAllExchanges(
@@ -360,7 +391,7 @@ export class AdminService {
 
   async sendExchangeQuickReply(
     exchangeId: string,
-    action: ExchangeQuickReplyAction,
+    action: QuickReplyAction,
   ) {
     const exchange = await this.prisma.exchange.findUnique({
       where: { id: exchangeId },
@@ -382,11 +413,67 @@ export class AdminService {
 
     await this.supportChatService.sendAdminQuickReply(exchange.userId, text);
 
+    if (action === "WAIT_RECEIPT") {
+      await this.editExchange(exchangeId, {
+        statusExchange: STATUS_EXCHANGE.HOLD,
+        statusPayment: STATUS_EXCHANGE.HOLD,
+      });
+    }
+
     if (action === "THANKS") {
       await this.editExchange(exchangeId, {
         statusExchange: STATUS_EXCHANGE.OK,
         statusPayment: STATUS_EXCHANGE.OK,
       });
+    }
+
+    return { success: true };
+  }
+
+  async sendTransactionQuickReply(
+    transactionId: string,
+    action: QuickReplyAction,
+  ) {
+    const transaction = await this.prisma.transaction.findUnique({
+      where: { id: transactionId },
+      include: { user: true },
+    });
+
+    if (!transaction) {
+      throw new NotFoundException(
+        `Transaction with id ${transactionId} not found`,
+      );
+    }
+
+    if (!this.supportChatService || !this.telegramMessageService) {
+      throw new BadRequestException("Quick replies are not configured");
+    }
+
+    const text = await this.telegramMessageService.supportQuickReply(
+      action,
+      transaction.user.telegramLanguage,
+    );
+
+    await this.supportChatService.sendAdminQuickReply(transaction.userId, text);
+
+    if (action === "WAIT_RECEIPT") {
+      await this.prisma.transaction.update({
+        where: { id: transactionId },
+        data: { status: STATUS_EXCHANGE.HOLD },
+      });
+    }
+
+    if (action === "THANKS") {
+      const updatedTransaction = await this.prisma.transaction.update({
+        where: { id: transactionId },
+        data: { status: STATUS_EXCHANGE.OK },
+      });
+
+      if (transaction.status !== STATUS_EXCHANGE.OK) {
+        await this.referralService.processTransactionReferralPayment(
+          updatedTransaction,
+        );
+      }
     }
 
     return { success: true };

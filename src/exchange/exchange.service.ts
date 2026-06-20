@@ -326,9 +326,15 @@ export class ExchangeService {
       throw new BadRequestException("QR can be sent only for RUB exchanges");
     }
 
-    if (exchange.statusExchange !== STATUS_EXCHANGE.IN_PROGRESS) {
+    const qrRetryStatuses: STATUS_EXCHANGE[] = [
+      STATUS_EXCHANGE.IN_PROGRESS,
+      STATUS_EXCHANGE.ERROR_INIT,
+    ];
+    const canCreateQr = qrRetryStatuses.includes(exchange.statusExchange);
+
+    if (!canCreateQr) {
       throw new BadRequestException(
-        "QR can be sent only for exchanges in progress",
+        "QR can be sent only for exchanges in progress or init error",
       );
     }
 
