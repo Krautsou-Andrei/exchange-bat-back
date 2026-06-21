@@ -17,7 +17,7 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
 
 ⚡️Мы можем обменять рубли и USDT за 5 минут!
 
-❗️Остерегайтесь мошенников - всегда проверяйте контакты на нашем сайте {{titleApp}}
+❗️Остерегайтесь мошенников - всегда проверяйте контакты на нашем сайте {{telegramChannelApp}}
 
 Знакомьтесь с нами подробнее на канале {{telegramChannelApp}}
 
