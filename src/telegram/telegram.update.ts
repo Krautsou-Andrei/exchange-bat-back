@@ -207,9 +207,7 @@ export class TelegramUpdate implements OnModuleInit {
         ctx.from.username,
         ctx.payload,
       );
-      const appUrl = ctx.payload
-        ? `${process.env.APP_URL}?refCode=${ctx.payload}`
-        : process.env.APP_URL;
+      const appUrl = this.getAppUrl(ctx.payload);
 
       await this.sendMainMenu(ctx, ctx.from.id, appUrl, user.telegramLanguage);
       return;
@@ -219,9 +217,7 @@ export class TelegramUpdate implements OnModuleInit {
       );
     }
 
-    const appUrl = ctx.payload
-      ? `${process.env.APP_URL}?refCode=${ctx.payload}`
-      : process.env.APP_URL;
+    const appUrl = this.getAppUrl(ctx.payload);
 
     try {
       await this.sendMainMenu(ctx, ctx.from.id, appUrl);
@@ -283,12 +279,26 @@ export class TelegramUpdate implements OnModuleInit {
       );
     }
 
-    await this.sendMainMenu(
-      ctx,
-      ctx.from.id,
-      process.env.APP_URL,
-      nextLanguage,
-    );
+    await this.sendMainMenu(ctx, ctx.from.id, this.getAppUrl(), nextLanguage);
+  }
+
+  private getAppUrl(refCode?: string) {
+    const appUrl = (
+      process.env.APP_URL ||
+      process.env.FRONTEND_URL ||
+      process.env.APP_FRONTEND_URL ||
+      ""
+    ).replace(/\/$/, "");
+
+    if (!appUrl) {
+      throw new Error(
+        "APP_URL/FRONTEND_URL/APP_FRONTEND_URL is not configured",
+      );
+    }
+
+    return refCode
+      ? `${appUrl}?refCode=${encodeURIComponent(refCode)}`
+      : appUrl;
   }
 
   @Action(/^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS)(?::(.+))?$/)
@@ -449,9 +459,12 @@ export class TelegramUpdate implements OnModuleInit {
       ctx.from.id,
       await this.telegramMessageService.adminPanelTitle(language),
       {
-      reply_markup: {
-        inline_keyboard: await this.telegramButtonService.goToAdmin(language),
-      },
+        reply_markup: {
+          inline_keyboard: await this.telegramButtonService.goToAdmin(
+            language,
+            "exchange",
+          ),
+        },
       },
     );
   }

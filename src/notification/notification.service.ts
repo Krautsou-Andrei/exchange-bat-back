@@ -171,26 +171,19 @@ export class NotificationService {
         "exchange",
       );
 
-    await this.createUserSupportTopic(user, messageAdmin, topicKeyboard);
+    await this.sendExchangeCreatedMessageToUser(exchange, user);
 
     await this.sendMessages({
       messageAdmin,
-      messageUser: (language) =>
-        this.telegramMessageService.exchangeCreatedUser(
-          {
-            exchangeId: exchange.id,
-            fromAmount: exchange.fromAmount,
-            fromCurrency: exchange.fromCurrency,
-            toAmount: exchange.toAmount,
-            toCurrency: exchange.toCurrency,
-            status: exchange.statusExchange,
-          },
-          language,
-        ),
       buttonAdmin: adminBotKeyboard,
-      buttonUser: (language) =>
-        this.telegramButtonService.goToAppHistory(language),
-      userIds: [exchange.userId],
+    });
+
+    await this.createUserSupportTopic(user, messageAdmin, topicKeyboard).catch((error) => {
+      console.error("[notification] failed to create exchange support topic", {
+        exchangeId: exchange.id,
+        userId: user.id,
+        message: error instanceof Error ? error.message : String(error),
+      });
     });
   }
 
@@ -219,26 +212,105 @@ export class NotificationService {
         "transactions",
       );
 
-    await this.createTransactionSupportTopic(user, messageAdmin, topicKeyboard);
+    await this.sendTransactionCreatedMessageToUser(transaction, user);
 
     await this.sendMessages({
       messageAdmin,
-      messageUser: (language) =>
-        this.telegramMessageService.transactionCreatedUser(
-          {
-            transactionId: transaction.id,
-            amount: transaction.amount,
-            currencyFrom: transaction.currency_from,
-            currencyTo: transaction.currency_to,
-            status: transaction.status,
-          },
-          language,
-        ),
       buttonAdmin: adminBotKeyboard,
-      buttonUser: (language) =>
-        this.telegramButtonService.goToAppHistory(language),
-      userIds: [transaction.userId],
     });
+
+    await this.createTransactionSupportTopic(user, messageAdmin, topicKeyboard).catch((error) => {
+      console.error("[notification] failed to create transaction support topic", {
+        transactionId: transaction.id,
+        userId: user.id,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    });
+  }
+
+  private async sendExchangeCreatedMessageToUser(exchange: Exchange, user: User) {
+    if (!user.telegramId) {
+      console.error("[notification] exchange user has no telegramId", {
+        exchangeId: exchange.id,
+        userId: user.id,
+      });
+      return;
+    }
+
+    const language = user.telegramLanguage || "ru";
+    const [message, button] = await Promise.all([
+      this.telegramMessageService.exchangeCreatedUser(
+        {
+          exchangeId: exchange.id,
+          fromAmount: exchange.fromAmount,
+          fromCurrency: exchange.fromCurrency,
+          toAmount: exchange.toAmount,
+          toCurrency: exchange.toCurrency,
+          status: exchange.statusExchange,
+        },
+        language,
+      ),
+      this.telegramButtonService.goToAppHistory(language),
+    ]);
+
+    await this.sendTelegramMessageToUser(user, message, button, {
+      exchangeId: exchange.id,
+    });
+  }
+
+  private async sendTransactionCreatedMessageToUser(
+    transaction: Transaction,
+    user: User,
+  ) {
+    if (!user.telegramId) {
+      console.error("[notification] transaction user has no telegramId", {
+        transactionId: transaction.id,
+        userId: user.id,
+      });
+      return;
+    }
+
+    const language = user.telegramLanguage || "ru";
+    const [message, button] = await Promise.all([
+      this.telegramMessageService.transactionCreatedUser(
+        {
+          transactionId: transaction.id,
+          amount: transaction.amount,
+          currencyFrom: transaction.currency_from,
+          currencyTo: transaction.currency_to,
+          status: transaction.status,
+        },
+        language,
+      ),
+      this.telegramButtonService.goToAppHistory(language),
+    ]);
+
+    await this.sendTelegramMessageToUser(user, message, button, {
+      transactionId: transaction.id,
+    });
+  }
+
+  private async sendTelegramMessageToUser(
+    user: User,
+    message: string,
+    button: Awaited<ReturnType<TelegramButtonService["goToAppHistory"]>>,
+    meta: Record<string, string>,
+  ) {
+    if (!user.telegramId) {
+      return;
+    }
+
+    try {
+      await this.telegram.sendMessageUser(user.telegramId, message, button);
+      await this.saveUserSupportMessages([user], () => message);
+    } catch (error) {
+      console.error("[notification] failed to send created request to user", {
+        ...meta,
+        userId: user.id,
+        telegramId: user.telegramId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   async updatePayout(
@@ -369,11 +441,11 @@ export class NotificationService {
       .map((user) => user.telegramId)
       .filter((id): id is string => Boolean(id));
 
-    const telegramRecipients = [
-      ...(telegramIds || []),
-      ...telegramIdsFromUsers,
-      this.superAdminTelegramID,
-    ].filter(
+    const userRecipients = [...(telegramIds || []), ...telegramIdsFromUsers].filter(
+      (id, index, self): id is string =>
+        id !== undefined && self.indexOf(id) === index,
+    );
+    const adminRecipients = [this.superAdminTelegramID].filter(
       (id, index, self): id is string =>
         id !== undefined && self.indexOf(id) === index,
     );
@@ -383,28 +455,33 @@ export class NotificationService {
         .map((user) => [user.telegramId!, user.telegramLanguage]),
     );
 
-    for (const telegramId of telegramRecipients) {
+    for (const telegramId of userRecipients) {
       const language = languageByTelegramId.get(telegramId) || "ru";
-      const message =
-        telegramId === this.superAdminTelegramID
-          ? messageAdmin
-          : await this.resolveLocalizedValue(messageUser, language);
-      const button =
-        telegramId === this.superAdminTelegramID
-          ? buttonAdmin
-          : await this.resolveLocalizedValue(buttonUser, language);
+      const message = await this.resolveLocalizedValue(messageUser, language);
+      const button = await this.resolveLocalizedValue(buttonUser, language);
 
       try {
         if (message && message !== "") {
           await this.telegram.sendMessageUser(telegramId, message, button);
         }
       } catch (error) {
-        console.log(
-          `Ошибка отправки сообщения для пользователя: ${telegramId}`,
-        );
-        this.errorApp(
-          `Ошибка отправки сообщения для пользователя: ${telegramId}`,
-        );
+        console.error("[notification] failed to send user telegram message", {
+          telegramId,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    for (const telegramId of adminRecipients) {
+      try {
+        if (messageAdmin && messageAdmin !== "") {
+          await this.telegram.sendMessageUser(telegramId, messageAdmin, buttonAdmin);
+        }
+      } catch (error) {
+        console.error("[notification] failed to send admin telegram message", {
+          telegramId,
+          message: error instanceof Error ? error.message : String(error),
+        });
       }
     }
 
@@ -551,51 +628,63 @@ export class NotificationService {
     });
 
     if (existingTopic) {
-      await this.telegram.sendMessageToThread(
-        adminChatId,
-        existingTopic.messageThreadId,
-        messageAdmin,
-        keyboard,
-      );
+      try {
+        await this.telegram.sendMessageToThread(
+          adminChatId,
+          existingTopic.messageThreadId,
+          messageAdmin,
+          keyboard,
+        );
+        return;
+      } catch (error) {
+        console.error("[notification] existing support topic is unavailable", {
+          adminChatId,
+          userId: user.id,
+          messageThreadId: existingTopic.messageThreadId,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    const topic = await this.telegram.createForumTopic(
+      adminChatId,
+      this.formatTopicName(user),
+    );
+
+    const messageThreadId = (topic as any).message_thread_id;
+
+    if (!messageThreadId) {
       return;
     }
 
-    try {
-      const topic = await this.telegram.createForumTopic(
-        adminChatId,
-        this.formatTopicName(user),
-      );
-
-      const messageThreadId = (topic as any).message_thread_id;
-
-      if (!messageThreadId) {
-        return;
-      }
-
-      await this.prisma.userSupportTopic.create({
-        data: {
-          userId: user.id,
-          telegramId: user.telegramId,
+    await this.prisma.userSupportTopic.upsert({
+      where: {
+        adminChatId_userId: {
           adminChatId,
-          messageThreadId,
+          userId: user.id,
         },
-      });
-
-      await this.telegram.sendMessageToThread(
+      },
+      create: {
+        userId: user.id,
+        telegramId: user.telegramId,
         adminChatId,
         messageThreadId,
-        [
-          messageAdmin,
-          "Ответьте в этом топике, чтобы отправить сообщение пользователю через бота.",
-        ].join("\n\n"),
-        keyboard,
-      );
-    } catch (error) {
-      console.error(
-        `Failed to create transaction support topic for chat ${adminChatId}`,
-        error,
-      );
-    }
+      },
+      update: {
+        telegramId: user.telegramId,
+        messageThreadId,
+      },
+    });
+
+    await this.telegram.sendMessageToThread(
+      adminChatId,
+      messageThreadId,
+      [
+        messageAdmin,
+        "Ответьте в этом топике, чтобы отправить сообщение пользователю через бота.",
+      ].join("\n\n"),
+      keyboard,
+    );
   }
 
   private formatTopicName(user: User) {

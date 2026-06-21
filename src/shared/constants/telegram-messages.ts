@@ -2,7 +2,13 @@ import { START_VERIFY, STATUS_EXCHANGE, User } from "@prisma/client";
 
 export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
   string,
-  { label: string; text: string; textEn?: string; textTh?: string; textZh?: string }
+  {
+    label: string;
+    text: string;
+    textEn?: string;
+    textTh?: string;
+    textZh?: string;
+  }
 > = {
   WELCOME_MESSAGE: {
     label: "Описание бота",
@@ -182,30 +188,38 @@ Telegram ID: {{telegramId}}
   },
   EXCHANGE_CREATED_USER: {
     label: "Пользователю: заявка на обмен создана",
-    text: `<b>Ваша заявка на обмен создана</b>
+    text: `<b>Ваш обмен создан</b>
 ID: <code>{{exchangeId}}</code>
-Сумма: {{fromAmount}} {{fromCurrency}} -> {{toAmount}} {{toCurrency}}
+
+Отдаете: {{fromAmount}} {{fromCurrency}}
+Получаете: {{toAmount}} {{toCurrency}}
 Статус: {{status}}
 
-Оператор получил заявку и свяжется с вами здесь через бота.`,
+Оператор свяжется с вами здесь через бота в течение 5 минут.`,
     textEn: `<b>Your exchange request has been created</b>
 ID: <code>{{exchangeId}}</code>
-Amount: {{fromAmount}} {{fromCurrency}} -> {{toAmount}} {{toCurrency}}
+
+You send: {{fromAmount}} {{fromCurrency}}
+You receive: {{toAmount}} {{toCurrency}}
 Status: {{status}}
 
-The operator received your request and will contact you here through the bot.`,
+An operator will contact you here through the bot within 5 minutes.`,
     textTh: `<b>สร้างคำขอแลกเปลี่ยนแล้ว</b>
 ID: <code>{{exchangeId}}</code>
-จำนวน: {{fromAmount}} {{fromCurrency}} -> {{toAmount}} {{toCurrency}}
+
+คุณส่ง: {{fromAmount}} {{fromCurrency}}
+คุณได้รับ: {{toAmount}} {{toCurrency}}
 สถานะ: {{status}}
 
-เจ้าหน้าที่ได้รับคำขอแล้วและจะติดต่อคุณที่นี่ผ่านบอท`,
+เจ้าหน้าที่จะติดต่อคุณที่นี่ผ่านบอทภายใน 5 นาที`,
     textZh: `<b>您的兑换申请已创建</b>
 ID: <code>{{exchangeId}}</code>
-金额: {{fromAmount}} {{fromCurrency}} -> {{toAmount}} {{toCurrency}}
+
+您支付: {{fromAmount}} {{fromCurrency}}
+您获得: {{toAmount}} {{toCurrency}}
 状态: {{status}}
 
-客服已收到您的申请，并会在这里通过机器人联系您。`,
+客服将在 5 分钟内通过此机器人联系您。`,
   },
   TRANSACTION_CREATED_ADMIN: {
     label: "Админу: новый перевод",
@@ -255,31 +269,35 @@ Telegram ID: {{telegramId}}
 状态: {{status}}`,
   },
   TRANSACTION_CREATED_USER: {
-    label: "Пользователю: перевод создан",
-    text: `<b>Ваш перевод создан</b>
+    label: "Пользователю: платеж создан",
+    text: `<b>Ваш платеж создан</b>
 ID: <code>{{transactionId}}</code>
+
 Сумма: {{amount}} {{currencyFrom}} -> {{currencyTo}}
 Статус: {{status}}
 
-Администратор получил заявку и сможет написать вам здесь через бота.`,
-    textEn: `<b>Your transaction has been created</b>
+Оператор свяжется с вами здесь через бота в течение 5 минут.`,
+    textEn: `<b>Your payment has been created</b>
 ID: <code>{{transactionId}}</code>
+
 Amount: {{amount}} {{currencyFrom}} -> {{currencyTo}}
 Status: {{status}}
 
-The administrator received your request and can message you here through the bot.`,
-    textTh: `<b>สร้างรายการโอนแล้ว</b>
+An operator will contact you here through the bot within 5 minutes.`,
+    textTh: `<b>สร้างการชำระเงินแล้ว</b>
 ID: <code>{{transactionId}}</code>
+
 จำนวน: {{amount}} {{currencyFrom}} -> {{currencyTo}}
 สถานะ: {{status}}
 
-ผู้ดูแลได้รับคำขอแล้วและสามารถเขียนถึงคุณที่นี่ผ่านบอท`,
-    textZh: `<b>您的转账已创建</b>
+เจ้าหน้าที่จะติดต่อคุณที่นี่ผ่านบอทภายใน 5 นาที`,
+    textZh: `<b>您的付款已创建</b>
 ID: <code>{{transactionId}}</code>
+
 金额: {{amount}} {{currencyFrom}} -> {{currencyTo}}
 状态: {{status}}
 
-管理员已收到您的申请，并可以在这里通过机器人联系您。`,
+客服将在 5 分钟内通过此机器人联系您。`,
   },
   QR_PAYMENT_CAPTION: {
     label: "Подпись к QR для оплаты",
@@ -507,104 +525,45 @@ ID: <code>{{transactionId}}</code>
     text: "отклонены к выплате",
     textEn: "rejected for payout",
   },
-};
+  // UPDATE_USER_MESSAGE_PAYMENT: (amount: string, status: STATUS_EXCHANGE) =>
+  //   renderDefault("UPDATE_USER_MESSAGE_PAYMENT", {
+  //     amount,
+  //     statusText: TEXT_STATUS_PAYMENT[status],
+  //   }),
+  // EXCHANGE_PAYMENT_CREATED: () => renderDefault("EXCHANGE_PAYMENT_CREATED"),
+  // UPDATE_USER_MESSAGE_PAYOUT: (amount: string, status: STATUS_EXCHANGE) => {
+  //   const base = renderDefault("UPDATE_USER_MESSAGE_PAYOUT", {
+  //     amount,
+  //     statusText: TEXT_STATUS_PAYOUT[status],
+  //   });
 
-const renderDefault = (
-  key: keyof typeof DEFAULT_TELEGRAM_MESSAGE_TEMPLATES,
-  variables: Record<string, string | number | undefined | null> = {},
-) =>
-  DEFAULT_TELEGRAM_MESSAGE_TEMPLATES[key].text.replace(
-    /\{\{(\w+)\}\}/g,
-    (_, variable: string) =>
-      String(
-        {
-          titleApp: process.env.TITLE_APP || "наш сервис",
-          telegramChannelApp: process.env.TELEGRAM_CHANEL_APP || "",
-          ...variables,
-        }[variable] ?? "",
-      ),
-  );
+  //   if (status === STATUS_EXCHANGE.OK) {
+  //     return `${base}\n${renderDefault("UPDATE_USER_MESSAGE_PAYOUT_SUCCESS_SUFFIX")}`;
+  //   }
 
-export const TELEGRAM_MESSAGES = {
-  WELCOME_MESSAGE: () => renderDefault("WELCOME_MESSAGE"),
-  START_MESSAGE: () => renderDefault("START_MESSAGE"),
-  BOT_SHORT_DESCRIPTION: () => renderDefault("BOT_SHORT_DESCRIPTION"),
-  TELEGRAM_MENU_ACTION_COMING_SOON: () =>
-    renderDefault("TELEGRAM_MENU_ACTION_COMING_SOON"),
-  AUTH_MOBILE_REQUEST_CONTACT: renderDefault("AUTH_MOBILE_REQUEST_CONTACT"),
-  AUTH_MOBILE_SESSION_EXPIRED: renderDefault("AUTH_MOBILE_SESSION_EXPIRED"),
-  AUTH_MOBILE_PHONE_MISMATCH: renderDefault("AUTH_MOBILE_PHONE_MISMATCH"),
-  AUTH_MOBILE_SUCCESS: renderDefault("AUTH_MOBILE_SUCCESS"),
-  AUTH_MOBILE_RETURN_TO_APP: renderDefault("AUTH_MOBILE_RETURN_TO_APP"),
-  AUTH_MOBILE_FAILED: renderDefault("AUTH_MOBILE_FAILED"),
-  UPDATE_USER_MESSAGE_VERIFICATION: (status: START_VERIFY) =>
-    status === START_VERIFY.SUCCESS
-      ? renderDefault("UPDATE_USER_MESSAGE_VERIFICATION_SUCCESS")
-      : status === START_VERIFY.FAILED
-        ? renderDefault("UPDATE_USER_MESSAGE_VERIFICATION_FAILED")
-        : "",
-  UPDATE_ADMIN_MESSAGE_VERIFICATION: (status: START_VERIFY, user?: User) => {
-    const username = user?.username || user?.id || "";
+  //   if (
+  //     status === STATUS_EXCHANGE.CANCELED ||
+  //     status === STATUS_EXCHANGE.ERROR_ANTIFRAUD ||
+  //     status === STATUS_EXCHANGE.ERROR_BANK ||
+  //     status === STATUS_EXCHANGE.ERROR_INIT ||
+  //     status === STATUS_EXCHANGE.TIMEOUT
+  //   ) {
+  //     return `${base}\n${renderDefault("UPDATE_USER_MESSAGE_PAYOUT_ERROR_SUFFIX")}`;
+  //   }
 
-    if (status === START_VERIFY.START) {
-      return renderDefault("UPDATE_ADMIN_MESSAGE_VERIFICATION_START", {
-        username,
-      });
-    }
-
-    if (status === START_VERIFY.FAILED) {
-      return renderDefault("UPDATE_ADMIN_MESSAGE_VERIFICATION_FAILED", {
-        username,
-      });
-    }
-
-    if (status === START_VERIFY.SUCCESS) {
-      return renderDefault("UPDATE_ADMIN_MESSAGE_VERIFICATION_SUCCESS", {
-        username,
-      });
-    }
-
-    return "";
-  },
-  UPDATE_USER_MESSAGE_PAYMENT: (amount: string, status: STATUS_EXCHANGE) =>
-    renderDefault("UPDATE_USER_MESSAGE_PAYMENT", {
-      amount,
-      statusText: TEXT_STATUS_PAYMENT[status],
-    }),
-  EXCHANGE_PAYMENT_CREATED: () => renderDefault("EXCHANGE_PAYMENT_CREATED"),
-  UPDATE_USER_MESSAGE_PAYOUT: (amount: string, status: STATUS_EXCHANGE) => {
-    const base = renderDefault("UPDATE_USER_MESSAGE_PAYOUT", {
-      amount,
-      statusText: TEXT_STATUS_PAYOUT[status],
-    });
-
-    if (status === STATUS_EXCHANGE.OK) {
-      return `${base}\n${renderDefault("UPDATE_USER_MESSAGE_PAYOUT_SUCCESS_SUFFIX")}`;
-    }
-
-    if (
-      status === STATUS_EXCHANGE.CANCELED ||
-      status === STATUS_EXCHANGE.ERROR_ANTIFRAUD ||
-      status === STATUS_EXCHANGE.ERROR_BANK ||
-      status === STATUS_EXCHANGE.ERROR_INIT ||
-      status === STATUS_EXCHANGE.TIMEOUT
-    ) {
-      return `${base}\n${renderDefault("UPDATE_USER_MESSAGE_PAYOUT_ERROR_SUFFIX")}`;
-    }
-
-    return base;
-  },
-  MESSAGE_REFERRAL_PAYMENT: (amount: number, balance: number) =>
-    renderDefault("MESSAGE_REFERRAL_PAYMENT", { amount, balance }),
-  INVITER: () => renderDefault("INVITER"),
-  CREATE_WITHDRAW: (amount: number) =>
-    renderDefault("CREATE_WITHDRAW", { amount }),
-  CREATE_WITHDRAW_USER: (amount: number) =>
-    renderDefault("CREATE_WITHDRAW_USER", { amount }),
-  CANCELED_WITHDRAW: (amount: number) =>
-    renderDefault("CANCELED_WITHDRAW", { amount }),
-  ERROR_MESSAGE: () => renderDefault("ERROR_MESSAGE"),
-  ADMIN_ACCESS_MESSAGE: () => renderDefault("ADMIN_ACCESS_MESSAGE"),
+  //   return base;
+  // },
+  // MESSAGE_REFERRAL_PAYMENT: (amount: number, balance: number) =>
+  //   renderDefault("MESSAGE_REFERRAL_PAYMENT", { amount, balance }),
+  // INVITER: () => renderDefault("INVITER"),
+  // CREATE_WITHDRAW: (amount: number) =>
+  //   renderDefault("CREATE_WITHDRAW", { amount }),
+  // CREATE_WITHDRAW_USER: (amount: number) =>
+  //   renderDefault("CREATE_WITHDRAW_USER", { amount }),
+  // CANCELED_WITHDRAW: (amount: number) =>
+  //   renderDefault("CANCELED_WITHDRAW", { amount }),
+  // ERROR_MESSAGE: () => renderDefault("ERROR_MESSAGE"),
+  // ADMIN_ACCESS_MESSAGE: () => renderDefault("ADMIN_ACCESS_MESSAGE"),
 };
 
 export const TEXT_STATUS_VEIFICTION = {

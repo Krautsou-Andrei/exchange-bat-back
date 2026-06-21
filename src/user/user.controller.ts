@@ -47,6 +47,21 @@ export class UserController {
     private readonly diditVerificationService: DiditVerificationService,
   ) {}
 
+  private getFrontendUrl() {
+    const frontendUrl = (
+      process.env.APP_URL ||
+      process.env.FRONTEND_URL ||
+      process.env.APP_FRONTEND_URL ||
+      ""
+    ).replace(/\/$/, "");
+
+    if (!frontendUrl) {
+      throw new BadRequestException("APP_URL/FRONTEND_URL/APP_FRONTEND_URL is not configured");
+    }
+
+    return frontendUrl;
+  }
+
   @Get()
   @ApiOperation({ summary: "Получение всех юзеров" })
   @ApiOkResponse({ type: [UserResponseDto] })
@@ -273,7 +288,7 @@ export class UserController {
     await this.diditVerificationService.handleRedirect(query);
 
     return response.redirect(
-      `${(process.env.APP_URL || "").replace(/\/$/, "")}/verification?didit=done`,
+      `${this.getFrontendUrl()}/verification?didit=done`,
     );
   }
 

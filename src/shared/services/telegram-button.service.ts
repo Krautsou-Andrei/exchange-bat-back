@@ -210,7 +210,7 @@ export class TelegramButtonService {
 
   async goToApp(language?: string) {
     return [
-      [await this.getInlineWebAppButton("OPEN_APP", undefined, language)],
+      [await this.getInlineWebAppButton("OPEN_APP", this.getAppUrl(), language)],
     ];
   }
 
@@ -219,7 +219,7 @@ export class TelegramButtonService {
       [
         await this.getInlineWebAppButton(
           "OPEN_APP_HISTORY",
-          undefined,
+          `${this.getAppUrl()}/history`,
           language,
         ),
       ],
@@ -231,7 +231,7 @@ export class TelegramButtonService {
       [
         await this.getInlineWebAppButton(
           "OPEN_APP_PROFILE",
-          undefined,
+          `${this.getAppUrl()}/profile`,
           language,
         ),
       ],
@@ -243,7 +243,7 @@ export class TelegramButtonService {
       [
         await this.getInlineWebAppButton(
           "OPEN_APP_REFERRAL",
-          undefined,
+          `${this.getAppUrl()}/referral`,
           language,
         ),
       ],
@@ -370,18 +370,24 @@ export class TelegramButtonService {
   }
 
   private getAdminPanelUrl() {
-    return (
-      process.env.APP_URL_ADMIN_PANEL ||
-      process.env.ADMIN_APP_URL ||
-      "https://seriously-calm-rockfish.cloudpub.ru"
-    ).replace(/\/$/, "");
+    return this.getRequiredUrl(
+      ["APP_URL_ADMIN_PANEL", "ADMIN_APP_URL", "ADMIN_FRONTEND_URL"],
+      "admin panel",
+    );
   }
 
   private getAppUrl() {
-    return (process.env.APP_URL || "https://ponderously-musical-ringtail.cloudpub.ru").replace(
-      /\/$/,
-      "",
-    );
+    return this.getRequiredUrl(["APP_URL", "FRONTEND_URL", "APP_FRONTEND_URL"], "front app");
+  }
+
+  private getRequiredUrl(keys: string[], label: string) {
+    const value = keys.map((key) => process.env[key]).find(Boolean);
+
+    if (!value) {
+      throw new Error(`${keys.join("/")} is not configured for ${label}`);
+    }
+
+    return value.replace(/\/$/, "");
   }
 
   private async getTelegramChannelUrl() {

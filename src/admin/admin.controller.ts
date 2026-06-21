@@ -582,9 +582,9 @@ export class AdminController {
       webhookSecret?: string;
       workflowId?: string;
       telegramChannelUrl?: string | null;
-        transactionMinCommission?: number | string | null;
-        amlCheckCost?: number | string | null;
-      },
+      transactionMinCommission?: number | string | null;
+      amlCheckCost?: number | string | null;
+    },
   ) {
     try {
       return await this.adminService.updateDiditConfig(dto);
@@ -719,10 +719,7 @@ export class AdminController {
         throw new BadRequestException("Invalid quick reply action");
       }
 
-      return await this.adminService.sendTransactionQuickReply(
-        id,
-        dto.action,
-      );
+      return await this.adminService.sendTransactionQuickReply(id, dto.action);
     } catch (error) {
       const errorMessage = getErrorMessage(error);
       throw new BadRequestException({
@@ -741,7 +738,8 @@ export class AdminController {
     @Req() request: { role?: string },
   ) {
     try {
-      const payload = request.role === ROLE.OPERATOR ? { status: dto.status } : dto;
+      const payload =
+        request.role === ROLE.OPERATOR ? { status: dto.status } : dto;
       const updated = await this.transactionService.updateAdmin(id, payload);
       return { success: true, data: updated };
     } catch (error) {

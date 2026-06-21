@@ -76,6 +76,23 @@ export class TelegramMessageService {
         textZh: "客服",
       },
     });
+
+    await Promise.all(
+      ["EXCHANGE_CREATED_USER", "TRANSACTION_CREATED_USER"].map((key) => {
+        const template = DEFAULT_TELEGRAM_MESSAGE_TEMPLATES[key];
+
+        return this.prisma.telegramMessage.updateMany({
+          where: { key },
+          data: {
+            label: template.label,
+            text: template.text,
+            textEn: template.textEn || template.text,
+            textTh: template.textTh || template.text,
+            textZh: template.textZh || template.text,
+          },
+        });
+      }),
+    );
   }
 
   async getMessagesList(page = 1, limit = 10, params?: { key?: string }) {
