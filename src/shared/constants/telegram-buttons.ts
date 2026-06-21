@@ -7,7 +7,14 @@ const DEFAULT_ADMIN_URL =
 
 export const DEFAULT_TELEGRAM_BUTTONS: Record<
   string,
-  { label: string; text: string; textEn?: string; textTh?: string; textZh?: string; url: string }
+  {
+    label: string;
+    text: string;
+    textEn?: string;
+    textTh?: string;
+    textZh?: string;
+    url: string;
+  }
 > = {
   OPEN_MINI_APP: {
     label: "Главное меню: открыть mini app",
@@ -55,6 +62,14 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     label: "Быстрый ответ: оператор в пути",
     text: "Здравствуйте",
     textEn: "Hello",
+    textTh: "สวัสดี",
+    textZh: "您好",
+    url: "",
+  },
+  SUPPORT_REPLY_QR: {
+    label: "Быстрый ответ: отправить QR",
+    text: "Отправить QR",
+    textEn: "Send QR",
     textTh: "สวัสดี",
     textZh: "您好",
     url: "",

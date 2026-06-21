@@ -34,7 +34,7 @@ import { SupportChatService } from "src/support-chat/support-chat.service";
 import { generateReferralCode } from "src/shared/lib/generate-referral-code";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 
-type QuickReplyAction = "HELLO" | "WAIT_RECEIPT" | "THANKS";
+type QuickReplyAction = "HELLO" | "WAIT_RECEIPT" | "THANKS" | "QR";
 
 @Injectable()
 export class AdminService {
@@ -105,7 +105,9 @@ export class AdminService {
   }
 
   async editAdmin(adminId: string, dto: UpdateAdminDto) {
-    const admin = await this.prisma.admin.findUnique({ where: { id: adminId } });
+    const admin = await this.prisma.admin.findUnique({
+      where: { id: adminId },
+    });
 
     if (!admin) {
       throw new NotFoundException("Admin not found");
@@ -116,7 +118,9 @@ export class AdminService {
       data: {
         ...(dto.username ? { username: dto.username } : {}),
         ...(dto.password ? { password: await argon2.hash(dto.password) } : {}),
-        ...(dto.telegramId !== undefined ? { telegramId: dto.telegramId || null } : {}),
+        ...(dto.telegramId !== undefined
+          ? { telegramId: dto.telegramId || null }
+          : {}),
         ...(dto.phone !== undefined ? { phone: dto.phone || null } : {}),
         ...(dto.role ? { role: dto.role } : {}),
       },
@@ -126,7 +130,9 @@ export class AdminService {
   }
 
   async deleteAdmin(adminId: string) {
-    const admin = await this.prisma.admin.findUnique({ where: { id: adminId } });
+    const admin = await this.prisma.admin.findUnique({
+      where: { id: adminId },
+    });
 
     if (!admin) {
       throw new NotFoundException("Admin not found");
@@ -389,10 +395,7 @@ export class AdminService {
     return this.exchangeService.sendRubQr(exchangeId);
   }
 
-  async sendExchangeQuickReply(
-    exchangeId: string,
-    action: QuickReplyAction,
-  ) {
+  async sendExchangeQuickReply(exchangeId: string, action: QuickReplyAction) {
     const exchange = await this.prisma.exchange.findUnique({
       where: { id: exchangeId },
       include: { user: true },
@@ -412,6 +415,10 @@ export class AdminService {
     );
 
     await this.supportChatService.sendAdminQuickReply(exchange.userId, text);
+
+    if (action === "QR") {
+      await this.sendExchangeQr(exchangeId);
+    }
 
     if (action === "WAIT_RECEIPT") {
       await this.editExchange(exchangeId, {
@@ -521,7 +528,8 @@ export class AdminService {
         id: "default",
         apiKey: process.env.DIDIT_API_KEY || process.env.DIDIT_API_KEY_SECRET,
         webhookSecret: process.env.DIDIT_WEBHOOK_SECRET,
-        workflowId: process.env.DIDIT_WORKFLOW_ID || process.env.DIDIT_KYC_WORKFLOW_ID,
+        workflowId:
+          process.env.DIDIT_WORKFLOW_ID || process.env.DIDIT_KYC_WORKFLOW_ID,
         telegramChannelUrl: this.getDefaultTelegramChannelUrl(),
         transactionMinCommission: this.getDefaultTransactionMinCommission(),
         amlCheckCost: this.getDefaultAmlCheckCost(),
@@ -540,8 +548,7 @@ export class AdminService {
     transactionMinCommission?: number | string | null;
     amlCheckCost?: number | string | null;
   }) {
-    const hasTelegramChannelUrl =
-      dto.telegramChannelUrl !== undefined;
+    const hasTelegramChannelUrl = dto.telegramChannelUrl !== undefined;
     const hasTransactionMinCommission =
       dto.transactionMinCommission !== undefined;
     const transactionMinCommission = hasTransactionMinCommission
@@ -691,7 +698,10 @@ export class AdminService {
       throw new NotFoundException(`Withdraw with id ${withdrawId} not found`);
     }
 
-    if (dto.status === STATUS_EXCHANGE.OK && withdraw.status !== STATUS_EXCHANGE.OK) {
+    if (
+      dto.status === STATUS_EXCHANGE.OK &&
+      withdraw.status !== STATUS_EXCHANGE.OK
+    ) {
       if (withdraw.user.balance < withdraw.amount) {
         throw new BadRequestException("Недостаточно реферального баланса");
       }

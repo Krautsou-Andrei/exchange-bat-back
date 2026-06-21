@@ -266,6 +266,13 @@ export class TelegramButtonService {
       ],
       [
         await this.getCallbackButton(
+          "SUPPORT_REPLY_QR",
+          `support_quick_reply:QR${callbackSuffix}`,
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
           "SUPPORT_REPLY_WAIT_RECEIPT",
           `support_quick_reply:WAIT_RECEIPT${callbackSuffix}`,
           language,

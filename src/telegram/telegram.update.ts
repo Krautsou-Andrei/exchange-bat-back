@@ -20,6 +20,7 @@ import { TelegramService } from "./telegram.service";
 import { SupportChatService } from "src/support-chat/support-chat.service";
 import { SUPPORT_CHAT_TEXT } from "src/support-chat/support-chat.constants";
 import { STATUS_EXCHANGE } from "@prisma/client";
+import { ExchangeService } from "src/exchange/exchange.service";
 
 type StartContext = Context & {
   payload?: string;
@@ -45,6 +46,7 @@ export class TelegramUpdate implements OnModuleInit {
     private readonly telegramButtonService: TelegramButtonService,
     private readonly telegramService: TelegramService,
     private readonly supportChatService: SupportChatService,
+    private readonly exchangeService: ExchangeService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -301,15 +303,16 @@ export class TelegramUpdate implements OnModuleInit {
       : appUrl;
   }
 
-  @Action(/^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS)(?::(.+))?$/)
+  @Action(/^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR)(?::(.+))?$/)
   async onSupportQuickReply(@Ctx() ctx: Context) {
     const callbackQuery = ctx.callbackQuery as any;
     const message = callbackQuery?.message;
     const [, action, userIdFromCallback] =
       callbackQuery?.data?.match(
-        /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS)(?::(.+))?$/,
+        /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR)(?::(.+))?$/,
       ) || [];
     const quickReplyAction = action as
+      | "QR"
       | "HELLO"
       | "WAIT_RECEIPT"
       | "THANKS"
@@ -366,19 +369,51 @@ export class TelegramUpdate implements OnModuleInit {
       quickReplyAction,
       topic.user.telegramLanguage,
     );
-    const sentThreadMessage = await this.telegramService.sendMessageToThread(
-      topic.adminChatId,
-      topic.messageThreadId,
-      text,
-    );
 
-    await this.telegramService.sendMessageUser(topic.telegramId, text);
-    await this.supportChatService.saveAdminTopicMessage({
-      adminChatId: topic.adminChatId,
-      messageThreadId: topic.messageThreadId,
-      telegramMessageId: sentThreadMessage.message_id,
-      text,
-    });
+    if (quickReplyAction === "QR") {
+      const messageCalback = ctx.callbackQuery?.message;
+      if (messageCalback && "text" in messageCalback) {
+        const externalId = message.text.match(/ID:\s*([^\n]+)/)?.[1]?.trim();
+
+        try {
+          externalId && (await this.exchangeService.sendRubQr(externalId));
+          const message = ctx.callbackQuery?.message;
+          if (message && "reply_markup" in message && message.reply_markup) {
+            const newKeyboard = message.reply_markup.inline_keyboard
+              .map((row) =>
+                row.filter((btn) => {
+                  if ("callback_data" in btn && btn.callback_data) {
+                    return !btn.callback_data.startsWith(
+                      "support_quick_reply:QR",
+                    );
+                  }
+                  return true;
+                }),
+              )
+              .filter((row) => row.length > 0);
+
+            await ctx.editMessageReplyMarkup({ inline_keyboard: newKeyboard });
+          }
+        } catch {
+          await ctx.answerCbQuery?.("Повторная отправка QR");
+        }
+      }
+    } else {
+      const sentThreadMessage = await this.telegramService.sendMessageToThread(
+        topic.adminChatId,
+        topic.messageThreadId,
+        text,
+      );
+
+      await this.telegramService.sendMessageUser(topic.telegramId, text);
+      await this.supportChatService.saveAdminTopicMessage({
+        adminChatId: topic.adminChatId,
+        messageThreadId: topic.messageThreadId,
+        telegramMessageId: sentThreadMessage.message_id,
+        text,
+      });
+    }
+
     if (quickReplyAction === "WAIT_RECEIPT") {
       await this.markLatestExchangeWaitReceipt(topic.userId);
     }

@@ -265,7 +265,10 @@ export class TelegramMessageService {
   async updateAdminMessagePayment(
     amount: string,
     status: STATUS_EXCHANGE,
-    user?: Pick<User, "id" | "username" | "telegramId" | "firstName" | "lastName"> | null,
+    user?: Pick<
+      User,
+      "id" | "username" | "telegramId" | "firstName" | "lastName"
+    > | null,
     language?: string,
   ) {
     return this.render(
@@ -330,7 +333,10 @@ export class TelegramMessageService {
       paymentMethod?: string | null;
       wallet?: string | null;
       status: string;
-      user?: Pick<User, "id" | "username" | "telegramId" | "firstName" | "lastName"> | null;
+      user?: Pick<
+        User,
+        "id" | "username" | "telegramId" | "firstName" | "lastName"
+      > | null;
     },
     language?: string,
   ) {
@@ -377,7 +383,10 @@ export class TelegramMessageService {
       walletTo: string;
       addressTo: string;
       status: string;
-      user?: Pick<User, "id" | "username" | "telegramId" | "firstName" | "lastName"> | null;
+      user?: Pick<
+        User,
+        "id" | "username" | "telegramId" | "firstName" | "lastName"
+      > | null;
     },
     language?: string,
   ) {
@@ -412,7 +421,10 @@ export class TelegramMessageService {
     return this.render("QR_PAYMENT_CAPTION", {}, language);
   }
 
-  async supportQuickReply(key: "HELLO" | "WAIT_RECEIPT" | "THANKS", language?: string) {
+  async supportQuickReply(
+    key: "HELLO" | "WAIT_RECEIPT" | "THANKS" | "QR",
+    language?: string,
+  ) {
     return this.render(`SUPPORT_QUICK_REPLY_${key}`, {}, language);
   }
 
@@ -518,8 +530,10 @@ export class TelegramMessageService {
       (item) => item.key === key,
     );
     const fallback =
-      this.pickLocalizedText(fallbackCatalog || fallbackTemplate, normalizedLanguage) ||
-      "";
+      this.pickLocalizedText(
+        fallbackCatalog || fallbackTemplate,
+        normalizedLanguage,
+      ) || "";
     const message = await this.prisma.telegramMessage
       .findUnique({ where: { key } })
       .catch(() => null);
@@ -574,33 +588,28 @@ export class TelegramMessageService {
     status: STATUS_EXCHANGE,
     language?: string,
   ) {
-    return this.render(
-      `STATUS_PAYMENT_${status}`,
-      {},
-      language,
-    ).catch(() => TEXT_STATUS_PAYMENT[status] || status);
+    return this.render(`STATUS_PAYMENT_${status}`, {}, language).catch(
+      () => TEXT_STATUS_PAYMENT[status] || status,
+    );
   }
 
   private async getPayoutStatusText(
     status: STATUS_EXCHANGE,
     language?: string,
   ) {
-    return this.render(
-      `STATUS_PAYOUT_${status}`,
-      {},
-      language,
-    ).catch(() => TEXT_STATUS_PAYOUT[status] || status);
+    return this.render(`STATUS_PAYOUT_${status}`, {}, language).catch(
+      () => TEXT_STATUS_PAYOUT[status] || status,
+    );
   }
 
-  private getUserName(
-    user?: Pick<User, "id" | "username"> | null,
-  ) {
+  private getUserName(user?: Pick<User, "id" | "username"> | null) {
     return user?.username ? `@${user.username}` : user?.id || "не указан";
   }
 
-  private getFullName(
-    user?: Pick<User, "firstName" | "lastName"> | null,
-  ) {
-    return [user?.firstName, user?.lastName].filter(Boolean).join(" ") || "не указано";
+  private getFullName(user?: Pick<User, "firstName" | "lastName"> | null) {
+    return (
+      [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
+      "не указано"
+    );
   }
 }

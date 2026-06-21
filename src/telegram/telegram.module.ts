@@ -13,12 +13,21 @@ import { UploadModule } from "src/upload/upload.module";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 import { SupportChatModule } from "src/support-chat/support-chat.module";
+import { ExchangeService } from "src/exchange/exchange.service";
+import { ExchangeModule } from "src/exchange/exchange.module";
+import { RatesService } from "src/rates/rates.service";
+import { RatesModule } from "src/rates/rates.module";
+import { RubPaymentProviderService } from "src/exchange/rub-payment-provider.service";
+import { ReferralModule } from "src/referral/referral.module";
 
 @Module({
   imports: [
+    ReferralModule,
     ConfigModule,
     AuthModule,
     UploadModule,
+    ExchangeModule,
+    RatesModule,
     forwardRef(() => SupportChatModule),
     TelegrafModule.forRootAsync({
       imports: [ConfigModule],
@@ -36,6 +45,9 @@ import { SupportChatModule } from "src/support-chat/support-chat.module";
     }),
   ],
   providers: [
+    RubPaymentProviderService,
+    RatesService,
+    ExchangeService,
     TelegramUpdate,
     PrismaService,
     TelegramService,

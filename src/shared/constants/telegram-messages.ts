@@ -313,6 +313,13 @@ ID: <code>{{transactionId}}</code>
     textTh: "สวัสดี เจ้าหน้าที่กำลังติดต่อคุณ",
     textZh: "您好，客服正在处理。",
   },
+  SUPPORT_QUICK_REPLY_QR: {
+    label: "Быстрый ответ: отправить QR",
+    text: "Отправить QR",
+    textEn: "Send QR",
+    textTh: "สวัสดี",
+    textZh: "您好",
+  },
   SUPPORT_QUICK_REPLY_WAIT_RECEIPT: {
     label: "Быстрый ответ: ожидаем квитанцию",
     text: "Ожидаем квитанцию.",

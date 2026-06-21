@@ -515,10 +515,11 @@ export class AdminController {
   @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async sendExchangeQuickReply(
     @Param("exchangeId") exchangeId: string,
-    @Body() dto: { action?: "HELLO" | "WAIT_RECEIPT" | "THANKS" },
+    @Body() dto: { action?: "HELLO" | "WAIT_RECEIPT" | "THANKS" | "QR" },
   ) {
     try {
       if (
+        dto.action !== "QR" &&
         dto.action !== "HELLO" &&
         dto.action !== "WAIT_RECEIPT" &&
         dto.action !== "THANKS"
