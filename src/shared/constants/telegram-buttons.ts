@@ -11,14 +11,14 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
 > = {
   OPEN_MINI_APP: {
     label: "Главное меню: открыть mini app",
-    text: "Открыть mini app",
-    textEn: "Open mini app",
+    text: "ex88",
+    textEn: "ex88",
     url: DEFAULT_APP_URL,
   },
   OPEN_APP: {
     label: "Открыть приложение после входа",
-    text: "Открыть mini app",
-    textEn: "Open mini app",
+    text: "ex88",
+    textEn: "ex88",
     url: DEFAULT_APP_URL,
   },
   OPEN_ADMIN: {
