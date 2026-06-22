@@ -21,6 +21,7 @@ import { SupportChatService } from "src/support-chat/support-chat.service";
 import { SUPPORT_CHAT_TEXT } from "src/support-chat/support-chat.constants";
 import { STATUS_EXCHANGE } from "@prisma/client";
 import { ExchangeService } from "src/exchange/exchange.service";
+import { RatesService } from "src/rates/rates.service";
 
 type StartContext = Context & {
   payload?: string;
@@ -47,11 +48,16 @@ export class TelegramUpdate implements OnModuleInit {
     private readonly telegramService: TelegramService,
     private readonly supportChatService: SupportChatService,
     private readonly exchangeService: ExchangeService,
+    private readonly ratesService: RatesService,
     private readonly prisma: PrismaService,
   ) {}
 
   async onModuleInit() {
     this.bot.botInfo = this.getLocalBotInfo() as any;
+    await Promise.all([
+      this.telegramMessageService.ensureDefaultMessages(),
+      this.telegramButtonService.ensureDefaultButtons(),
+    ]);
     await this.configureBotProfile();
     this.launchBot();
   }
@@ -243,12 +249,7 @@ export class TelegramUpdate implements OnModuleInit {
     return "rates" as const;
   }
 
-  @Action([
-    "menu_exchange_rate",
-    "menu_about",
-    "menu_referral",
-    "menu_requests",
-  ])
+  @Action(["menu_about", "menu_referral", "menu_requests"])
   async onMenuPlaceholder(@Ctx() ctx: Context) {
     if ("answerCbQuery" in ctx) {
       const language = ctx.from
@@ -257,6 +258,33 @@ export class TelegramUpdate implements OnModuleInit {
       await ctx.answerCbQuery(
         await this.telegramMessageService.menuActionComingSoon(language),
       );
+    }
+  }
+
+  @Action("menu_exchange_rate")
+  async onMenuExchangeRate(@Ctx() ctx: Context) {
+    const language = ctx.from
+      ? await this.getTelegramLanguage(ctx.from.id.toString())
+      : undefined;
+    const rates = await this.ratesService.getRates();
+    const text = rates.length
+      ? rates
+          .map((rate) => {
+            const fromAmount = rate.rateFromAmount || rate.fromRate || "1";
+            const toAmount = rate.rateToAmount || rate.toRate || rate.fromRate;
+
+            return `[${fromAmount} ${rate.fromCurrency} / ${toAmount} ${rate.toCurrency}]`;
+          })
+          .join("\n")
+      : "Курсы валют пока не настроены";
+
+    await ctx.answerCbQuery?.();
+
+    if (ctx.from) {
+      await ctx.telegram.sendMessage(ctx.from.id, text, {
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+      } as any);
     }
   }
 
@@ -303,16 +331,17 @@ export class TelegramUpdate implements OnModuleInit {
       : appUrl;
   }
 
-  @Action(/^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR)(?::(.+))?$/)
+  @Action(/^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC)(?::(.+))?$/)
   async onSupportQuickReply(@Ctx() ctx: Context) {
     const callbackQuery = ctx.callbackQuery as any;
     const message = callbackQuery?.message;
     const [, action, userIdFromCallback] =
       callbackQuery?.data?.match(
-        /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR)(?::(.+))?$/,
+        /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC)(?::(.+))?$/,
       ) || [];
     const quickReplyAction = action as
       | "QR"
+      | "KYC"
       | "HELLO"
       | "WAIT_RECEIPT"
       | "THANKS"
@@ -377,25 +406,9 @@ export class TelegramUpdate implements OnModuleInit {
 
         try {
           externalId && (await this.exchangeService.sendRubQr(externalId));
-          const message = ctx.callbackQuery?.message;
-          if (message && "reply_markup" in message && message.reply_markup) {
-            const newKeyboard = message.reply_markup.inline_keyboard
-              .map((row) =>
-                row.filter((btn) => {
-                  if ("callback_data" in btn && btn.callback_data) {
-                    return !btn.callback_data.startsWith(
-                      "support_quick_reply:QR",
-                    );
-                  }
-                  return true;
-                }),
-              )
-              .filter((row) => row.length > 0);
-
-            await ctx.editMessageReplyMarkup({ inline_keyboard: newKeyboard });
-          }
         } catch {
-          await ctx.answerCbQuery?.("Повторная отправка QR");
+          await ctx.answerCbQuery?.("Не удалось отправить QR");
+          return;
         }
       }
     } else {
@@ -405,7 +418,27 @@ export class TelegramUpdate implements OnModuleInit {
         text,
       );
 
-      await this.telegramService.sendMessageUser(topic.telegramId, text);
+      await this.telegramService.sendMessageUser(
+        topic.telegramId,
+        text,
+        quickReplyAction === "KYC"
+          ? [
+              [
+                {
+                  text: await this.telegramMessageService.supportQuickReplyKycButton(
+                    topic.user.telegramLanguage,
+                  ),
+                  web_app: {
+                    url: this.getMiniAppDeepLink(
+                      "verification",
+                      "/verification",
+                    ),
+                  },
+                },
+              ],
+            ]
+          : undefined,
+      );
       await this.supportChatService.saveAdminTopicMessage({
         adminChatId: topic.adminChatId,
         messageThreadId: topic.messageThreadId,
@@ -419,15 +452,44 @@ export class TelegramUpdate implements OnModuleInit {
     }
     if (quickReplyAction === "THANKS") {
       await this.markLatestExchangeOk(topic.userId);
+      await this.removeQrButton(ctx);
     }
     await ctx.answerCbQuery?.("Отправлено");
+  }
+
+  private async removeQrButton(ctx: Context) {
+    const message = ctx.callbackQuery?.message;
+
+    if (!message || !("reply_markup" in message) || !message.reply_markup) {
+      return;
+    }
+
+    const newKeyboard = message.reply_markup.inline_keyboard
+      .map((row) =>
+        row.filter((btn) => {
+          if ("callback_data" in btn && btn.callback_data) {
+            return !btn.callback_data.startsWith("support_quick_reply:QR");
+          }
+
+          return true;
+        }),
+      )
+      .filter((row) => row.length > 0);
+
+    await ctx.editMessageReplyMarkup({ inline_keyboard: newKeyboard });
   }
 
   private async markLatestExchangeWaitReceipt(userId: string) {
     const exchange = await this.prisma.exchange.findFirst({
       where: {
         userId,
-        statusExchange: { notIn: [STATUS_EXCHANGE.OK, STATUS_EXCHANGE.HOLD] },
+        statusExchange: {
+          notIn: [
+            STATUS_EXCHANGE.OK,
+            STATUS_EXCHANGE.CANCELED,
+            STATUS_EXCHANGE.HOLD,
+          ],
+        },
       },
       include: { payment: true },
       orderBy: { createdAt: "desc" },
@@ -454,7 +516,9 @@ export class TelegramUpdate implements OnModuleInit {
     const exchange = await this.prisma.exchange.findFirst({
       where: {
         userId,
-        statusExchange: { not: STATUS_EXCHANGE.OK },
+        statusExchange: {
+          notIn: [STATUS_EXCHANGE.OK, STATUS_EXCHANGE.CANCELED],
+        },
       },
       include: { payment: true },
       orderBy: { createdAt: "desc" },
@@ -475,6 +539,18 @@ export class TelegramUpdate implements OnModuleInit {
         data: { statusPayment: STATUS_EXCHANGE.OK },
       });
     }
+  }
+
+  private getMiniAppDeepLink(payload: string, fallbackRoute: string) {
+    const botUsername =
+      process.env.BOT_USERNAME || process.env.TELEGRAM_BOT_USERNAME;
+    const appShortName = process.env.TELEGRAM_WEBAPP_SHORT_NAME;
+
+    if (botUsername && appShortName) {
+      return `https://t.me/${botUsername}/${appShortName}?startapp=${encodeURIComponent(payload)}`;
+    }
+
+    return `${this.getAppUrl()}${fallbackRoute}`;
   }
 
   @Command("admin")

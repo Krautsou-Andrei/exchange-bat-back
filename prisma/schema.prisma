@@ -84,6 +84,9 @@ model DiditConfig {
   telegramChannelUrl       String?
   transactionMinCommission Float    @default(0)
   amlCheckCost             Float    @default(0)
+  exchangeWorkStartTime    String   @default("10:00")
+  exchangeWorkEndTime      String   @default("23:30")
+  exchangeWorkTimeZone     String   @default("UTC+7")
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
 }
@@ -376,6 +379,7 @@ model SupportMessage {
   telegramMessageId Int?
   adminChatId       String?
   messageThreadId   Int?
+  readAt            DateTime?
   createdAt         DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

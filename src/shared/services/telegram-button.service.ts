@@ -1,7 +1,10 @@
 import { Injectable } from "@nestjs/common";
 import { PrismaService } from "src/prisma/prisma.service";
 import { DEFAULT_TELEGRAM_BUTTONS } from "src/shared/constants/telegram-buttons";
-import { TELEGRAM_BUTTON_CATALOG, TextLanguage } from "src/shared/texts/telegram-catalog";
+import {
+  TELEGRAM_BUTTON_CATALOG,
+  TextLanguage,
+} from "src/shared/texts/telegram-catalog";
 import { TelegramMessageService } from "./telegram-message.service";
 
 type TelegramButtonKey = keyof typeof DEFAULT_TELEGRAM_BUTTONS;
@@ -59,10 +62,23 @@ export class TelegramButtonService {
             textTh: value.textTh || value.text,
             textZh: value.textZh || value.text,
             label: value.label,
+            url: value.url,
           },
         }),
       ),
     );
+
+    await this.prisma.telegramButton.updateMany({
+      where: { key: "SUPPORT_REPLY_KYC" },
+      data: {
+        label: "Быстрый ответ: ссылка KYC",
+        text: "Отправить ссылку на KYC",
+        textEn: "Send KYC link",
+        textTh: "ส่งลิงก์ KYC",
+        textZh: "发送 KYC 链接",
+        url: "",
+      },
+    });
   }
 
   async getButtonsList(page = 1, limit = 10, params?: { key?: string }) {
@@ -135,43 +151,48 @@ export class TelegramButtonService {
     const resolvedAppUrl = appUrl || this.getAppUrl();
     const keyboard: Array<
       Array<InlineWebAppButton | CallbackButton | UrlButton>
-    > =
+    > = [
       [
-        [
-          {
-            text: await this.telegramMessageService.menuButton(
-              "ABOUT",
-              language,
-            ),
-            url: await this.getTelegramChannelUrl(),
-          },
-          {
-            text: await this.telegramMessageService.menuButton(
-              "LANGUAGE",
-              language,
-            ),
-            callback_data: "menu_language",
-          },
-        ],
-        [
-          {
-            text: await this.telegramMessageService.menuButton(
-              "REQUESTS",
-              language,
-            ),
-            web_app: {
-              url: `${resolvedAppUrl.replace(/\/$/, "")}/chat`,
-            },
-          },
-        ],
-        [
-          await this.getInlineWebAppButton(
-            "OPEN_MINI_APP",
-            resolvedAppUrl,
+        {
+          text: await this.telegramMessageService.menuButton(
+            "LANGUAGE",
             language,
           ),
-        ],
-      ];
+          callback_data: "menu_language",
+        },
+        {
+          text: await this.telegramMessageService.menuButton(
+            "EXCHANGE_RATE",
+            language,
+          ),
+          callback_data: "menu_exchange_rate",
+        },
+      ],
+      [
+        {
+          text: await this.telegramMessageService.menuButton(
+            "REQUESTS",
+            language,
+          ),
+          web_app: {
+            url: `${resolvedAppUrl.replace(/\/$/, "")}/chat`,
+          },
+        },
+      ],
+      [
+        {
+          text: await this.telegramMessageService.menuButton("ABOUT", language),
+          url: await this.getTelegramChannelUrl(),
+        },
+      ],
+      [
+        await this.getInlineWebAppButton(
+          "OPEN_MINI_APP",
+          resolvedAppUrl,
+          language,
+        ),
+      ],
+    ];
 
     if (includeAdminButton) {
       keyboard.push([
@@ -210,7 +231,13 @@ export class TelegramButtonService {
 
   async goToApp(language?: string) {
     return [
-      [await this.getInlineWebAppButton("OPEN_APP", this.getAppUrl(), language)],
+      [
+        await this.getInlineWebAppButton(
+          "OPEN_APP",
+          this.getAppUrl(),
+          language,
+        ),
+      ],
     ];
   }
 
@@ -268,6 +295,13 @@ export class TelegramButtonService {
         await this.getCallbackButton(
           "SUPPORT_REPLY_QR",
           `support_quick_reply:QR${callbackSuffix}`,
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "SUPPORT_REPLY_KYC",
+          `support_quick_reply:KYC${callbackSuffix}`,
           language,
         ),
       ],
@@ -384,7 +418,10 @@ export class TelegramButtonService {
   }
 
   private getAppUrl() {
-    return this.getRequiredUrl(["APP_URL", "FRONTEND_URL", "APP_FRONTEND_URL"], "front app");
+    return this.getRequiredUrl(
+      ["APP_URL", "FRONTEND_URL", "APP_FRONTEND_URL"],
+      "front app",
+    );
   }
 
   private getRequiredUrl(keys: string[], label: string) {

@@ -29,9 +29,7 @@ export class NotificationService {
   ) {}
 
   async errorApp(errorText: string) {
-    await this.sendMessages({
-      messageAdmin: await this.telegramMessageService.errorMessage(),
-    });
+    console.error("[app-error]", errorText);
   }
 
   async updatePayment(
@@ -104,7 +102,6 @@ export class NotificationService {
       paymentCurrency?: string;
       paymentUrl?: string;
       qrUrl?: string;
-      walletAddress?: string;
       qrCookie?: string;
     },
   ) {
@@ -121,9 +118,6 @@ export class NotificationService {
             paymentCurrency: details?.paymentCurrency || payment.fromCurrency,
             paymentUrl: details?.paymentUrl || payment.paymentUrl,
             qrUrl: details?.qrUrl || payment.qrUrl,
-            walletAddress: this.shouldShowUsdtWallet(exchange)
-              ? details?.walletAddress || payment.walletAddress
-              : "",
           },
           language,
         ),
@@ -145,20 +139,22 @@ export class NotificationService {
     user: User,
     details?: { paymentCurrency?: string },
   ) {
-    const messageAdmin = await this.telegramMessageService.exchangeCreatedAdmin({
-      exchangeId: exchange.id,
-      externalId: exchange.externalId,
-      fromAmount: exchange.fromAmount,
-      fromCurrency: exchange.fromCurrency,
-      toAmount: exchange.toAmount,
-      toCurrency: exchange.toCurrency,
-      rate: exchange.rate,
-      paymentCurrency: details?.paymentCurrency || payment.fromCurrency,
-      paymentMethod: payment.paymentMethod,
-      wallet: exchange.wallet,
-      status: exchange.statusExchange,
-      user,
-    });
+    const messageAdmin = await this.telegramMessageService.exchangeCreatedAdmin(
+      {
+        exchangeId: exchange.id,
+        externalId: exchange.externalId,
+        fromAmount: exchange.fromAmount,
+        fromCurrency: exchange.fromCurrency,
+        toAmount: exchange.toAmount,
+        toCurrency: exchange.toCurrency,
+        rate: exchange.rate,
+        paymentCurrency: details?.paymentCurrency || payment.fromCurrency,
+        paymentMethod: payment.paymentMethod,
+        wallet: exchange.wallet,
+        status: exchange.statusExchange,
+        user,
+      },
+    );
     const topicKeyboard = await this.telegramButtonService.adminExchangeActions(
       undefined,
       user.id,
@@ -178,28 +174,34 @@ export class NotificationService {
       buttonAdmin: adminBotKeyboard,
     });
 
-    await this.createUserSupportTopic(user, messageAdmin, topicKeyboard).catch((error) => {
-      console.error("[notification] failed to create exchange support topic", {
-        exchangeId: exchange.id,
-        userId: user.id,
-        message: error instanceof Error ? error.message : String(error),
-      });
-    });
+    await this.createUserSupportTopic(user, messageAdmin, topicKeyboard).catch(
+      (error) => {
+        console.error(
+          "[notification] failed to create exchange support topic",
+          {
+            exchangeId: exchange.id,
+            userId: user.id,
+            message: error instanceof Error ? error.message : String(error),
+          },
+        );
+      },
+    );
   }
 
   async transactionCreated(transaction: Transaction, user: User) {
-    const messageAdmin = await this.telegramMessageService.transactionCreatedAdmin({
-      transactionId: transaction.id,
-      amount: transaction.amount,
-      currencyFrom: transaction.currency_from,
-      currencyTo: transaction.currency_to,
-      commission: transaction.commission,
-      walletFrom: transaction.wallet_from,
-      walletTo: transaction.wallet_to,
-      addressTo: transaction.address_to,
-      status: transaction.status,
-      user,
-    });
+    const messageAdmin =
+      await this.telegramMessageService.transactionCreatedAdmin({
+        transactionId: transaction.id,
+        amount: transaction.amount,
+        currencyFrom: transaction.currency_from,
+        currencyTo: transaction.currency_to,
+        commission: transaction.commission,
+        walletFrom: transaction.wallet_from,
+        walletTo: transaction.wallet_to,
+        addressTo: transaction.address_to,
+        status: transaction.status,
+        user,
+      });
     const topicKeyboard = await this.telegramButtonService.adminExchangeActions(
       undefined,
       user.id,
@@ -219,16 +221,26 @@ export class NotificationService {
       buttonAdmin: adminBotKeyboard,
     });
 
-    await this.createTransactionSupportTopic(user, messageAdmin, topicKeyboard).catch((error) => {
-      console.error("[notification] failed to create transaction support topic", {
-        transactionId: transaction.id,
-        userId: user.id,
-        message: error instanceof Error ? error.message : String(error),
-      });
+    await this.createTransactionSupportTopic(
+      user,
+      messageAdmin,
+      topicKeyboard,
+    ).catch((error) => {
+      console.error(
+        "[notification] failed to create transaction support topic",
+        {
+          transactionId: transaction.id,
+          userId: user.id,
+          message: error instanceof Error ? error.message : String(error),
+        },
+      );
     });
   }
 
-  private async sendExchangeCreatedMessageToUser(exchange: Exchange, user: User) {
+  private async sendExchangeCreatedMessageToUser(
+    exchange: Exchange,
+    user: User,
+  ) {
     if (!user.telegramId) {
       console.error("[notification] exchange user has no telegramId", {
         exchangeId: exchange.id,
@@ -441,7 +453,10 @@ export class NotificationService {
       .map((user) => user.telegramId)
       .filter((id): id is string => Boolean(id));
 
-    const userRecipients = [...(telegramIds || []), ...telegramIdsFromUsers].filter(
+    const userRecipients = [
+      ...(telegramIds || []),
+      ...telegramIdsFromUsers,
+    ].filter(
       (id, index, self): id is string =>
         id !== undefined && self.indexOf(id) === index,
     );
@@ -475,7 +490,11 @@ export class NotificationService {
     for (const telegramId of adminRecipients) {
       try {
         if (messageAdmin && messageAdmin !== "") {
-          await this.telegram.sendMessageUser(telegramId, messageAdmin, buttonAdmin);
+          await this.telegram.sendMessageUser(
+            telegramId,
+            messageAdmin,
+            buttonAdmin,
+          );
         }
       } catch (error) {
         console.error("[notification] failed to send admin telegram message", {
@@ -592,7 +611,6 @@ export class NotificationService {
           }),
       ),
     );
-
   }
 
   private async createTransactionSupportTopic(
@@ -697,10 +715,9 @@ export class NotificationService {
   }
 
   private shouldShowUsdtWallet(exchange: Exchange) {
-    return ![
-      exchange.fromCurrency,
-      exchange.toCurrency,
-    ].some((currency) => currency.trim().toUpperCase() === "RUB");
+    return ![exchange.fromCurrency, exchange.toCurrency].some(
+      (currency) => currency.trim().toUpperCase() === "RUB",
+    );
   }
 
   private stripHtml(value: string) {

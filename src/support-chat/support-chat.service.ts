@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { User } from "@prisma/client";
+import type { InlineKeyboardButton } from "telegraf/types";
 import axios from "axios";
 
 import { PrismaService } from "src/prisma/prisma.service";
@@ -62,6 +63,21 @@ export class SupportChatService {
     };
   }
 
+  async markAdminMessagesRead(userId: string) {
+    await this.assertUser(userId);
+
+    await this.prisma.supportMessage.updateMany({
+      where: {
+        userId,
+        source: SUPPORT_MESSAGE_SOURCE.ADMIN,
+        readAt: null,
+      },
+      data: { readAt: new Date() },
+    });
+
+    return { success: true };
+  }
+
   async sendMessage(
     userId: string,
     dto: SendSupportMessageDto,
@@ -104,7 +120,7 @@ export class SupportChatService {
     await this.telegramService
       .sendMessageUser(
         user.telegramId,
-        `<b>${SUPPORT_CHAT_TEXT.TELEGRAM.USER_ECHO_TITLE}</b>\n${escapeHtml(messageText)}`,
+        `<b>${escapeHtml(messageText)}</b>`,
       )
       .catch((error) => {
         console.error("Failed to send support message echo to user", error);
@@ -199,7 +215,11 @@ export class SupportChatService {
     return message;
   }
 
-  async sendAdminQuickReply(userId: string, text: string) {
+  async sendAdminQuickReply(
+    userId: string,
+    text: string,
+    keyboard?: InlineKeyboardButton[][],
+  ) {
     const user = await this.assertUser(userId);
 
     if (!user.telegramId) {
@@ -213,7 +233,7 @@ export class SupportChatService {
       text,
     );
 
-    await this.telegramService.sendMessageUser(user.telegramId, text);
+    await this.telegramService.sendMessageUser(user.telegramId, text, keyboard);
 
     const message = await this.prisma.supportMessage.create({
       data: {

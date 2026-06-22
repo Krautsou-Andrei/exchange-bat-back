@@ -4,6 +4,7 @@ import {
   Get,
   Query,
   Post,
+  Patch,
   Req,
   Res,
   UploadedFile,
@@ -28,6 +29,11 @@ export class SupportChatController {
     @Query("before") before?: string,
   ) {
     return this.supportChatService.getMessages(req.currentUser.id, before);
+  }
+
+  @Patch("messages/read")
+  markMessagesRead(@Req() req: RequestWithCurrentUser) {
+    return this.supportChatService.markAdminMessagesRead(req.currentUser.id);
   }
 
   @Post("messages")

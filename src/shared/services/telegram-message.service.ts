@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { START_VERIFY, STATUS_EXCHANGE, User } from "@prisma/client";
+import { START_VERIFY, STATUS_EXCHANGE, STATUS_VERIFY, User } from "@prisma/client";
 import { PrismaService } from "src/prisma/prisma.service";
 import {
   DEFAULT_TELEGRAM_MESSAGE_TEMPLATES,
@@ -77,8 +77,19 @@ export class TelegramMessageService {
       },
     });
 
+    const forceSyncedMessageKeys = [
+      "EXCHANGE_CREATED_USER",
+      "TRANSACTION_CREATED_USER",
+      "EXCHANGE_CREATED_ADMIN",
+      "TRANSACTION_CREATED_ADMIN",
+      "SUPPORT_QUICK_REPLY_KYC",
+      "SUPPORT_QUICK_REPLY_KYC_BUTTON",
+      "USER_NOT_VERIFIED_NOTICE",
+      "ERROR_MESSAGE",
+    ];
+
     await Promise.all(
-      ["EXCHANGE_CREATED_USER", "TRANSACTION_CREATED_USER"].map((key) => {
+      forceSyncedMessageKeys.map((key) => {
         const template = DEFAULT_TELEGRAM_MESSAGE_TEMPLATES[key];
 
         return this.prisma.telegramMessage.updateMany({
@@ -279,6 +290,7 @@ export class TelegramMessageService {
         userName: this.getUserName(user),
         telegramId: user?.telegramId || "не привязан",
         fullName: this.getFullName(user),
+        verificationNotice: await this.getVerificationNotice(user, language),
       },
       language,
     );
@@ -295,7 +307,6 @@ export class TelegramMessageService {
       paymentCurrency?: string;
       paymentUrl?: string | null;
       qrUrl?: string | null;
-      walletAddress?: string | null;
     },
     language?: string,
   ) {
@@ -311,10 +322,6 @@ export class TelegramMessageService {
         paymentCurrency: params.paymentCurrency,
         paymentUrl: params.paymentUrl,
         qrUrl: params.qrUrl,
-        walletAddress: params.walletAddress,
-        walletLine: params.walletAddress
-          ? `Кошелек USDT: ${params.walletAddress}`
-          : "",
       },
       language,
     );
@@ -335,7 +342,7 @@ export class TelegramMessageService {
       status: string;
       user?: Pick<
         User,
-        "id" | "username" | "telegramId" | "firstName" | "lastName"
+        "id" | "username" | "telegramId" | "firstName" | "lastName" | "startVerify" | "verify"
       > | null;
     },
     language?: string,
@@ -353,6 +360,7 @@ export class TelegramMessageService {
         userName: this.getUserName(user),
         telegramId: user?.telegramId || "не привязан",
         fullName: this.getFullName(user),
+        verificationNotice: await this.getVerificationNotice(user, language),
       },
       language,
     );
@@ -385,7 +393,7 @@ export class TelegramMessageService {
       status: string;
       user?: Pick<
         User,
-        "id" | "username" | "telegramId" | "firstName" | "lastName"
+        "id" | "username" | "telegramId" | "firstName" | "lastName" | "startVerify" | "verify"
       > | null;
     },
     language?: string,
@@ -399,6 +407,7 @@ export class TelegramMessageService {
         userName: this.getUserName(user),
         telegramId: user?.telegramId || "не привязан",
         fullName: this.getFullName(user),
+        verificationNotice: await this.getVerificationNotice(user, language),
       },
       language,
     );
@@ -422,10 +431,14 @@ export class TelegramMessageService {
   }
 
   async supportQuickReply(
-    key: "HELLO" | "WAIT_RECEIPT" | "THANKS" | "QR",
+    key: "HELLO" | "WAIT_RECEIPT" | "THANKS" | "QR" | "KYC",
     language?: string,
   ) {
     return this.render(`SUPPORT_QUICK_REPLY_${key}`, {}, language);
+  }
+
+  async supportQuickReplyKycButton(language?: string) {
+    return this.render("SUPPORT_QUICK_REPLY_KYC_BUTTON", {}, language);
   }
 
   async updateUserMessagePayout(
@@ -600,6 +613,20 @@ export class TelegramMessageService {
     return this.render(`STATUS_PAYOUT_${status}`, {}, language).catch(
       () => TEXT_STATUS_PAYOUT[status] || status,
     );
+  }
+
+  private async getVerificationNotice(
+    user?: Partial<User> | null,
+    language?: string,
+  ) {
+    if (
+      user?.startVerify === START_VERIFY.SUCCESS ||
+      user?.verify === STATUS_VERIFY.FULL
+    ) {
+      return "";
+    }
+
+    return this.render("USER_NOT_VERIFIED_NOTICE", {}, language);
   }
 
   private getUserName(user?: Pick<User, "id" | "username"> | null) {

@@ -74,6 +74,14 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     textZh: "您好",
     url: "",
   },
+  SUPPORT_REPLY_KYC: {
+    label: "Быстрый ответ: ссылка KYC",
+    text: "Отправить ссылку на KYC",
+    textEn: "Send KYC link",
+    textTh: "ส่งลิงก์ KYC",
+    textZh: "发送 KYC 链接",
+    url: "",
+  },
   SUPPORT_REPLY_WAIT_RECEIPT: {
     label: "Быстрый ответ: ожидаем квитанцию",
     text: "Ожидаем квитанцию",

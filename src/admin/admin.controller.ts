@@ -515,11 +515,12 @@ export class AdminController {
   @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async sendExchangeQuickReply(
     @Param("exchangeId") exchangeId: string,
-    @Body() dto: { action?: "HELLO" | "WAIT_RECEIPT" | "THANKS" | "QR" },
+    @Body() dto: { action?: "HELLO" | "WAIT_RECEIPT" | "THANKS" | "QR" | "KYC" },
   ) {
     try {
       if (
         dto.action !== "QR" &&
+        dto.action !== "KYC" &&
         dto.action !== "HELLO" &&
         dto.action !== "WAIT_RECEIPT" &&
         dto.action !== "THANKS"
@@ -585,6 +586,9 @@ export class AdminController {
       telegramChannelUrl?: string | null;
       transactionMinCommission?: number | string | null;
       amlCheckCost?: number | string | null;
+      exchangeWorkStartTime?: string | null;
+      exchangeWorkEndTime?: string | null;
+      exchangeWorkTimeZone?: string | null;
     },
   ) {
     try {

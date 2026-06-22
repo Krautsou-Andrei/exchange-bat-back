@@ -138,7 +138,7 @@ ID: <code>{{exchangeId}}</code>
 External ID: <code>{{externalId}}</code>
 Пользователь: {{userName}}
 Telegram ID: {{telegramId}}
-ФИО: {{fullName}}
+ФИО: {{fullName}}{{verificationNotice}}
 Отдает: {{fromAmount}} {{fromCurrency}}
 Получает: {{toAmount}} {{toCurrency}}
 Курс: {{rate}}
@@ -151,7 +151,7 @@ ID: <code>{{exchangeId}}</code>
 External ID: <code>{{externalId}}</code>
 User: {{userName}}
 Telegram ID: {{telegramId}}
-Full name: {{fullName}}
+Full name: {{fullName}}{{verificationNotice}}
 From: {{fromAmount}} {{fromCurrency}}
 To: {{toAmount}} {{toCurrency}}
 Rate: {{rate}}
@@ -164,7 +164,7 @@ ID: <code>{{exchangeId}}</code>
 External ID: <code>{{externalId}}</code>
 ผู้ใช้: {{userName}}
 Telegram ID: {{telegramId}}
-ชื่อเต็ม: {{fullName}}
+ชื่อเต็ม: {{fullName}}{{verificationNotice}}
 จ่าย: {{fromAmount}} {{fromCurrency}}
 รับ: {{toAmount}} {{toCurrency}}
 อัตรา: {{rate}}
@@ -177,7 +177,7 @@ ID: <code>{{exchangeId}}</code>
 External ID: <code>{{externalId}}</code>
 用户: {{userName}}
 Telegram ID: {{telegramId}}
-姓名: {{fullName}}
+姓名: {{fullName}}{{verificationNotice}}
 支付: {{fromAmount}} {{fromCurrency}}
 获得: {{toAmount}} {{toCurrency}}
 汇率: {{rate}}
@@ -227,7 +227,7 @@ ID: <code>{{exchangeId}}</code>
 ID: <code>{{transactionId}}</code>
 Пользователь: {{userName}}
 Telegram ID: {{telegramId}}
-ФИО: {{fullName}}
+ФИО: {{fullName}}{{verificationNotice}}
 Сумма: {{amount}} {{currencyFrom}} -> {{currencyTo}}
 Комиссия: {{commission}}
 Кошелек отправителя: <code>{{walletFrom}}</code>
@@ -238,7 +238,7 @@ Telegram ID: {{telegramId}}
 ID: <code>{{transactionId}}</code>
 User: {{userName}}
 Telegram ID: {{telegramId}}
-Full name: {{fullName}}
+Full name: {{fullName}}{{verificationNotice}}
 Amount: {{amount}} {{currencyFrom}} -> {{currencyTo}}
 Commission: {{commission}}
 Sender wallet: <code>{{walletFrom}}</code>
@@ -249,7 +249,7 @@ Status: {{status}}`,
 ID: <code>{{transactionId}}</code>
 ผู้ใช้: {{userName}}
 Telegram ID: {{telegramId}}
-ชื่อเต็ม: {{fullName}}
+ชื่อเต็ม: {{fullName}}{{verificationNotice}}
 จำนวน: {{amount}} {{currencyFrom}} -> {{currencyTo}}
 ค่าธรรมเนียม: {{commission}}
 กระเป๋าผู้ส่ง: <code>{{walletFrom}}</code>
@@ -260,7 +260,7 @@ Telegram ID: {{telegramId}}
 ID: <code>{{transactionId}}</code>
 用户: {{userName}}
 Telegram ID: {{telegramId}}
-姓名: {{fullName}}
+姓名: {{fullName}}{{verificationNotice}}
 金额: {{amount}} {{currencyFrom}} -> {{currencyTo}}
 手续费: {{commission}}
 发送方钱包: <code>{{walletFrom}}</code>
@@ -320,6 +320,27 @@ ID: <code>{{transactionId}}</code>
     textTh: "สวัสดี",
     textZh: "您好",
   },
+  SUPPORT_QUICK_REPLY_KYC: {
+    label: "Быстрый ответ: просьба пройти KYC",
+    text: "Пройдите, пожалуйста, KYC.",
+    textEn: "Please complete KYC verification.",
+    textTh: "กรุณายืนยันตัวตน KYC",
+    textZh: "请完成 KYC 验证。",
+  },
+  SUPPORT_QUICK_REPLY_KYC_BUTTON: {
+    label: "Кнопка: пройти KYC",
+    text: "Пройти KYC",
+    textEn: "Complete KYC",
+    textTh: "ยืนยัน KYC",
+    textZh: "完成 KYC",
+  },
+  USER_NOT_VERIFIED_NOTICE: {
+    label: "Админу: клиент не прошел верификацию",
+    text: "\n⚠️ Клиент не прошел верификацию",
+    textEn: "\n⚠️ Client has not completed verification",
+    textTh: "\n⚠️ ลูกค้ายังไม่ผ่านการยืนยันตัวตน",
+    textZh: "\n⚠️ 客户尚未完成验证",
+  },
   SUPPORT_QUICK_REPLY_WAIT_RECEIPT: {
     label: "Быстрый ответ: ожидаем квитанцию",
     text: "Ожидаем квитанцию.",
@@ -373,7 +394,7 @@ ID: <code>{{transactionId}}</code>
   },
   ERROR_MESSAGE: {
     label: "Ошибка приложения",
-    text: "Ошибка в приложении, посмотрите микс-панель",
+    text: "Ошибка в приложении",
   },
   ADMIN_ACCESS_MESSAGE: {
     label: "Админский доступ в боте",
@@ -407,8 +428,8 @@ ID: <code>{{transactionId}}</code>
   },
   MENU_BUTTON_LANGUAGE: {
     label: "Меню: язык",
-    text: "Рус / EN",
-    textEn: "EN / Рус",
+    text: "Language",
+    textEn: "Язык",
   },
   MENU_BUTTON_REFERRAL: {
     label: "Меню: рефералка",

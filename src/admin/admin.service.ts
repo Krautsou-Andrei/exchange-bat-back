@@ -34,7 +34,7 @@ import { SupportChatService } from "src/support-chat/support-chat.service";
 import { generateReferralCode } from "src/shared/lib/generate-referral-code";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 
-type QuickReplyAction = "HELLO" | "WAIT_RECEIPT" | "THANKS" | "QR";
+type QuickReplyAction = "HELLO" | "WAIT_RECEIPT" | "THANKS" | "QR" | "KYC";
 
 @Injectable()
 export class AdminService {
@@ -414,7 +414,27 @@ export class AdminService {
       exchange.user.telegramLanguage,
     );
 
-    await this.supportChatService.sendAdminQuickReply(exchange.userId, text);
+    if (action !== "QR") {
+      const keyboard =
+        action === "KYC"
+          ? [
+              [
+                {
+                  text: await this.telegramMessageService.supportQuickReplyKycButton(
+                    exchange.user.telegramLanguage,
+                  ),
+                  web_app: { url: this.getKycUrl() },
+                },
+              ],
+            ]
+          : undefined;
+
+      await this.supportChatService.sendAdminQuickReply(
+        exchange.userId,
+        text,
+        keyboard,
+      );
+    }
 
     if (action === "QR") {
       await this.sendExchangeQr(exchangeId);
@@ -461,7 +481,25 @@ export class AdminService {
       transaction.user.telegramLanguage,
     );
 
-    await this.supportChatService.sendAdminQuickReply(transaction.userId, text);
+    const keyboard =
+      action === "KYC"
+        ? [
+            [
+              {
+                text: await this.telegramMessageService.supportQuickReplyKycButton(
+                  transaction.user.telegramLanguage,
+                ),
+                url: this.getKycUrl(),
+              },
+            ],
+          ]
+        : undefined;
+
+    await this.supportChatService.sendAdminQuickReply(
+      transaction.userId,
+      text,
+      keyboard,
+    );
 
     if (action === "WAIT_RECEIPT") {
       await this.prisma.transaction.update({
@@ -533,9 +571,24 @@ export class AdminService {
         telegramChannelUrl: this.getDefaultTelegramChannelUrl(),
         transactionMinCommission: this.getDefaultTransactionMinCommission(),
         amlCheckCost: this.getDefaultAmlCheckCost(),
+        exchangeWorkStartTime: this.getDefaultExchangeWorkStartTime(),
+        exchangeWorkEndTime: this.getDefaultExchangeWorkEndTime(),
+        exchangeWorkTimeZone: this.getDefaultExchangeWorkTimeZone(),
       },
       update: {},
     });
+
+    const normalizedTimeZone = this.normalizeTimeZone(
+      config.exchangeWorkTimeZone,
+      this.getDefaultExchangeWorkTimeZone(),
+    );
+
+    if (normalizedTimeZone !== config.exchangeWorkTimeZone) {
+      return this.prisma.diditConfig.update({
+        where: { id: "default" },
+        data: { exchangeWorkTimeZone: normalizedTimeZone },
+      });
+    }
 
     return config;
   }
@@ -547,6 +600,9 @@ export class AdminService {
     telegramChannelUrl?: string | null;
     transactionMinCommission?: number | string | null;
     amlCheckCost?: number | string | null;
+    exchangeWorkStartTime?: string | null;
+    exchangeWorkEndTime?: string | null;
+    exchangeWorkTimeZone?: string | null;
   }) {
     const hasTelegramChannelUrl = dto.telegramChannelUrl !== undefined;
     const hasTransactionMinCommission =
@@ -558,6 +614,27 @@ export class AdminService {
     const amlCheckCost = hasAmlCheckCost
       ? this.normalizeAmlCheckCost(dto.amlCheckCost)
       : this.getDefaultAmlCheckCost();
+    const hasExchangeWorkStartTime = dto.exchangeWorkStartTime !== undefined;
+    const hasExchangeWorkEndTime = dto.exchangeWorkEndTime !== undefined;
+    const hasExchangeWorkTimeZone = dto.exchangeWorkTimeZone !== undefined;
+    const exchangeWorkTimeZone = hasExchangeWorkTimeZone
+      ? this.normalizeTimeZone(
+          dto.exchangeWorkTimeZone,
+          this.getDefaultExchangeWorkTimeZone(),
+        )
+      : this.getDefaultExchangeWorkTimeZone();
+    const exchangeWorkStartTime = hasExchangeWorkStartTime
+      ? this.normalizeTime(
+          dto.exchangeWorkStartTime,
+          this.getDefaultExchangeWorkStartTime(),
+        )
+      : this.getDefaultExchangeWorkStartTime();
+    const exchangeWorkEndTime = hasExchangeWorkEndTime
+      ? this.normalizeTime(
+          dto.exchangeWorkEndTime,
+          this.getDefaultExchangeWorkEndTime(),
+        )
+      : this.getDefaultExchangeWorkEndTime();
 
     return this.prisma.diditConfig.upsert({
       where: { id: "default" },
@@ -570,6 +647,9 @@ export class AdminService {
           dto.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
         transactionMinCommission,
         amlCheckCost,
+        exchangeWorkStartTime,
+        exchangeWorkEndTime,
+        exchangeWorkTimeZone,
       },
       update: {
         apiKey: dto.apiKey || null,
@@ -583,6 +663,9 @@ export class AdminService {
           : {}),
         ...(hasTransactionMinCommission ? { transactionMinCommission } : {}),
         ...(hasAmlCheckCost ? { amlCheckCost } : {}),
+        ...(hasExchangeWorkStartTime ? { exchangeWorkStartTime } : {}),
+        ...(hasExchangeWorkEndTime ? { exchangeWorkEndTime } : {}),
+        ...(hasExchangeWorkTimeZone ? { exchangeWorkTimeZone } : {}),
       },
     });
   }
@@ -595,7 +678,65 @@ export class AdminService {
         config.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
       transactionMinCommission: config.transactionMinCommission || 0,
       amlCheckCost: config.amlCheckCost || 0,
+      exchangeWorkStartTime:
+        config.exchangeWorkStartTime || this.getDefaultExchangeWorkStartTime(),
+      exchangeWorkEndTime:
+        config.exchangeWorkEndTime || this.getDefaultExchangeWorkEndTime(),
+      exchangeWorkTimeZone:
+        config.exchangeWorkTimeZone || this.getDefaultExchangeWorkTimeZone(),
     };
+  }
+
+  private getKycUrl() {
+    return this.getMiniAppDeepLink("verification", "/verification");
+  }
+
+  private getMiniAppDeepLink(payload: string, fallbackRoute: string) {
+    const botUsername =
+      process.env.BOT_USERNAME || process.env.TELEGRAM_BOT_USERNAME;
+    const appShortName = process.env.TELEGRAM_WEBAPP_SHORT_NAME;
+
+    if (botUsername && appShortName) {
+      return `https://t.me/${botUsername}/${appShortName}?startapp=${encodeURIComponent(payload)}`;
+    }
+
+    return `${this.getDefaultFrontendUrl()}${fallbackRoute}`;
+  }
+
+  private getDefaultFrontendUrl() {
+    return (
+      process.env.APP_URL ||
+      process.env.FRONTEND_URL ||
+      process.env.APP_FRONTEND_URL ||
+      ""
+    ).replace(/\/$/, "");
+  }
+
+  private normalizeTime(value: string | null | undefined, fallback: string) {
+    const candidate = (value || "").trim();
+
+    return /^([01]\d|2[0-3]):[0-5]\d$/.test(candidate) ? candidate : fallback;
+  }
+
+  private getDefaultExchangeWorkStartTime() {
+    return process.env.EXCHANGE_WORK_START_TIME || "10:00";
+  }
+
+  private getDefaultExchangeWorkEndTime() {
+    return process.env.EXCHANGE_WORK_END_TIME || "23:30";
+  }
+
+  private normalizeTimeZone(
+    value: string | null | undefined,
+    fallback: string,
+  ) {
+    const candidate = (value || "").trim();
+
+    return /^UTC[+-](?:[0-9]|1[0-4])$/.test(candidate) ? candidate : fallback;
+  }
+
+  private getDefaultExchangeWorkTimeZone() {
+    return process.env.EXCHANGE_WORK_TIME_ZONE || "UTC+7";
   }
 
   private getDefaultTelegramChannelUrl() {

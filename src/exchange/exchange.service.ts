@@ -327,15 +327,14 @@ export class ExchangeService {
       throw new BadRequestException("QR can be sent only for RUB exchanges");
     }
 
-    const qrRetryStatuses: STATUS_EXCHANGE[] = [
-      STATUS_EXCHANGE.IN_PROGRESS,
-      STATUS_EXCHANGE.ERROR_INIT,
+    const qrBlockedStatuses: STATUS_EXCHANGE[] = [
+      STATUS_EXCHANGE.OK,
+      STATUS_EXCHANGE.CANCELED,
     ];
-    const canCreateQr = qrRetryStatuses.includes(exchange.statusExchange);
 
-    if (!canCreateQr) {
+    if (qrBlockedStatuses.includes(exchange.statusExchange)) {
       throw new BadRequestException(
-        "QR can be sent only for exchanges in progress or init error",
+        "QR cannot be sent for completed or canceled exchanges",
       );
     }
 
@@ -343,10 +342,14 @@ export class ExchangeService {
       throw new BadRequestException("Exchange payment was not found");
     }
 
-    if (exchange.payment.paymentUrl || exchange.payment.qrUrl) {
-      throw new BadRequestException(
-        "QR has already been created for this exchange",
-      );
+    if (exchange.payment.qrUrl) {
+      await this.notification.exchangePaymentCreated(exchange, exchange.payment, {
+        paymentCurrency: exchange.payment.fromCurrency,
+        paymentUrl: exchange.payment.paymentUrl || undefined,
+        qrUrl: exchange.payment.qrUrl,
+      });
+
+      return { success: true, exchangeId: exchange.id, paymentId: exchange.payment.id };
     }
 
     return this.createRubPayment(exchange.id, exchange.payment.id);
