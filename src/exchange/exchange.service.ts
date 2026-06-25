@@ -219,12 +219,19 @@ export class ExchangeService {
       return { exchange: updatedExchange, payment: createdPayment };
     });
 
+    const workingHoursStatus = await this.notification.getWorkingHoursStatus(
+      user.telegramLanguage,
+    );
+
     await this.notification.exchangeCreated(exchange, payment, user, {
       paymentCurrency: dto.fromCurrency,
     });
 
     return {
       data: exchange,
+      offHoursMessage: workingHoursStatus.isOffHours
+        ? workingHoursStatus.message
+        : null,
     };
   }
 
@@ -347,12 +354,25 @@ export class ExchangeService {
         paymentCurrency: exchange.payment.fromCurrency,
         paymentUrl: exchange.payment.paymentUrl || undefined,
         qrUrl: exchange.payment.qrUrl,
+        qrCookie: this.getStoredQrCookie(exchange.payment),
       });
 
       return { success: true, exchangeId: exchange.id, paymentId: exchange.payment.id };
     }
 
     return this.createRubPayment(exchange.id, exchange.payment.id);
+  }
+
+  private getStoredQrCookie(payment: { providerPayload?: Prisma.JsonValue | null }) {
+    const payload = payment.providerPayload;
+
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return undefined;
+    }
+
+    const cookie = (payload as Record<string, unknown>).__setCookie;
+
+    return typeof cookie === "string" && cookie.trim() ? cookie : undefined;
   }
 
   private async assertExchangeMinAmount(dto: CreateExchangeDto) {

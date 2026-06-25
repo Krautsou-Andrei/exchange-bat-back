@@ -2,6 +2,11 @@ import { Injectable } from "@nestjs/common";
 import { PrismaService } from "src/prisma/prisma.service";
 import { DEFAULT_TELEGRAM_BUTTONS } from "src/shared/constants/telegram-buttons";
 import {
+  DEFAULT_ABOUT_LABEL,
+  DEFAULT_ABOUT_URL,
+  DEFAULT_TELEGRAM_CHANNEL_URL,
+} from "src/shared/constants/project-config";
+import {
   TELEGRAM_BUTTON_CATALOG,
   TextLanguage,
 } from "src/shared/texts/telegram-catalog";
@@ -174,15 +179,13 @@ export class TelegramButtonService {
             "REQUESTS",
             language,
           ),
-          web_app: {
-            url: `${resolvedAppUrl.replace(/\/$/, "")}/chat`,
-          },
+          callback_data: "menu_requests",
         },
       ],
       [
         {
-          text: await this.telegramMessageService.menuButton("ABOUT", language),
-          url: await this.getTelegramChannelUrl(),
+          text: await this.getAboutLabel(language),
+          url: await this.getAboutUrl(),
         },
       ],
       [
@@ -435,20 +438,44 @@ export class TelegramButtonService {
   }
 
   private async getTelegramChannelUrl() {
+    return this.getConfiguredUrl("telegramChannelUrl", DEFAULT_TELEGRAM_CHANNEL_URL);
+  }
+
+  private async getAboutUrl() {
+    return this.getConfiguredUrl("aboutUrl", DEFAULT_ABOUT_URL);
+  }
+
+  private async getAboutLabel(_language?: string) {
     const config = await this.prisma.diditConfig
       .findUnique({
         where: { id: "default" },
-        select: { telegramChannelUrl: true },
+        select: { aboutLabel: true },
+      })
+      .catch(() => null);
+
+    return (config?.aboutLabel || DEFAULT_ABOUT_LABEL).trim();
+  }
+
+  private async getConfiguredUrl(
+    field: "telegramChannelUrl" | "aboutUrl",
+    fallback: string,
+  ) {
+    const config = await this.prisma.diditConfig
+      .findUnique({
+        where: { id: "default" },
+        select: { [field]: true },
       })
       .catch(() => null);
     const configured =
-      config?.telegramChannelUrl ||
-      process.env.TELEGRAM_CHANNEL_URL ||
-      process.env.CHANNEL_LINK ||
-      "https://t.me/ex88ru";
+      ((config as Record<string, string | null> | null)?.[field] ||
+        (field === "telegramChannelUrl"
+          ? process.env.TELEGRAM_CHANNEL_URL || process.env.CHANNEL_LINK
+          : process.env.ABOUT_URL || process.env.ABOUT_LINK_URL) ||
+        fallback)
+        .trim();
 
     return configured.startsWith("@")
-      ? `https://t.me/${configured.slice(1)}`
+      ? "https://t.me/" + configured.slice(1)
       : configured;
   }
 

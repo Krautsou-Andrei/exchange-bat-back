@@ -31,6 +31,15 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     text: `Добро пожаловать в {{titleApp}}.
 
 Выберите нужный раздел в меню ниже.`,
+    textEn: `Welcome to {{titleApp}}.
+
+Choose the section you need in the menu below.`,
+    textTh: `ยินดีต้อนรับสู่ {{titleApp}}.
+
+เลือกส่วนที่ต้องการจากเมนูด้านล่าง`,
+    textZh: `欢迎来到 {{titleApp}}。
+
+请在下方菜单中选择需要的部分。`,
   },
   BOT_SHORT_DESCRIPTION: {
     label: "Короткое описание бота",
@@ -68,7 +77,7 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Верификация успешна",
     text: `Ура! Вы прошли верификацию!
 Теперь вы можете легально покупать или продавать USDT TRC20 за рубли по СБП.
-Если у вас возникли вопросы и нужна помощь, напишите в службу поддержки @kasha_support_bot или проверьте закреп в нашем новостном канале @kashawallet.
+Если у вас возникли вопросы и нужна помощь, напишите в службу поддержки {{supportContact}} или проверьте закреп в нашем новостном канале {{telegramChannelApp}}.
 
 А еще не забудьте, что у нас действует самая выгодная пожизненная реферальная программа.
 Поделитесь реферальной ссылкой с другом и получайте доход от его обменов. Подробности в разделе «Профиль».`,
@@ -78,7 +87,7 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     text: `Ой! Попробуйте еще раз загрузить паспорт и сделать селфи.
 Мы не смогли распознать ваши документы из-за бликов или плохого качества.
 Вы можете совершать неограниченное количество попыток.
-Если не получается после нескольких попыток, напишите в службу поддержки @kasha_support_bot или проверьте закреп в нашем канале @kashawallet.`,
+Если не получается после нескольких попыток, напишите в службу поддержки {{supportContact}} или проверьте закреп в нашем канале {{telegramChannelApp}}.`,
   },
   UPDATE_ADMIN_MESSAGE_VERIFICATION_START: {
     label: "Админу: старт верификации",
@@ -299,6 +308,13 @@ ID: <code>{{transactionId}}</code>
 
 客服将在 5 分钟内通过此机器人联系您。`,
   },
+  TRANSACTION_CREATED_USER_OFF_HOURS: {
+    label: "Пользователю: перевод создан вне рабочего времени",
+    text: "Сейчас мы оффлайн.🙏 Наши часы работы с {{workStart}} до {{workEnd}} ({{workTimeZone}}).",
+    textEn: "Hello🙏 We are offline now. Our business hours are {{workStart}} -> {{workEnd}} ({{workTimeZone}}).",
+    textTh: "ตอนนี้เราออฟไลน์อยู่🙏 เวลาทำการของเราคือ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})",
+    textZh: "我们现在不在线🙏 工作时间为 {{workStart}} 至 {{workEnd}} ({{workTimeZone}})。",
+  },
   QR_PAYMENT_CAPTION: {
     label: "Подпись к QR для оплаты",
     text: "QR для оплаты обмена",
@@ -369,7 +385,7 @@ ID: <code>{{transactionId}}</code>
   UPDATE_USER_MESSAGE_PAYOUT_ERROR_SUFFIX: {
     label: "Выплата отклонена: доп. текст",
     text: `Свяжитесь с поддержкой:
-@kasha_support_bot (отвечает живой человек)`,
+{{supportContact}} (отвечает живой человек)`,
   },
   MESSAGE_REFERRAL_PAYMENT: {
     label: "Реферальная выплата",
@@ -442,6 +458,180 @@ ID: <code>{{transactionId}}</code>
     textEn: "Operator",
     textTh: "โอเปอเรเตอร์",
     textZh: "客服",
+  },
+  ABOUT_MESSAGE: {
+    label: "Меню: текст О нас",
+    text: `{{greeting}}
+
+Мы - лицензированная компания по обмену валюты в Таиланде.
+
+✅Пополняем банковские аккаунты
+✅Пополняем любые электронные кошельки
+✅Оплачиваем любые счета и покупки в Таиланде
+✅Выдаем наличные через банкоматы💲
+
+Для крупных сумм возможна встреча в офисе в Бангкоке🟦
+
+Режим работы с {{workStart}} до {{workEnd}} ({{workTimeZone}})🌴
+
+Актуальные курсы обмена всегда здесь: {{aboutLabel}} -> {{aboutUrl}}
+
+Нужны баты? Пишите {{supportContact}}.`,
+    textEn: `{{greeting}}
+
+We are a licensed currency exchange company in Thailand.
+
+✅Top up bank accounts
+✅Top up any e-wallets
+✅Pay bills and purchases in Thailand
+✅Issue cash through ATMs💲
+
+For large amounts, a meeting in our Bangkok office is possible🟦
+
+Working hours: {{workStart}} to {{workEnd}} ({{workTimeZone}})🌴
+
+Current exchange rates are always here: {{aboutLabel}} -> {{aboutUrl}}
+
+Need baht? Message {{supportContact}}.`,
+    textTh: `{{greeting}}
+
+เราเป็นบริษัทแลกเปลี่ยนเงินตราที่ได้รับอนุญาตในประเทศไทย
+
+✅เติมเงินบัญชีธนาคาร
+✅เติมเงินกระเป๋าเงินอิเล็กทรอนิกส์
+✅ชำระบิลและการซื้อสินค้าในประเทศไทย
+✅จ่ายเงินสดผ่านตู้ ATM💲
+
+สำหรับยอดจำนวนมาก สามารถนัดพบที่สำนักงานในกรุงเทพฯ ได้🟦
+
+เวลาทำการ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})🌴
+
+อัตราแลกเปลี่ยนปัจจุบันอยู่ที่นี่เสมอ: {{aboutLabel}} -> {{aboutUrl}}
+
+ต้องการบาท? เขียนถึง {{supportContact}}`,
+    textZh: `{{greeting}}
+
+我们是在泰国持牌的货币兑换公司。
+
+✅充值银行账户
+✅充值各类电子钱包
+✅支付泰国账单和购物
+✅通过 ATM 提供现金💲
+
+大额兑换可在曼谷办公室见面办理🟦
+
+工作时间：{{workStart}} 至 {{workEnd}} ({{workTimeZone}})🌴
+
+最新汇率始终在这里：{{aboutLabel}} -> {{aboutUrl}}
+
+需要泰铢？请联系 {{supportContact}}。`,
+  },
+  EXCHANGE_RATES_MESSAGE: {
+    label: "Меню: текст курсов валют",
+    text: `Курсы Ex88 в Таиланде:
+
+🇷🇺 {{rubThb}}
+🇺🇸 {{usdThb}}
+
+🌴 Чем больше сумма обмена, тем выгоднее курс
+
+Для какой суммы Вам сделать расчет?`,
+    textEn: `Ex88 exchange rates in Thailand:
+
+🇷🇺 {{rubThb}}
+🇺🇸 {{usdThb}}
+
+🌴 The larger the exchange amount, the better the rate
+
+What amount should we calculate for you?`,
+    textTh: `อัตราแลกเปลี่ยน Ex88 ในประเทศไทย:
+
+🇷🇺 {{rubThb}}
+🇺🇸 {{usdThb}}
+
+🌴 ยิ่งแลกจำนวนมาก อัตรายิ่งดี
+
+ต้องการให้คำนวณยอดเท่าไร?`,
+    textZh: `Ex88 泰国汇率：
+
+🇷🇺 {{rubThb}}
+🇺🇸 {{usdThb}}
+
+🌴 兑换金额越大，汇率越优惠
+
+您想计算多少金额？`,
+  },
+  SUPPORT_WORKING_HOURS_OFFLINE: {
+    label: "Поддержка: сообщение вне рабочего времени",
+    text: "Сейчас мы оффлайн.🙏 Наши часы работы с {{workStart}} до {{workEnd}} ({{workTimeZone}}).",
+    textEn: "Hello🙏 We are offline now. Our business hours are {{workStart}} -> {{workEnd}} ({{workTimeZone}}).",
+    textTh: "ตอนนี้เราออฟไลน์อยู่🙏 เวลาทำการของเราคือ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})",
+    textZh: "我们现在不在线🙏 工作时间为 {{workStart}} 至 {{workEnd}} ({{workTimeZone}})。",
+  },
+  EXCHANGE_CREATED_USER_OFF_HOURS: {
+    label: "Пользователю: обмен создан вне рабочего времени",
+    text: "Сейчас мы оффлайн.🙏 Наши часы работы с {{workStart}} до {{workEnd}} ({{workTimeZone}}).",
+    textEn: "Hello🙏 We are offline now. Our business hours are {{workStart}} -> {{workEnd}} ({{workTimeZone}}).",
+    textTh: "ตอนนี้เราออฟไลน์อยู่🙏 เวลาทำการของเราคือ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})",
+    textZh: "我们现在不在线🙏 工作时间为 {{workStart}} 至 {{workEnd}} ({{workTimeZone}})。",
+  },
+  SUPPORT_ADMIN_OFFHOURS_EXCHANGE_NOTICE: {
+    label: "Админу: обмен создан вне рабочего времени",
+    text: `
+
+⚠️ Обмен хотели совершить в нерабочее время. Рабочее время: {{workStart}}-{{workEnd}} ({{workTimeZone}}).`,
+    textEn: `
+
+⚠️ The exchange was requested outside working hours. Working hours: {{workStart}}-{{workEnd}} ({{workTimeZone}}).`,
+    textTh: `
+
+⚠️ มีการขอแลกเปลี่ยนนอกเวลาทำการ เวลาทำการ: {{workStart}}-{{workEnd}} ({{workTimeZone}}).`,
+    textZh: `
+
+⚠️ 用户在非工作时间提交了兑换申请。工作时间：{{workStart}}-{{workEnd}} ({{workTimeZone}})。`,
+  },
+  SUPPORT_ADMIN_OFFHOURS_TRANSACTION_NOTICE: {
+    label: "Админу: перевод создан вне рабочего времени",
+    text: `
+
+⚠️ Перевод хотели совершить в нерабочее время. Рабочее время: {{workStart}}-{{workEnd}} ({{workTimeZone}}).`,
+    textEn: `
+
+⚠️ The transfer was requested outside working hours. Working hours: {{workStart}}-{{workEnd}} ({{workTimeZone}}).`,
+    textTh: `
+
+⚠️ มีการขอโอนนอกเวลาทำการ เวลาทำการ: {{workStart}}-{{workEnd}} ({{workTimeZone}}).`,
+    textZh: `
+
+⚠️ 用户在非工作时间提交了转账申请。工作时间：{{workStart}}-{{workEnd}} ({{workTimeZone}})。`,
+  },
+  SUPPORT_MINI_APP_MESSAGE_TITLE: {
+    label: "Поддержка: заголовок сообщения из mini app",
+    text: "Сообщение из мини-аппа",
+    textEn: "Message from mini app",
+    textTh: "ข้อความจาก mini app",
+    textZh: "来自 mini app 的消息",
+  },
+  SUPPORT_TRANSACTION_LABEL: {
+    label: "Поддержка: метка транзакции",
+    text: "Транзакция",
+    textEn: "Transaction",
+    textTh: "ธุรกรรม",
+    textZh: "交易",
+  },
+  SUPPORT_ATTACHMENT_FALLBACK: {
+    label: "Поддержка: подпись вложения",
+    text: "Вложение",
+    textEn: "Attachment",
+    textTh: "ไฟล์แนบ",
+    textZh: "附件",
+  },
+  SUPPORT_TOPIC_REPLY_HINT: {
+    label: "Админу: подсказка ответа в топике",
+    text: "Ответьте в этом топике, чтобы отправить сообщение пользователю через бота.",
+    textEn: "Reply in this topic to send a message to the user through the bot.",
+    textTh: "ตอบในหัวข้อนี้เพื่อส่งข้อความถึงผู้ใช้ผ่านบอท",
+    textZh: "在此话题中回复，即可通过机器人向用户发送消息。",
   },
   STATUS_PAYMENT_OK: {
     label: "Статус платежа: OK",

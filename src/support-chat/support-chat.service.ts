@@ -17,6 +17,7 @@ import {
   SUPPORT_MESSAGE_SOURCE,
 } from "./support-chat.constants";
 import { SupportChatGateway } from "./support-chat.gateway";
+import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 
 @Injectable()
 export class SupportChatService {
@@ -24,6 +25,7 @@ export class SupportChatService {
     private readonly prisma: PrismaService,
     private readonly telegramService: TelegramService,
     private readonly supportChatGateway: SupportChatGateway,
+    private readonly telegramMessageService: TelegramMessageService,
   ) {}
 
   async getMessages(userId: string, before?: string) {
@@ -101,10 +103,26 @@ export class SupportChatService {
     }
 
     const transactionId = text ? dto.transactionId : undefined;
+    const [messageTitle, transactionLabel] = await Promise.all([
+      this.telegramMessageService.renderTemplate(
+        "SUPPORT_MINI_APP_MESSAGE_TITLE",
+        {},
+        user.telegramLanguage,
+      ),
+      this.telegramMessageService.renderTemplate(
+        "SUPPORT_TRANSACTION_LABEL",
+        {},
+        user.telegramLanguage,
+      ),
+    ]);
     const messageToTelegram = [
-      `<b>${SUPPORT_CHAT_TEXT.TELEGRAM.MINI_APP_MESSAGE_TITLE}</b>`,
+      "<b>" + escapeHtml(messageTitle) + "</b>",
       transactionId
-        ? `<b>${SUPPORT_CHAT_TEXT.TELEGRAM.TRANSACTION_LABEL}:</b> <code>${escapeHtml(transactionId)}</code>`
+        ? "<b>" +
+          escapeHtml(transactionLabel) +
+          ":</b> <code>" +
+          escapeHtml(transactionId) +
+          "</code>"
         : null,
       "",
       escapeHtml(messageText),
@@ -112,16 +130,13 @@ export class SupportChatService {
       .filter(Boolean)
       .join("\n");
 
-    const sentMessage = await this.telegramService.sendMessageToThread(
-      topic.adminChatId,
-      topic.messageThreadId,
+    const { sentMessage, topic: freshTopic } = await this.sendMessageToTopic(
+      user,
+      topic,
       messageToTelegram,
     );
     await this.telegramService
-      .sendMessageUser(
-        user.telegramId,
-        `<b>${escapeHtml(messageText)}</b>`,
-      )
+      .sendMessageUser(user.telegramId, `<b>${escapeHtml(messageText)}</b>`)
       .catch((error) => {
         console.error("Failed to send support message echo to user", error);
       });
@@ -134,12 +149,20 @@ export class SupportChatService {
         source: SUPPORT_MESSAGE_SOURCE.USER,
         transactionId,
         telegramMessageId: sentMessage.message_id,
-        adminChatId: topic.adminChatId,
-        messageThreadId: topic.messageThreadId,
+        adminChatId: freshTopic.adminChatId,
+        messageThreadId: freshTopic.messageThreadId,
       },
     });
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
+
+    const autoReply = await this.getWorkingHoursAutoReply(user.telegramLanguage);
+
+    if (autoReply) {
+      await this.sendAdminQuickReply(user.id, autoReply).catch((error) => {
+        console.error("Failed to send working-hours auto reply", error);
+      });
+    }
 
     return { data: message };
   }
@@ -227,11 +250,8 @@ export class SupportChatService {
     }
 
     const topic = await this.getOrCreateTopic(user);
-    const sentThreadMessage = await this.telegramService.sendMessageToThread(
-      topic.adminChatId,
-      topic.messageThreadId,
-      text,
-    );
+    const { sentMessage: sentThreadMessage, topic: freshTopic } =
+      await this.sendMessageToTopic(user, topic, text, keyboard);
 
     await this.telegramService.sendMessageUser(user.telegramId, text, keyboard);
 
@@ -242,14 +262,228 @@ export class SupportChatService {
         text,
         source: SUPPORT_MESSAGE_SOURCE.ADMIN,
         telegramMessageId: sentThreadMessage.message_id,
-        adminChatId: topic.adminChatId,
-        messageThreadId: topic.messageThreadId,
+        adminChatId: freshTopic.adminChatId,
+        messageThreadId: freshTopic.messageThreadId,
       },
     });
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
 
     return { data: message };
+  }
+
+  async forwardUserTelegramMessage(
+    userId: string,
+    params: { sourceChatId: string | number; messageId: number; text: string },
+  ) {
+    const user = await this.assertUser(userId);
+
+    if (!user.telegramId) {
+      throw new BadRequestException(SUPPORT_CHAT_TEXT.ERRORS.NO_TELEGRAM_ID);
+    }
+
+    const topic = await this.getOrCreateTopic(user);
+    const { sentMessage, topic: freshTopic } = await this.copyMessageToTopic(
+      user,
+      topic,
+      params.sourceChatId,
+      params.messageId,
+    );
+    const messageText =
+      params.text.trim() ||
+      (await this.telegramMessageService.renderTemplate(
+        "SUPPORT_ATTACHMENT_FALLBACK",
+        {},
+        user.telegramLanguage,
+      ));
+    const message = await this.prisma.supportMessage.create({
+      data: {
+        userId: user.id,
+        telegramId: user.telegramId,
+        text: messageText,
+        source: SUPPORT_MESSAGE_SOURCE.USER,
+        telegramMessageId: sentMessage.message_id,
+        adminChatId: freshTopic.adminChatId,
+        messageThreadId: freshTopic.messageThreadId,
+      },
+    });
+
+    this.supportChatGateway.emitSupportMessage(user.id, message);
+
+    const autoReply = await this.getWorkingHoursAutoReply(user.telegramLanguage);
+
+    if (autoReply) {
+      await this.sendAdminQuickReply(user.id, autoReply).catch((error) => {
+        console.error("Failed to send working-hours bot auto reply", error);
+      });
+    }
+
+    return { data: message };
+  }
+
+  private async sendMessageToTopic(
+    user: any,
+    topic: { adminChatId: string; messageThreadId: number },
+    text: string,
+    keyboard?: InlineKeyboardButton[][],
+  ) {
+    try {
+      const sentMessage = await this.telegramService.sendMessageToThread(
+        topic.adminChatId,
+        topic.messageThreadId,
+        text,
+        keyboard,
+      );
+
+      return { sentMessage, topic };
+    } catch (error) {
+      console.error(
+        "Failed to send message to support topic, recreating",
+        error,
+      );
+      const freshTopic = await this.recreateTopic(user, topic.adminChatId);
+      const sentMessage = await this.telegramService.sendMessageToThread(
+        freshTopic.adminChatId,
+        freshTopic.messageThreadId,
+        text,
+        keyboard,
+      );
+
+      return { sentMessage, topic: freshTopic };
+    }
+  }
+
+  private async copyMessageToTopic(
+    user: any,
+    topic: { adminChatId: string; messageThreadId: number },
+    sourceChatId: string | number,
+    messageId: number,
+  ) {
+    try {
+      const sentMessage = await this.telegramService.copyMessage(
+        topic.adminChatId,
+        sourceChatId,
+        messageId,
+        topic.messageThreadId,
+      );
+
+      return { sentMessage, topic };
+    } catch (error) {
+      console.error(
+        "Failed to copy message to support topic, recreating",
+        error,
+      );
+      const freshTopic = await this.recreateTopic(user, topic.adminChatId);
+      const sentMessage = await this.telegramService.copyMessage(
+        freshTopic.adminChatId,
+        sourceChatId,
+        messageId,
+        freshTopic.messageThreadId,
+      );
+
+      return { sentMessage, topic: freshTopic };
+    }
+  }
+
+  private async recreateTopic(user: any, adminChatId: string) {
+    const forumTopic = await this.telegramService.createForumTopic(
+      adminChatId,
+      this.formatTopicName(user),
+    );
+
+    return this.prisma.userSupportTopic.upsert({
+      where: {
+        adminChatId_userId: { adminChatId, userId: user.id },
+      },
+      update: {
+        telegramId: user.telegramId!,
+        messageThreadId: forumTopic.message_thread_id,
+      },
+      create: {
+        userId: user.id,
+        telegramId: user.telegramId!,
+        adminChatId,
+        messageThreadId: forumTopic.message_thread_id,
+      },
+    });
+  }
+
+  async getOperatorAutoReply(language?: string) {
+    const autoReply = await this.getWorkingHoursAutoReply(language);
+
+    if (autoReply) {
+      return autoReply;
+    }
+
+    return this.telegramMessageService.supportQuickReply("HELLO", language);
+  }
+
+  private async getWorkingHoursAutoReply(language?: string) {
+    const config = await this.prisma.diditConfig.findUnique({
+      where: { id: "default" },
+      select: {
+        exchangeWorkStartTime: true,
+        exchangeWorkEndTime: true,
+        exchangeWorkTimeZone: true,
+      },
+    });
+    const start = config?.exchangeWorkStartTime || "10:00";
+    const end = config?.exchangeWorkEndTime || "23:30";
+    const timeZone = config?.exchangeWorkTimeZone || "UTC+7";
+
+    if (this.isBusinessTime(start, end, timeZone)) {
+      return "";
+    }
+
+    return this.telegramMessageService.renderTemplate(
+      "SUPPORT_WORKING_HOURS_OFFLINE",
+      { workStart: start, workEnd: end, workTimeZone: timeZone },
+      language,
+    );
+  }
+
+  private isBusinessTime(start: string, end: string, timeZone: string) {
+    const offset = this.parseUtcOffset(timeZone);
+    const now = new Date(Date.now() + offset * 60 * 60 * 1000);
+    const minutesNow = now.getUTCHours() * 60 + now.getUTCMinutes();
+    const startMinutes = this.parseTimeMinutes(start);
+    const endMinutes = this.parseTimeMinutes(end);
+
+    if (startMinutes === null || endMinutes === null) {
+      return true;
+    }
+
+    if (startMinutes <= endMinutes) {
+      return minutesNow >= startMinutes && minutesNow <= endMinutes;
+    }
+
+    return minutesNow >= startMinutes || minutesNow <= endMinutes;
+  }
+
+  private parseTimeMinutes(value: string) {
+    const [hoursText, minutesText] = value.split(":");
+    const hours = Number(hoursText);
+    const minutes = Number(minutesText);
+
+    if (
+      !Number.isInteger(hours) ||
+      !Number.isInteger(minutes) ||
+      hours < 0 ||
+      hours > 23 ||
+      minutes < 0 ||
+      minutes > 59
+    ) {
+      return null;
+    }
+
+    return hours * 60 + minutes;
+  }
+
+  private parseUtcOffset(value: string) {
+    const normalized = value.replace("UTC", "");
+    const offset = Number(normalized);
+
+    return Number.isFinite(offset) ? offset : 7;
   }
 
   private async getOrCreateTopic(
@@ -350,7 +584,9 @@ export class SupportChatService {
 
   private assertImageAttachment(file: Express.Multer.File) {
     if (!["image/jpeg", "image/jpg", "image/png"].includes(file.mimetype)) {
-      throw new BadRequestException("Only jpg, jpeg and png images are allowed");
+      throw new BadRequestException(
+        "Only jpg, jpeg and png images are allowed",
+      );
     }
   }
 
@@ -446,7 +682,4 @@ export class SupportChatService {
 }
 
 const escapeHtml = (value: string) =>
-  value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

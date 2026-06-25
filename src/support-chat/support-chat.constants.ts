@@ -24,11 +24,4 @@ export const SUPPORT_CHAT_TEXT = {
     USER_NOT_FOUND: "User was not found",
     WS_UNAUTHORIZED: "Unauthorized",
   },
-  TELEGRAM: {
-    MINI_APP_MESSAGE_TITLE: "Сообщение из мини-аппа",
-    TRANSACTION_LABEL: "Транзакция",
-    USER_ECHO_TITLE: "Вы написали:",
-    TOPIC_NAME_PREFIX: "User",
-    ATTACHMENT_FALLBACK: "Вложение",
-  },
 } as const;

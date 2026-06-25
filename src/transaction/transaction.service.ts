@@ -92,6 +92,10 @@ export class TransactionService {
       },
     });
 
+    const workingHoursStatus = await this.notification.getWorkingHoursStatus(
+      user.telegramLanguage,
+    );
+
     await this.notification
       .transactionCreated(createdTransaction, user)
       .catch((error) => {
@@ -100,6 +104,9 @@ export class TransactionService {
 
     return {
       data: createdTransaction,
+      offHoursMessage: workingHoursStatus.isOffHours
+        ? workingHoursStatus.message
+        : null,
     };
   }
 
@@ -270,6 +277,14 @@ export class TransactionService {
       throw new NotFoundException("Transaction not found");
     }
 
+    if (
+      exists.status === STATUS_EXCHANGE.OK &&
+      dto.status &&
+      dto.status !== STATUS_EXCHANGE.OK
+    ) {
+      throw new BadRequestException("Completed transaction status cannot be changed");
+    }
+
     const updated = await this.prisma.transaction.update({
       where: { id: transactionId },
       data: {
@@ -293,6 +308,45 @@ export class TransactionService {
     }
 
     return updated;
+  }
+
+  async copyAdmin(transactionId: string) {
+    const transaction = await this.prisma.transaction.findUnique({
+      where: { id: transactionId },
+      include: { user: true },
+    });
+
+    if (!transaction) {
+      throw new NotFoundException("Transaction not found");
+    }
+
+    if (transaction.status !== STATUS_EXCHANGE.OK) {
+      throw new BadRequestException("Only completed transaction can be copied");
+    }
+
+    const createdTransaction = await this.prisma.transaction.create({
+      data: {
+        id: randomUUID(),
+        userId: transaction.userId,
+        type: transaction.type,
+        currency_from: transaction.currency_from,
+        currency_to: transaction.currency_to,
+        amount: transaction.amount,
+        commission: transaction.commission,
+        wallet_from: transaction.wallet_from,
+        wallet_to: transaction.wallet_to,
+        address_to: transaction.address_to,
+        status: STATUS_EXCHANGE.IN_PROGRESS,
+      },
+    });
+
+    await this.notification
+      .transactionCreated(createdTransaction, transaction.user)
+      .catch((error) => {
+        console.error("Failed to send copied transaction notification", error);
+      });
+
+    return createdTransaction;
   }
 
   async deleteAdmin(transactionId: string) {

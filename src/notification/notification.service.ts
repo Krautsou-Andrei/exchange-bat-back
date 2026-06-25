@@ -139,7 +139,13 @@ export class NotificationService {
     user: User,
     details?: { paymentCurrency?: string },
   ) {
-    const messageAdmin = await this.telegramMessageService.exchangeCreatedAdmin(
+    const workingHours = await this.getExchangeWorkingHours();
+    const isOffHours = !this.isBusinessTime(
+      workingHours.workStart,
+      workingHours.workEnd,
+      workingHours.workTimeZone,
+    );
+    const baseMessageAdmin = await this.telegramMessageService.exchangeCreatedAdmin(
       {
         exchangeId: exchange.id,
         externalId: exchange.externalId,
@@ -155,6 +161,14 @@ export class NotificationService {
         user,
       },
     );
+    const messageAdmin =
+      baseMessageAdmin +
+      (isOffHours
+        ? await this.telegramMessageService.renderTemplate(
+            "SUPPORT_ADMIN_OFFHOURS_EXCHANGE_NOTICE",
+            workingHours,
+          )
+        : "");
     const topicKeyboard = await this.telegramButtonService.adminExchangeActions(
       undefined,
       user.id,
@@ -167,7 +181,7 @@ export class NotificationService {
         "exchange",
       );
 
-    await this.sendExchangeCreatedMessageToUser(exchange, user);
+    await this.sendExchangeCreatedMessageToUser(exchange, user, isOffHours ? workingHours : undefined);
 
     await this.sendMessages({
       messageAdmin,
@@ -189,7 +203,10 @@ export class NotificationService {
   }
 
   async transactionCreated(transaction: Transaction, user: User) {
-    const messageAdmin =
+    const workingHoursStatus = await this.getWorkingHoursStatus(
+      user.telegramLanguage,
+    );
+    const baseMessageAdmin =
       await this.telegramMessageService.transactionCreatedAdmin({
         transactionId: transaction.id,
         amount: transaction.amount,
@@ -202,6 +219,18 @@ export class NotificationService {
         status: transaction.status,
         user,
       });
+    const messageAdmin =
+      baseMessageAdmin +
+      (workingHoursStatus.isOffHours
+        ? await this.telegramMessageService.renderTemplate(
+            "SUPPORT_ADMIN_OFFHOURS_TRANSACTION_NOTICE",
+            {
+              workStart: workingHoursStatus.workStart,
+              workEnd: workingHoursStatus.workEnd,
+              workTimeZone: workingHoursStatus.workTimeZone,
+            },
+          )
+        : "");
     const topicKeyboard = await this.telegramButtonService.adminExchangeActions(
       undefined,
       user.id,
@@ -214,7 +243,11 @@ export class NotificationService {
         "transactions",
       );
 
-    await this.sendTransactionCreatedMessageToUser(transaction, user);
+    await this.sendTransactionCreatedMessageToUser(
+      transaction,
+      user,
+      workingHoursStatus.isOffHours ? workingHoursStatus : undefined,
+    );
 
     await this.sendMessages({
       messageAdmin,
@@ -240,6 +273,7 @@ export class NotificationService {
   private async sendExchangeCreatedMessageToUser(
     exchange: Exchange,
     user: User,
+    offHours?: { workStart: string; workEnd: string; workTimeZone: string },
   ) {
     if (!user.telegramId) {
       console.error("[notification] exchange user has no telegramId", {
@@ -251,17 +285,30 @@ export class NotificationService {
 
     const language = user.telegramLanguage || "ru";
     const [message, button] = await Promise.all([
-      this.telegramMessageService.exchangeCreatedUser(
-        {
-          exchangeId: exchange.id,
-          fromAmount: exchange.fromAmount,
-          fromCurrency: exchange.fromCurrency,
-          toAmount: exchange.toAmount,
-          toCurrency: exchange.toCurrency,
-          status: exchange.statusExchange,
-        },
-        language,
-      ),
+      offHours
+        ? this.telegramMessageService.exchangeCreatedUserOffHours(
+            {
+              exchangeId: exchange.id,
+              fromAmount: exchange.fromAmount,
+              fromCurrency: exchange.fromCurrency,
+              toAmount: exchange.toAmount,
+              toCurrency: exchange.toCurrency,
+              status: exchange.statusExchange,
+              ...offHours,
+            },
+            language,
+          )
+        : this.telegramMessageService.exchangeCreatedUser(
+            {
+              exchangeId: exchange.id,
+              fromAmount: exchange.fromAmount,
+              fromCurrency: exchange.fromCurrency,
+              toAmount: exchange.toAmount,
+              toCurrency: exchange.toCurrency,
+              status: exchange.statusExchange,
+            },
+            language,
+          ),
       this.telegramButtonService.goToAppHistory(language),
     ]);
 
@@ -273,6 +320,7 @@ export class NotificationService {
   private async sendTransactionCreatedMessageToUser(
     transaction: Transaction,
     user: User,
+    offHours?: { workStart: string; workEnd: string; workTimeZone: string },
   ) {
     if (!user.telegramId) {
       console.error("[notification] transaction user has no telegramId", {
@@ -284,16 +332,28 @@ export class NotificationService {
 
     const language = user.telegramLanguage || "ru";
     const [message, button] = await Promise.all([
-      this.telegramMessageService.transactionCreatedUser(
-        {
-          transactionId: transaction.id,
-          amount: transaction.amount,
-          currencyFrom: transaction.currency_from,
-          currencyTo: transaction.currency_to,
-          status: transaction.status,
-        },
-        language,
-      ),
+      offHours
+        ? this.telegramMessageService.transactionCreatedUserOffHours(
+            {
+              transactionId: transaction.id,
+              amount: transaction.amount,
+              currencyFrom: transaction.currency_from,
+              currencyTo: transaction.currency_to,
+              status: transaction.status,
+              ...offHours,
+            },
+            language,
+          )
+        : this.telegramMessageService.transactionCreatedUser(
+            {
+              transactionId: transaction.id,
+              amount: transaction.amount,
+              currencyFrom: transaction.currency_from,
+              currencyTo: transaction.currency_to,
+              status: transaction.status,
+            },
+            language,
+          ),
       this.telegramButtonService.goToAppHistory(language),
     ]);
 
@@ -699,7 +759,7 @@ export class NotificationService {
       messageThreadId,
       [
         messageAdmin,
-        "Ответьте в этом топике, чтобы отправить сообщение пользователю через бота.",
+        await this.telegramMessageService.renderTemplate("SUPPORT_TOPIC_REPLY_HINT"),
       ].join("\n\n"),
       keyboard,
     );
@@ -718,6 +778,88 @@ export class NotificationService {
     return ![exchange.fromCurrency, exchange.toCurrency].some(
       (currency) => currency.trim().toUpperCase() === "RUB",
     );
+  }
+
+  async getWorkingHoursStatus(language?: string) {
+    const workingHours = await this.getExchangeWorkingHours();
+    const isOffHours = !this.isBusinessTime(
+      workingHours.workStart,
+      workingHours.workEnd,
+      workingHours.workTimeZone,
+    );
+
+    return {
+      ...workingHours,
+      isOffHours,
+      message: isOffHours
+        ? await this.telegramMessageService.renderTemplate(
+            "SUPPORT_WORKING_HOURS_OFFLINE",
+            workingHours,
+            language,
+          )
+        : null,
+    };
+  }
+
+  private async getExchangeWorkingHours() {
+    const config = await this.prisma.diditConfig.findUnique({
+      where: { id: "default" },
+      select: {
+        exchangeWorkStartTime: true,
+        exchangeWorkEndTime: true,
+        exchangeWorkTimeZone: true,
+      },
+    });
+
+    return {
+      workStart: config?.exchangeWorkStartTime || "10:00",
+      workEnd: config?.exchangeWorkEndTime || "23:30",
+      workTimeZone: config?.exchangeWorkTimeZone || "UTC+7",
+    };
+  }
+
+  private isBusinessTime(start: string, end: string, timeZone: string) {
+    const offset = this.parseUtcOffset(timeZone);
+    const now = new Date(Date.now() + offset * 60 * 60 * 1000);
+    const minutesNow = now.getUTCHours() * 60 + now.getUTCMinutes();
+    const startMinutes = this.parseTimeMinutes(start);
+    const endMinutes = this.parseTimeMinutes(end);
+
+    if (startMinutes === null || endMinutes === null) {
+      return true;
+    }
+
+    if (startMinutes <= endMinutes) {
+      return minutesNow >= startMinutes && minutesNow <= endMinutes;
+    }
+
+    return minutesNow >= startMinutes || minutesNow <= endMinutes;
+  }
+
+  private parseTimeMinutes(value: string) {
+    const [hoursText, minutesText] = value.split(":");
+    const hours = Number(hoursText);
+    const minutes = Number(minutesText);
+
+    if (
+      !Number.isInteger(hours) ||
+      !Number.isInteger(minutes) ||
+      hours < 0 ||
+      hours > 23 ||
+      minutes < 0 ||
+      minutes > 59
+    ) {
+      return null;
+    }
+
+    return hours * 60 + minutes;
+  }
+
+  private parseUtcOffset(value: string) {
+    const normalized = value.replace("UTC", "");
+    const offset = Number(normalized);
+
+    return Number.isFinite(offset) ? offset : 7;
   }
 
   private stripHtml(value: string) {

@@ -82,6 +82,9 @@ model DiditConfig {
   webhookSecret            String?
   workflowId               String?
   telegramChannelUrl       String?
+  supportContactUsername   String?
+  aboutUrl                 String?
+  aboutLabel               String?
   transactionMinCommission Float    @default(0)
   amlCheckCost             Float    @default(0)
   exchangeWorkStartTime    String   @default("10:00")

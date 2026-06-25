@@ -491,6 +491,22 @@ export class AdminController {
     }
   }
 
+  @Post("/exchange/:exchangeId/copy")
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
+  async copyExchange(@Param("exchangeId") exchangeId: string) {
+    try {
+      return await this.adminService.copyExchange(exchangeId);
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка копирования обмена",
+        error: errorMessage,
+      });
+    }
+  }
+
   @Post("/exchange/:exchangeId/send-qr")
   @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async sendExchangeQr(@Param("exchangeId") exchangeId: string) {
@@ -584,6 +600,9 @@ export class AdminController {
       webhookSecret?: string;
       workflowId?: string;
       telegramChannelUrl?: string | null;
+      supportContactUsername?: string | null;
+      aboutUrl?: string | null;
+      aboutLabel?: string | null;
       transactionMinCommission?: number | string | null;
       amlCheckCost?: number | string | null;
       exchangeWorkStartTime?: string | null;
@@ -752,6 +771,22 @@ export class AdminController {
       throw new BadRequestException({
         success: false,
         message: "Ошибка при обновлении транзакции",
+        error: errorMessage,
+      });
+    }
+  }
+
+  @Post("transactions/:id/copy")
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
+  async copyTransaction(@Param("id") id: string) {
+    try {
+      const data = await this.transactionService.copyAdmin(id);
+      return { success: true, data };
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка копирования транзакции",
         error: errorMessage,
       });
     }

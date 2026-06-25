@@ -33,6 +33,12 @@ import { ExchangeService } from "src/exchange/exchange.service";
 import { SupportChatService } from "src/support-chat/support-chat.service";
 import { generateReferralCode } from "src/shared/lib/generate-referral-code";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
+import {
+  DEFAULT_ABOUT_LABEL,
+  DEFAULT_ABOUT_URL,
+  DEFAULT_SUPPORT_CONTACT_USERNAME,
+  DEFAULT_TELEGRAM_CHANNEL_URL,
+} from "src/shared/constants/project-config";
 
 type QuickReplyAction = "HELLO" | "WAIT_RECEIPT" | "THANKS" | "QR" | "KYC";
 
@@ -348,6 +354,14 @@ export class AdminService {
       throw new BadRequestException("Not exchange");
     }
 
+    if (
+      exchangeExists.statusExchange === STATUS_EXCHANGE.OK &&
+      dto.statusExchange &&
+      dto.statusExchange !== STATUS_EXCHANGE.OK
+    ) {
+      throw new BadRequestException("Completed exchange status cannot be changed");
+    }
+
     const dataToUpdateExchange = getParamsEditExchange(dto);
 
     const existPayment = await this.prisma.payment.findFirst({
@@ -393,6 +407,39 @@ export class AdminService {
 
   async sendExchangeQr(exchangeId: string) {
     return this.exchangeService.sendRubQr(exchangeId);
+  }
+
+  async copyExchange(exchangeId: string) {
+    const exchange = await this.prisma.exchange.findUnique({
+      where: { id: exchangeId },
+      include: { payment: true },
+    });
+
+    if (!exchange) {
+      throw new NotFoundException(`Exchange with id ${exchangeId} not found`);
+    }
+
+    if (exchange.statusExchange !== STATUS_EXCHANGE.OK) {
+      throw new BadRequestException("Only completed exchange can be copied");
+    }
+
+    return this.exchangeService.create(exchange.userId, {
+      type: exchange.type,
+      fromCurrency: exchange.fromCurrency,
+      toCurrency: exchange.toCurrency,
+      fromAmount: exchange.fromAmount,
+      toAmount: exchange.toAmount,
+      rate: exchange.rate || "",
+      rateId: exchange.rateId || undefined,
+      bank: exchange.bank || undefined,
+      bankId: exchange.bankId || undefined,
+      phone: exchange.phone || undefined,
+      wallet: exchange.wallet || undefined,
+      card: exchange.card || undefined,
+      commission: exchange.commission || undefined,
+      commissionBlockChein: exchange.commissionBlockChein || undefined,
+      paymentMethod: exchange.payment?.paymentMethod || undefined,
+    });
   }
 
   async sendExchangeQuickReply(exchangeId: string, action: QuickReplyAction) {
@@ -569,6 +616,9 @@ export class AdminService {
         workflowId:
           process.env.DIDIT_WORKFLOW_ID || process.env.DIDIT_KYC_WORKFLOW_ID,
         telegramChannelUrl: this.getDefaultTelegramChannelUrl(),
+        supportContactUsername: this.getDefaultSupportContactUsername(),
+        aboutUrl: this.getDefaultAboutUrl(),
+        aboutLabel: this.getDefaultAboutLabel(),
         transactionMinCommission: this.getDefaultTransactionMinCommission(),
         amlCheckCost: this.getDefaultAmlCheckCost(),
         exchangeWorkStartTime: this.getDefaultExchangeWorkStartTime(),
@@ -598,6 +648,9 @@ export class AdminService {
     webhookSecret?: string;
     workflowId?: string;
     telegramChannelUrl?: string | null;
+    supportContactUsername?: string | null;
+    aboutUrl?: string | null;
+    aboutLabel?: string | null;
     transactionMinCommission?: number | string | null;
     amlCheckCost?: number | string | null;
     exchangeWorkStartTime?: string | null;
@@ -605,6 +658,9 @@ export class AdminService {
     exchangeWorkTimeZone?: string | null;
   }) {
     const hasTelegramChannelUrl = dto.telegramChannelUrl !== undefined;
+    const hasSupportContactUsername = dto.supportContactUsername !== undefined;
+    const hasAboutUrl = dto.aboutUrl !== undefined;
+    const hasAboutLabel = dto.aboutLabel !== undefined;
     const hasTransactionMinCommission =
       dto.transactionMinCommission !== undefined;
     const transactionMinCommission = hasTransactionMinCommission
@@ -645,6 +701,10 @@ export class AdminService {
         workflowId: dto.workflowId || null,
         telegramChannelUrl:
           dto.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
+        supportContactUsername:
+          dto.supportContactUsername || this.getDefaultSupportContactUsername(),
+        aboutUrl: dto.aboutUrl || this.getDefaultAboutUrl(),
+        aboutLabel: this.normalizeLabel(dto.aboutLabel, this.getDefaultAboutLabel()),
         transactionMinCommission,
         amlCheckCost,
         exchangeWorkStartTime,
@@ -659,6 +719,25 @@ export class AdminService {
           ? {
               telegramChannelUrl:
                 dto.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
+            }
+          : {}),
+        ...(hasSupportContactUsername
+          ? {
+              supportContactUsername:
+                dto.supportContactUsername || this.getDefaultSupportContactUsername(),
+            }
+          : {}),
+        ...(hasAboutUrl
+          ? {
+              aboutUrl: dto.aboutUrl || this.getDefaultAboutUrl(),
+            }
+          : {}),
+        ...(hasAboutLabel
+          ? {
+              aboutLabel: this.normalizeLabel(
+                dto.aboutLabel,
+                this.getDefaultAboutLabel(),
+              ),
             }
           : {}),
         ...(hasTransactionMinCommission ? { transactionMinCommission } : {}),
@@ -676,6 +755,10 @@ export class AdminService {
     return {
       telegramChannelUrl:
         config.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
+      supportContactUsername:
+        config.supportContactUsername || this.getDefaultSupportContactUsername(),
+      aboutUrl: config.aboutUrl || this.getDefaultAboutUrl(),
+      aboutLabel: config.aboutLabel || this.getDefaultAboutLabel(),
       transactionMinCommission: config.transactionMinCommission || 0,
       amlCheckCost: config.amlCheckCost || 0,
       exchangeWorkStartTime:
@@ -749,7 +832,50 @@ export class AdminService {
         : configured;
     }
 
-    return "https://t.me/ex88ru";
+    return DEFAULT_TELEGRAM_CHANNEL_URL;
+  }
+
+  private getDefaultSupportContactUsername() {
+    const configured =
+      process.env.SUPPORT_CONTACT_USERNAME || process.env.SUPPORT_CONTACT;
+
+    return this.normalizeTelegramUsername(configured || DEFAULT_SUPPORT_CONTACT_USERNAME);
+  }
+
+  private normalizeTelegramUsername(value: string | null | undefined) {
+    const candidate = (value || "").trim();
+
+    if (!candidate) {
+      return DEFAULT_SUPPORT_CONTACT_USERNAME;
+    }
+
+    const withoutUrl = candidate.replace(/^https?:\/\/t\.me\//i, "");
+    const withoutAt = withoutUrl.replace(/^@/, "");
+
+    if (!withoutAt) {
+      return DEFAULT_SUPPORT_CONTACT_USERNAME;
+    }
+
+    return `@${withoutAt}`;
+  }
+
+  private getDefaultAboutUrl() {
+    return (
+      process.env.ABOUT_URL ||
+      process.env.ABOUT_LINK_URL ||
+      this.getDefaultTelegramChannelUrl() ||
+      DEFAULT_ABOUT_URL
+    );
+  }
+
+  private getDefaultAboutLabel() {
+    return this.normalizeLabel(process.env.ABOUT_LABEL, DEFAULT_ABOUT_LABEL);
+  }
+
+  private normalizeLabel(value: string | null | undefined, fallback: string) {
+    const candidate = (value || "").trim();
+
+    return candidate || fallback;
   }
 
   private getDefaultTransactionMinCommission() {

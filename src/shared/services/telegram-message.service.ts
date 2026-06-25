@@ -7,6 +7,12 @@ import {
   TEXT_STATUS_PAYOUT,
 } from "src/shared/constants/telegram-messages";
 import { TELEGRAM_MESSAGE_CATALOG } from "src/shared/texts/telegram-catalog";
+import {
+  DEFAULT_ABOUT_LABEL,
+  DEFAULT_ABOUT_URL,
+  DEFAULT_SUPPORT_CONTACT_USERNAME,
+  DEFAULT_TELEGRAM_CHANNEL_URL,
+} from "src/shared/constants/project-config";
 
 type TemplateVariables = Record<string, string | number | undefined | null>;
 export type TelegramLanguage = "ru" | "en" | "th" | "zh";
@@ -86,6 +92,18 @@ export class TelegramMessageService {
       "SUPPORT_QUICK_REPLY_KYC_BUTTON",
       "USER_NOT_VERIFIED_NOTICE",
       "ERROR_MESSAGE",
+      "START_MESSAGE",
+      "ABOUT_MESSAGE",
+      "EXCHANGE_RATES_MESSAGE",
+      "SUPPORT_WORKING_HOURS_OFFLINE",
+      "EXCHANGE_CREATED_USER_OFF_HOURS",
+      "TRANSACTION_CREATED_USER_OFF_HOURS",
+      "SUPPORT_ADMIN_OFFHOURS_EXCHANGE_NOTICE",
+      "SUPPORT_ADMIN_OFFHOURS_TRANSACTION_NOTICE",
+      "SUPPORT_MINI_APP_MESSAGE_TITLE",
+      "SUPPORT_TRANSACTION_LABEL",
+      "SUPPORT_ATTACHMENT_FALLBACK",
+      "SUPPORT_TOPIC_REPLY_HINT",
     ];
 
     await Promise.all(
@@ -426,6 +444,39 @@ export class TelegramMessageService {
     return this.render("TRANSACTION_CREATED_USER", params, language);
   }
 
+  async exchangeCreatedUserOffHours(
+    params: {
+      exchangeId: string;
+      fromAmount: number;
+      fromCurrency: string;
+      toAmount: number;
+      toCurrency: string;
+      status: string;
+      workStart: string;
+      workEnd: string;
+      workTimeZone: string;
+    },
+    language?: string,
+  ) {
+    return this.render("SUPPORT_WORKING_HOURS_OFFLINE", params, language);
+  }
+
+  async transactionCreatedUserOffHours(
+    params: {
+      transactionId: string;
+      amount: number;
+      currencyFrom: string;
+      currencyTo: string;
+      status: string;
+      workStart: string;
+      workEnd: string;
+      workTimeZone: string;
+    },
+    language?: string,
+  ) {
+    return this.render("SUPPORT_WORKING_HOURS_OFFLINE", params, language);
+  }
+
   async qrPaymentCaption(language?: string) {
     return this.render("QR_PAYMENT_CAPTION", {}, language);
   }
@@ -532,6 +583,14 @@ export class TelegramMessageService {
     return this.render(`MENU_BUTTON_${key}`, {}, language);
   }
 
+  async renderTemplate(
+    key: string,
+    variables: TemplateVariables = {},
+    language?: string,
+  ) {
+    return this.render(key, variables, language);
+  }
+
   private async render(
     key: string,
     variables: TemplateVariables = {},
@@ -555,10 +614,49 @@ export class TelegramMessageService {
       fallback;
 
     return this.interpolate(text, {
+      ...(await this.getProjectConfigVariables()),
       titleApp: process.env.TITLE_APP || "наш сервис",
-      telegramChannelApp: process.env.TELEGRAM_CHANEL_APP || "",
       ...variables,
     });
+  }
+
+  private async getProjectConfigVariables(): Promise<TemplateVariables> {
+    const config = await this.prisma.diditConfig
+      .findUnique({
+        where: { id: "default" },
+        select: {
+          telegramChannelUrl: true,
+          supportContactUsername: true,
+          aboutUrl: true,
+          aboutLabel: true,
+          exchangeWorkStartTime: true,
+          exchangeWorkEndTime: true,
+          exchangeWorkTimeZone: true,
+        },
+      })
+      .catch(() => null);
+
+    return {
+      telegramChannelApp: this.formatTelegramHandle(
+        config?.telegramChannelUrl || DEFAULT_TELEGRAM_CHANNEL_URL,
+      ),
+      supportContact: this.formatTelegramHandle(
+        config?.supportContactUsername || DEFAULT_SUPPORT_CONTACT_USERNAME,
+      ),
+      aboutUrl: config?.aboutUrl || DEFAULT_ABOUT_URL,
+      aboutLabel: config?.aboutLabel || DEFAULT_ABOUT_LABEL,
+      workStart: config?.exchangeWorkStartTime || "10:00",
+      workEnd: config?.exchangeWorkEndTime || "23:30",
+      workTimeZone: config?.exchangeWorkTimeZone || "UTC+7",
+    };
+  }
+
+  private formatTelegramHandle(value: string) {
+    const candidate = (value || "").trim();
+    const withoutUrl = candidate.replace(/^https?:\/\/t\.me\//i, "");
+    const withoutAt = withoutUrl.replace(/^@/, "");
+
+    return withoutAt ? `@${withoutAt}` : "";
   }
 
   private interpolate(template: string, variables: TemplateVariables) {

@@ -18,10 +18,15 @@ import { UserService } from "src/user/user.service";
 import { Context, Telegraf } from "telegraf";
 import { TelegramService } from "./telegram.service";
 import { SupportChatService } from "src/support-chat/support-chat.service";
-import { SUPPORT_CHAT_TEXT } from "src/support-chat/support-chat.constants";
 import { STATUS_EXCHANGE } from "@prisma/client";
 import { ExchangeService } from "src/exchange/exchange.service";
 import { RatesService } from "src/rates/rates.service";
+import {
+  DEFAULT_ABOUT_LABEL,
+  DEFAULT_ABOUT_URL,
+  DEFAULT_SUPPORT_CONTACT_USERNAME,
+  DEFAULT_TELEGRAM_CHANNEL_URL,
+} from "src/shared/constants/project-config";
 
 type StartContext = Context & {
   payload?: string;
@@ -249,7 +254,7 @@ export class TelegramUpdate implements OnModuleInit {
     return "rates" as const;
   }
 
-  @Action(["menu_about", "menu_referral", "menu_requests"])
+  @Action("menu_referral")
   async onMenuPlaceholder(@Ctx() ctx: Context) {
     if ("answerCbQuery" in ctx) {
       const language = ctx.from
@@ -261,31 +266,133 @@ export class TelegramUpdate implements OnModuleInit {
     }
   }
 
-  @Action("menu_exchange_rate")
-  async onMenuExchangeRate(@Ctx() ctx: Context) {
-    const language = ctx.from
-      ? await this.getTelegramLanguage(ctx.from.id.toString())
-      : undefined;
-    const rates = await this.ratesService.getRates();
-    const text = rates.length
-      ? rates
-          .map((rate) => {
-            const fromAmount = rate.rateFromAmount || rate.fromRate || "1";
-            const toAmount = rate.rateToAmount || rate.toRate || rate.fromRate;
+  @Action("menu_requests")
+  async onMenuRequests(@Ctx() ctx: Context) {
+    if (!ctx.from) return;
 
-            return `[${fromAmount} ${rate.fromCurrency} / ${toAmount} ${rate.toCurrency}]`;
-          })
-          .join("\n")
-      : "Курсы валют пока не настроены";
+    const user = await this.userService.findOrCreateUser(
+      ctx.from.id.toString(),
+      ctx.from.username,
+    );
+    const text = await this.supportChatService.getOperatorAutoReply(
+      user.telegramLanguage,
+    );
 
     await ctx.answerCbQuery?.();
+    await this.supportChatService.sendAdminQuickReply(user.id, text);
+  }
 
-    if (ctx.from) {
-      await ctx.telegram.sendMessage(ctx.from.id, text, {
-        parse_mode: "HTML",
-        disable_web_page_preview: true,
-      } as any);
-    }
+  @Action("menu_about")
+  async onMenuAbout(@Ctx() ctx: Context) {
+    if (!ctx.from) return;
+
+    const user = await this.userService.findOrCreateUser(
+      ctx.from.id.toString(),
+      ctx.from.username,
+    );
+
+    await ctx.answerCbQuery?.();
+    await this.supportChatService.sendAdminQuickReply(
+      user.id,
+      await this.buildAboutText(user.telegramLanguage),
+    );
+  }
+
+  @Action("menu_exchange_rate")
+  async onMenuExchangeRate(@Ctx() ctx: Context) {
+    if (!ctx.from) return;
+
+    const user = await this.userService.findOrCreateUser(
+      ctx.from.id.toString(),
+      ctx.from.username,
+    );
+
+    await ctx.answerCbQuery?.();
+    await this.supportChatService.sendAdminQuickReply(
+      user.id,
+      await this.buildExchangeRatesText(user.telegramLanguage),
+    );
+  }
+
+  private async buildExchangeRatesText(language?: string) {
+    const rates = await this.ratesService.getRates();
+
+    return this.telegramMessageService.renderTemplate(
+      "EXCHANGE_RATES_MESSAGE",
+      {
+        rubThb: this.findRatePair(rates, "RUB", "THB"),
+        usdThb: this.findRatePair(rates, "USD", "THB"),
+      },
+      language,
+    );
+  }
+
+  private findRatePair(rates: any[], fromCurrency: string, toCurrency: string) {
+    const rate = rates.find(
+      (item) =>
+        this.normalizeCurrency(item.fromCurrency).startsWith(fromCurrency) &&
+        this.normalizeCurrency(item.toCurrency).startsWith(toCurrency),
+    );
+
+    if (!rate) return "";
+
+    const fromAmount = "1";
+    const toAmount = rate.rateToAmount || rate.toRate || rate.fromRate || "1";
+    const fromLabel =
+      fromCurrency === "RUB" ? "руб." : fromCurrency.toLowerCase();
+    const toLabel = toCurrency === "THB" ? "бата" : toCurrency.toLowerCase();
+
+    return fromAmount + " " + fromLabel + " = " + toAmount + " " + toLabel;
+  }
+
+  private normalizeCurrency(value?: string) {
+    return (value || "").trim().toUpperCase();
+  }
+
+  private async buildAboutText(language?: string) {
+    const config = await this.prisma.diditConfig.findUnique({
+      where: { id: "default" },
+      select: {
+        telegramChannelUrl: true,
+        supportContactUsername: true,
+        aboutUrl: true,
+        aboutLabel: true,
+        exchangeWorkStartTime: true,
+        exchangeWorkEndTime: true,
+        exchangeWorkTimeZone: true,
+      },
+    });
+    const channelUrl = config?.telegramChannelUrl || DEFAULT_TELEGRAM_CHANNEL_URL;
+    const aboutUrl = config?.aboutUrl || channelUrl || DEFAULT_ABOUT_URL;
+    const supportContact = this.formatTelegramHandle(
+      config?.supportContactUsername || DEFAULT_SUPPORT_CONTACT_USERNAME,
+      DEFAULT_SUPPORT_CONTACT_USERNAME,
+    );
+
+    return this.telegramMessageService.renderTemplate(
+      "ABOUT_MESSAGE",
+      {
+        greeting: language === "en" ? "Sawasdee krub🙏" : "Саватди кап🙏",
+        workStart: config?.exchangeWorkStartTime || "10:00",
+        workEnd: config?.exchangeWorkEndTime || "23:30",
+        workTimeZone: config?.exchangeWorkTimeZone || "UTC+7",
+        aboutUrl,
+        aboutLabel: config?.aboutLabel || DEFAULT_ABOUT_LABEL,
+        supportContact,
+      },
+      language,
+    );
+  }
+
+  private formatTelegramHandle(value: string, fallback: string) {
+    const candidate = (value || "").trim();
+    const withoutUrl = candidate.replace(/^https?:\/\/t\.me\//i, "");
+    const withoutAt = withoutUrl.replace(/^@/, "");
+
+    if (!withoutAt) return fallback;
+    if (withoutAt.toLowerCase() === "ex88ru") return "@ex88Ru";
+
+    return "@" + withoutAt;
   }
 
   @Action("menu_language")
@@ -737,29 +844,20 @@ export class TelegramUpdate implements OnModuleInit {
   }
 
   private async routeUserPrivateMessage(ctx: Context, message: any) {
-    if (ctx.chat?.type !== "private") {
+    if (ctx.chat?.type !== "private" || !ctx.from) {
       return;
     }
 
-    const topic = await this.prisma.userSupportTopic.findFirst({
-      where: {
-        telegramId: ctx.from!.id.toString(),
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-    });
-
-    if (!topic) {
-      return;
-    }
-
-    await this.telegramService.copyMessage(
-      topic.adminChatId,
-      ctx.chat.id,
-      message.message_id,
-      topic.messageThreadId,
+    const user = await this.userService.findOrCreateUser(
+      ctx.from.id.toString(),
+      ctx.from.username,
     );
+
+    await this.supportChatService.forwardUserTelegramMessage(user.id, {
+      sourceChatId: ctx.chat.id,
+      messageId: message.message_id,
+      text: getMessageText(message),
+    });
   }
 }
 
@@ -772,5 +870,5 @@ const getMessageText = (message: any) => {
     return message.caption;
   }
 
-  return SUPPORT_CHAT_TEXT.TELEGRAM.ATTACHMENT_FALLBACK;
+  return "";
 };
