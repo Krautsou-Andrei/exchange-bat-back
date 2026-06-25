@@ -158,6 +158,7 @@ export class AdminService {
     limit: number,
     filters?: {
       id?: string;
+      search?: string;
       telegramId?: string;
       username?: string;
       firstName?: string;
@@ -462,25 +463,31 @@ export class AdminService {
     );
 
     if (action !== "QR") {
-      const keyboard =
-        action === "KYC"
-          ? [
+      if (action === "KYC") {
+        const kycUrl = this.getKycUrl();
+        const buttonText = await this.telegramMessageService.supportQuickReplyKycButton(
+          exchange.user.telegramLanguage,
+        );
+
+        await this.supportChatService.sendAdminQuickReply(
+          exchange.userId,
+          text,
+          undefined,
+          {
+            supportMessageText: `${text}\n\n${buttonText}: ${kycUrl}`,
+            userKeyboard: [
               [
                 {
-                  text: await this.telegramMessageService.supportQuickReplyKycButton(
-                    exchange.user.telegramLanguage,
-                  ),
-                  web_app: { url: this.getKycUrl() },
+                  text: buttonText,
+                  web_app: { url: kycUrl },
                 },
               ],
-            ]
-          : undefined;
-
-      await this.supportChatService.sendAdminQuickReply(
-        exchange.userId,
-        text,
-        keyboard,
-      );
+            ],
+          },
+        );
+      } else {
+        await this.supportChatService.sendAdminQuickReply(exchange.userId, text);
+      }
     }
 
     if (action === "QR") {
@@ -528,25 +535,31 @@ export class AdminService {
       transaction.user.telegramLanguage,
     );
 
-    const keyboard =
-      action === "KYC"
-        ? [
+    if (action === "KYC") {
+      const kycUrl = this.getKycUrl();
+      const buttonText = await this.telegramMessageService.supportQuickReplyKycButton(
+        transaction.user.telegramLanguage,
+      );
+
+      await this.supportChatService.sendAdminQuickReply(
+        transaction.userId,
+        text,
+        undefined,
+        {
+          supportMessageText: `${text}\n\n${buttonText}: ${kycUrl}`,
+          userKeyboard: [
             [
               {
-                text: await this.telegramMessageService.supportQuickReplyKycButton(
-                  transaction.user.telegramLanguage,
-                ),
-                url: this.getKycUrl(),
+                text: buttonText,
+                web_app: { url: kycUrl },
               },
             ],
-          ]
-        : undefined;
-
-    await this.supportChatService.sendAdminQuickReply(
-      transaction.userId,
-      text,
-      keyboard,
-    );
+          ],
+        },
+      );
+    } else {
+      await this.supportChatService.sendAdminQuickReply(transaction.userId, text);
+    }
 
     if (action === "WAIT_RECEIPT") {
       await this.prisma.transaction.update({

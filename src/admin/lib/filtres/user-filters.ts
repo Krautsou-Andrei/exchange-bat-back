@@ -10,6 +10,7 @@ import {
 
 export const userFilters = (filters?: {
   id?: string;
+  search?: string;
   telegramId?: string;
   username?: string;
   firstName?: string;
@@ -32,6 +33,14 @@ export const userFilters = (filters?: {
 }) => {
   const userFilters: Prisma.UserWhereInput = {
     ...(filters?.id ? { id: { contains: filters.id } } : {}),
+    ...(filters?.search
+      ? {
+          OR: [
+            { telegramId: { contains: filters.search } },
+            { username: { contains: filters.search, mode: "insensitive" as const } },
+          ],
+        }
+      : {}),
     ...(filters?.telegramId ? { telegramId: { contains: filters.telegramId } } : {}),
     ...(filters?.username
       ? { username: { contains: filters.username, mode: "insensitive" as const } }

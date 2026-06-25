@@ -305,6 +305,7 @@ export class NotificationService {
               fromCurrency: exchange.fromCurrency,
               toAmount: exchange.toAmount,
               toCurrency: exchange.toCurrency,
+              rate: exchange.rate,
               status: exchange.statusExchange,
             },
             language,

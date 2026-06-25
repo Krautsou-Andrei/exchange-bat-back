@@ -391,6 +391,7 @@ export class TelegramMessageService {
       fromCurrency: string;
       toAmount: number;
       toCurrency: string;
+      rate?: string | null;
       status: string;
     },
     language?: string,

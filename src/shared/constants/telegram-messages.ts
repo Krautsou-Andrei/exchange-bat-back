@@ -202,6 +202,7 @@ ID: <code>{{exchangeId}}</code>
 
 Отдаете: {{fromAmount}} {{fromCurrency}}
 Получаете: {{toAmount}} {{toCurrency}}
+Курс:  {{rate}}
 Статус: {{status}}
 
 Оператор свяжется с вами здесь через бота в течение 5 минут.`,
@@ -210,6 +211,7 @@ ID: <code>{{exchangeId}}</code>
 
 You send: {{fromAmount}} {{fromCurrency}}
 You receive: {{toAmount}} {{toCurrency}}
+Rate:  {{rate}} 
 Status: {{status}}
 
 An operator will contact you here through the bot within 5 minutes.`,
@@ -218,6 +220,7 @@ ID: <code>{{exchangeId}}</code>
 
 คุณส่ง: {{fromAmount}} {{fromCurrency}}
 คุณได้รับ: {{toAmount}} {{toCurrency}}
+อัตรา:  {{rate}} 
 สถานะ: {{status}}
 
 เจ้าหน้าที่จะติดต่อคุณที่นี่ผ่านบอทภายใน 5 นาที`,
@@ -226,6 +229,7 @@ ID: <code>{{exchangeId}}</code>
 
 您支付: {{fromAmount}} {{fromCurrency}}
 您获得: {{toAmount}} {{toCurrency}}
+汇率: {{rate}}
 状态: {{status}}
 
 客服将在 5 分钟内通过此机器人联系您。`,

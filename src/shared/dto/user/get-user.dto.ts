@@ -11,6 +11,9 @@ export class GetUsersDto {
   id?: string;
 
   @IsOptional()
+  search?: string;
+
+  @IsOptional()
   telegramId?: string;
 
   @IsOptional()

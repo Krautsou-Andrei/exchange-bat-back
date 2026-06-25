@@ -98,6 +98,7 @@ export class AdminController {
   async getAllUsesrs(@Query() query: GetUsersDto) {
     const filter = {
       id: query.id?.toString(),
+      search: query.search?.toString(),
       telegramId: query.telegramId?.toString(),
       username: query.username?.toString(),
       firstName: query.firstName?.toString(),

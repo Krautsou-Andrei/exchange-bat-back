@@ -19,6 +19,14 @@ import {
 import { SupportChatGateway } from "./support-chat.gateway";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 
+type SendAdminQuickReplyOptions = {
+  topicText?: string;
+  userText?: string;
+  supportMessageText?: string;
+  topicKeyboard?: InlineKeyboardButton[][];
+  userKeyboard?: InlineKeyboardButton[][];
+};
+
 @Injectable()
 export class SupportChatService {
   constructor(
@@ -242,6 +250,7 @@ export class SupportChatService {
     userId: string,
     text: string,
     keyboard?: InlineKeyboardButton[][],
+    options?: SendAdminQuickReplyOptions,
   ) {
     const user = await this.assertUser(userId);
 
@@ -250,16 +259,21 @@ export class SupportChatService {
     }
 
     const topic = await this.getOrCreateTopic(user);
+    const topicText = options?.topicText ?? text;
+    const userText = options?.userText ?? text;
+    const supportMessageText = options?.supportMessageText ?? text;
+    const topicKeyboard = options?.topicKeyboard ?? keyboard;
+    const userKeyboard = options?.userKeyboard ?? keyboard;
     const { sentMessage: sentThreadMessage, topic: freshTopic } =
-      await this.sendMessageToTopic(user, topic, text, keyboard);
+      await this.sendMessageToTopic(user, topic, topicText, topicKeyboard);
 
-    await this.telegramService.sendMessageUser(user.telegramId, text, keyboard);
+    await this.telegramService.sendMessageUser(user.telegramId, userText, userKeyboard);
 
     const message = await this.prisma.supportMessage.create({
       data: {
         userId: user.id,
         telegramId: user.telegramId,
-        text,
+        text: supportMessageText,
         source: SUPPORT_MESSAGE_SOURCE.ADMIN,
         telegramMessageId: sentThreadMessage.message_id,
         adminChatId: freshTopic.adminChatId,
@@ -502,9 +516,13 @@ export class SupportChatService {
       throw new BadRequestException(SUPPORT_CHAT_TEXT.ERRORS.NO_ADMIN_CHAT_ID);
     }
 
-    const existingTopic = await this.prisma.userSupportTopic.findFirst({
-      where: { userId: user.id, adminChatId },
-      orderBy: { createdAt: "desc" },
+    const existingTopic = await this.prisma.userSupportTopic.findUnique({
+      where: {
+        adminChatId_userId: {
+          adminChatId,
+          userId: user.id,
+        },
+      },
     });
 
     if (existingTopic) {
