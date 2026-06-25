@@ -339,8 +339,8 @@ export class TelegramUpdate implements OnModuleInit {
     const fromAmount = "1";
     const toAmount = rate.rateToAmount || rate.toRate || rate.fromRate || "1";
     const fromLabel =
-      fromCurrency === "RUB" ? "RUB." : fromCurrency.toLowerCase();
-    const toLabel = toCurrency === "THB" ? "THB" : toCurrency.toLowerCase();
+      fromCurrency === "RUB" ? "RUB" : fromCurrency
+    const toLabel = toCurrency === "THB" ? "THB" : toCurrency;
 
     return fromAmount + " " + fromLabel + " = " + toAmount + " " + toLabel;
   }
