@@ -337,9 +337,11 @@ export class TelegramUpdate implements OnModuleInit {
     if (!rate) return "";
 
     const fromAmount = "1";
-    const toAmount = rate.rateToAmount || rate.toRate || rate.fromRate || "1";
-    const fromLabel =
-      fromCurrency === "RUB" ? "RUB" : fromCurrency
+    const toAmount =
+      fromCurrency === "RUB"
+        ? rate.rateFromAmount || rate.fromRate || "1"
+        : rate.rateToAmount || rate.toRate || "1";
+    const fromLabel = fromCurrency === "RUB" ? "RUB" : fromCurrency;
     const toLabel = toCurrency === "THB" ? "THB" : toCurrency;
 
     return fromAmount + " " + fromLabel + " = " + toAmount + " " + toLabel;
@@ -362,7 +364,8 @@ export class TelegramUpdate implements OnModuleInit {
         exchangeWorkTimeZone: true,
       },
     });
-    const channelUrl = config?.telegramChannelUrl || DEFAULT_TELEGRAM_CHANNEL_URL;
+    const channelUrl =
+      config?.telegramChannelUrl || DEFAULT_TELEGRAM_CHANNEL_URL;
     const aboutUrl = config?.aboutUrl || channelUrl || DEFAULT_ABOUT_URL;
     const supportContact = this.formatTelegramHandle(
       config?.supportContactUsername || DEFAULT_SUPPORT_CONTACT_USERNAME,

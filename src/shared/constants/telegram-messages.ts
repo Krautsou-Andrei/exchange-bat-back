@@ -539,7 +539,9 @@ Need baht? Message {{supportContact}}.`,
 
 🌴 Чем больше сумма обмена, тем выгоднее курс
 
-Для какой суммы Вам сделать расчет?`,
+Для какой суммы Вам сделать расчет?
+
+Напишите в чат и оператор подключится и рассчитает для Вас.`,
     textEn: `Ex88 exchange rates in Thailand:
 
 🇷🇺 {{rubThb}}
@@ -547,7 +549,9 @@ Need baht? Message {{supportContact}}.`,
 
 🌴 The larger the exchange amount, the better the rate
 
-What amount should we calculate for you?`,
+What amount should we calculate for you?
+
+Write in the chat, and an operator will join and calculate it for you.`,
     textTh: `อัตราแลกเปลี่ยน Ex88 ในประเทศไทย:
 
 🇷🇺 {{rubThb}}
