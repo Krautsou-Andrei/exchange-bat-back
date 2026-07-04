@@ -666,6 +666,13 @@ Write in the chat, and an operator will join and calculate it for you.`,
 
 ⚠️ 用户在非工作时间提交了转账申请。工作时间：{{workStart}}-{{workEnd}} ({{workTimeZone}})。`,
   },
+  SUPPORT_OPERATOR_ON_WAY: {
+    label: "Поддержка: оператор уже в пути",
+    text: "Здравствуйте, оператор уже в пути.",
+    textEn: "Hello, an operator is already on the way.",
+    textTh: "สวัสดี เจ้าหน้าที่กำลังมาให้บริการแล้ว",
+    textZh: "您好，客服人员正在赶来。",
+  },
   SUPPORT_MINI_APP_MESSAGE_TITLE: {
     label: "Поддержка: заголовок сообщения из mini app",
     text: "Сообщение из мини-аппа",

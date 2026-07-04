@@ -12,6 +12,7 @@ import {
   TEXT_STATUS_PAYOUT,
 } from "src/shared/constants/telegram-messages";
 import { TELEGRAM_MESSAGE_CATALOG } from "src/shared/texts/telegram-catalog";
+import { getStatusLabel } from "src/shared/constants/status-labels";
 import {
   DEFAULT_ABOUT_LABEL,
   DEFAULT_ABOUT_URL,
@@ -735,8 +736,27 @@ export class TelegramMessageService {
     return this.interpolate(text, {
       ...(await this.getProjectConfigVariables()),
       titleApp: process.env.TITLE_APP || "наш сервис",
-      ...variables,
+      ...this.normalizeTemplateVariables(variables, normalizedLanguage),
     });
+  }
+
+  private normalizeTemplateVariables(
+    variables: TemplateVariables,
+    language: TelegramLanguage,
+  ): TemplateVariables {
+    const normalized = { ...variables };
+
+    for (const key of ["exchangeId", "transactionId"]) {
+      if (typeof normalized[key] === "string") {
+        normalized[key] = normalized[key].slice(0, 8);
+      }
+    }
+
+    for (const key of ["status", "statusExchange", "statusPayment", "statusPayout"]) {
+      normalized[key] = getStatusLabel(normalized[key], language) as string | number | undefined | null;
+    }
+
+    return normalized;
   }
 
   private async getProjectConfigVariables(): Promise<TemplateVariables> {

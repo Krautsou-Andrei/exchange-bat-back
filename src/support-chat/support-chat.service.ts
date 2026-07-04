@@ -88,6 +88,17 @@ export class SupportChatService {
     return { success: true };
   }
 
+  async startSupport(userId: string) {
+    const user = await this.assertUser(userId);
+    const text = await this.telegramMessageService.renderTemplate(
+      "SUPPORT_OPERATOR_ON_WAY",
+      {},
+      user.telegramLanguage,
+    );
+
+    return this.sendAdminQuickReply(userId, text);
+  }
+
   async sendMessage(
     userId: string,
     dto: SendSupportMessageDto,
@@ -129,11 +140,11 @@ export class SupportChatService {
         ? "<b>" +
           escapeHtml(transactionLabel) +
           ":</b> <code>" +
-          escapeHtml(transactionId) +
+          escapeHtml(transactionId.slice(0, 8)) +
           "</code>"
         : null,
       "",
-      escapeHtml(messageText),
+      text ? escapeHtml(text) : null,
     ]
       .filter(Boolean)
       .join("\n");
@@ -143,11 +154,13 @@ export class SupportChatService {
       topic,
       messageToTelegram,
     );
-    await this.telegramService
-      .sendMessageUser(user.telegramId, `<b>${escapeHtml(messageText)}</b>`)
-      .catch((error) => {
-        console.error("Failed to send support message echo to user", error);
-      });
+    if (text) {
+      await this.telegramService
+        .sendMessageUser(user.telegramId, `<b>${escapeHtml(text)}</b>`)
+        .catch((error) => {
+          console.error("Failed to send support message echo to user", error);
+        });
+    }
 
     const message = await this.prisma.supportMessage.create({
       data: {

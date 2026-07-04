@@ -36,6 +36,11 @@ export class SupportChatController {
     return this.supportChatService.markAdminMessagesRead(req.currentUser.id);
   }
 
+  @Post("start")
+  startSupport(@Req() req: RequestWithCurrentUser) {
+    return this.supportChatService.startSupport(req.currentUser.id);
+  }
+
   @Post("messages")
   @UseInterceptors(FileInterceptor("file"))
   sendMessage(

@@ -1,0 +1,51 @@
+import { STATUS_EXCHANGE } from "@prisma/client";
+
+type StatusLanguage = "ru" | "en" | "th" | "zh";
+
+const STATUS_LABELS: Record<STATUS_EXCHANGE, Record<StatusLanguage, string>> = {
+  [STATUS_EXCHANGE.IN_PROGRESS]: {
+    ru: "В обработке", en: "In progress", th: "กำลังดำเนินการ", zh: "处理中",
+  },
+  [STATUS_EXCHANGE.WAIT_BANK]: {
+    ru: "Ожидание банка", en: "Waiting for bank", th: "รอธนาคาร", zh: "等待银行",
+  },
+  [STATUS_EXCHANGE.OK]: {
+    ru: "Завершено", en: "Completed", th: "เสร็จสิ้น", zh: "已完成",
+  },
+  [STATUS_EXCHANGE.HOLD]: {
+    ru: "На удержании", en: "On hold", th: "ระงับชั่วคราว", zh: "暂停",
+  },
+  [STATUS_EXCHANGE.CANCELED]: {
+    ru: "Отменено", en: "Canceled", th: "ยกเลิกแล้ว", zh: "已取消",
+  },
+  [STATUS_EXCHANGE.ERROR_ANTIFRAUD]: {
+    ru: "Отклонено антифродом",
+    en: "Rejected by antifraud",
+    th: "ถูกปฏิเสธโดยระบบป้องกันการฉ้อโกง",
+    zh: "被反欺诈系统拒绝",
+  },
+  [STATUS_EXCHANGE.ERROR_BANK]: {
+    ru: "Ошибка банка", en: "Bank error", th: "ข้อผิดพลาดของธนาคาร", zh: "银行错误",
+  },
+  [STATUS_EXCHANGE.REFUND_REQUESTED]: {
+    ru: "Запрошен возврат", en: "Refund requested", th: "ขอคืนเงินแล้ว", zh: "已申请退款",
+  },
+  [STATUS_EXCHANGE.REFUNDED]: {
+    ru: "Возвращено", en: "Refunded", th: "คืนเงินแล้ว", zh: "已退款",
+  },
+  [STATUS_EXCHANGE.ERROR_INIT]: {
+    ru: "Ошибка инициализации",
+    en: "Initialization error",
+    th: "ข้อผิดพลาดในการเริ่มต้น",
+    zh: "初始化错误",
+  },
+  [STATUS_EXCHANGE.TIMEOUT]: {
+    ru: "Время ожидания истекло", en: "Timed out", th: "หมดเวลารอ", zh: "等待超时",
+  },
+};
+
+export function getStatusLabel(status: unknown, language: StatusLanguage) {
+  return typeof status === "string" && status in STATUS_LABELS
+    ? STATUS_LABELS[status as STATUS_EXCHANGE][language]
+    : status;
+}
