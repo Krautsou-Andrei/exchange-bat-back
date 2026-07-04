@@ -319,12 +319,27 @@ ID: <code>{{transactionId}}</code>
     textTh: "ตอนนี้เราออฟไลน์อยู่🙏 เวลาทำการของเราคือ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})",
     textZh: "我们现在不在线🙏 工作时间为 {{workStart}} 至 {{workEnd}} ({{workTimeZone}})。",
   },
+  PAYMENT_RECEIVED_ADMIN_ORDER: {
+    label: "Админу: короткий номер полученного платежа",
+    text: "Номер заказа: <code>{{orderNumber}}</code>",
+    textEn: "Order number: <code>{{orderNumber}}</code>",
+  },
   QR_PAYMENT_CAPTION: {
     label: "Подпись к QR для оплаты",
     text: "QR для оплаты обмена",
     textEn: "QR code for exchange payment",
     textTh: "QR สำหรับชำระเงินแลกเปลี่ยน",
     textZh: "兑换付款二维码",
+  },
+  QR_ADMIN_SENT_NOTICE: {
+    label: "Админу: QR отправлен клиенту",
+    text: "✅ QR отправлен клиенту.",
+    textEn: "✅ The QR code was sent to the client.",
+  },
+  QR_ADMIN_FAILED_NOTICE: {
+    label: "Админу: ошибка отправки QR",
+    text: "❌ QR не отправлен клиенту. Ошибка: {{error}}",
+    textEn: "❌ The QR code was not sent to the client. Error: {{error}}",
   },
   SUPPORT_QUICK_REPLY_HELLO: {
     label: "Быстрый ответ: оператор в пути",
@@ -374,6 +389,26 @@ ID: <code>{{transactionId}}</code>
     textEn: "Thank you for the exchange.",
     textTh: "ขอบคุณสำหรับการแลกเปลี่ยน",
     textZh: "感谢您的兑换。",
+  },
+  SUPPORT_QUICK_REPLY_CANCEL: {
+    label: "Пользователю: обмен отменён",
+    text: "Обмен отменён. Если у вас остались вопросы, напишите оператору.",
+    textEn: "The exchange has been canceled. If you have any questions, contact the operator.",
+  },
+  SUPPORT_QUICK_REPLY_FAREWELL_1: {
+    label: "Прощальное сообщение 1",
+    text: "Спасибо, что выбрали нас! Будем рады помочь снова.",
+    textEn: "Thank you for choosing us! We will be happy to help again.",
+  },
+  SUPPORT_QUICK_REPLY_FAREWELL_2: {
+    label: "Прощальное сообщение 2",
+    text: "Благодарим за доверие. Хорошего дня!",
+    textEn: "Thank you for your trust. Have a great day!",
+  },
+  SUPPORT_QUICK_REPLY_FAREWELL_3: {
+    label: "Прощальное сообщение 3",
+    text: "Обращайтесь снова — мы всегда на связи.",
+    textEn: "Come back anytime — we are always here to help.",
   },
   UPDATE_USER_MESSAGE_PAYOUT: {
     label: "Статус выплаты",
@@ -465,70 +500,40 @@ ID: <code>{{transactionId}}</code>
   },
   ABOUT_MESSAGE: {
     label: "Меню: текст О нас",
-    text: `{{greeting}}
+    text: `
+Саватди кап🙏
 
 Мы - лицензированная компания по обмену валюты в Таиланде.
 
 ✅Пополняем банковские аккаунты
 ✅Пополняем любые электронные кошельки
-✅Оплачиваем любые счета и покупки в Таиланде
+✅оплачиваем любые счета и покупки в Таиланде
 ✅Выдаем наличные через банкоматы💲
 
 Для крупных сумм возможна встреча в офисе в Бангкоке🟦
 
-Режим работы с {{workStart}} до {{workEnd}} ({{workTimeZone}})🌴
+Режим работы с 10-00 до 23-00🌴
 
-Актуальные курсы обмена всегда здесь: {{aboutLabel}} -> {{aboutUrl}}
+Актуальные курсы обмена всегда в нашем официальном канале <a href="https://t.me/ex88ru/3">@ex88ru</a>, подпишитесь🌴
 
-Нужны баты? Пишите {{supportContact}}.`,
-    textEn: `{{greeting}}
+Нужны баты? Пиши @usdbkk
+`,
+    textEn: `Sawatdee khrap 🙏
 
 We are a licensed currency exchange company in Thailand.
 
-✅Top up bank accounts
-✅Top up any e-wallets
-✅Pay bills and purchases in Thailand
-✅Issue cash through ATMs💲
+✅ We top up bank accounts
+✅ We top up any e-wallets
+✅ We pay for any bills and purchases in Thailand
+✅ We provide cash withdrawals via ATMs 💲
 
-For large amounts, a meeting in our Bangkok office is possible🟦
+For large amounts, we can meet at our office in Bangkok 🟦
 
-Working hours: {{workStart}} to {{workEnd}} ({{workTimeZone}})🌴
+Business hours: 10:00 AM – 11:00 PM 🌴
 
-Current exchange rates are always here: {{aboutLabel}} -> {{aboutUrl}}
+Current exchange rates are always available on our official channel <a href="https://t.me/ex88ru/3">@ex88ru</a> — subscribe now 🌴
 
-Need baht? Message {{supportContact}}.`,
-    textTh: `{{greeting}}
-
-เราเป็นบริษัทแลกเปลี่ยนเงินตราที่ได้รับอนุญาตในประเทศไทย
-
-✅เติมเงินบัญชีธนาคาร
-✅เติมเงินกระเป๋าเงินอิเล็กทรอนิกส์
-✅ชำระบิลและการซื้อสินค้าในประเทศไทย
-✅จ่ายเงินสดผ่านตู้ ATM💲
-
-สำหรับยอดจำนวนมาก สามารถนัดพบที่สำนักงานในกรุงเทพฯ ได้🟦
-
-เวลาทำการ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})🌴
-
-อัตราแลกเปลี่ยนปัจจุบันอยู่ที่นี่เสมอ: {{aboutLabel}} -> {{aboutUrl}}
-
-ต้องการบาท? เขียนถึง {{supportContact}}`,
-    textZh: `{{greeting}}
-
-我们是在泰国持牌的货币兑换公司。
-
-✅充值银行账户
-✅充值各类电子钱包
-✅支付泰国账单和购物
-✅通过 ATM 提供现金💲
-
-大额兑换可在曼谷办公室见面办理🟦
-
-工作时间：{{workStart}} 至 {{workEnd}} ({{workTimeZone}})🌴
-
-最新汇率始终在这里：{{aboutLabel}} -> {{aboutUrl}}
-
-需要泰铢？请联系 {{supportContact}}。`,
+Need Baht? Message @usdbkk`,
   },
   EXCHANGE_RATES_MESSAGE: {
     label: "Меню: текст курсов валют",

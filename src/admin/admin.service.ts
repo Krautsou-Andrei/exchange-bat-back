@@ -33,6 +33,7 @@ import { ExchangeService } from "src/exchange/exchange.service";
 import { SupportChatService } from "src/support-chat/support-chat.service";
 import { generateReferralCode } from "src/shared/lib/generate-referral-code";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
+import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 import {
   DEFAULT_ABOUT_LABEL,
   DEFAULT_ABOUT_URL,
@@ -40,7 +41,16 @@ import {
   DEFAULT_TELEGRAM_CHANNEL_URL,
 } from "src/shared/constants/project-config";
 
-type QuickReplyAction = "HELLO" | "WAIT_RECEIPT" | "THANKS" | "QR" | "KYC";
+type QuickReplyAction =
+  | "HELLO"
+  | "WAIT_RECEIPT"
+  | "THANKS"
+  | "QR"
+  | "KYC"
+  | "CANCEL"
+  | "FAREWELL_1"
+  | "FAREWELL_2"
+  | "FAREWELL_3";
 
 @Injectable()
 export class AdminService {
@@ -52,6 +62,8 @@ export class AdminService {
     private readonly supportChatService?: SupportChatService,
     @Optional()
     private readonly telegramMessageService?: TelegramMessageService,
+    @Optional()
+    private readonly telegramButtonService?: TelegramButtonService,
   ) {}
 
   async getAllAdmins() {
@@ -407,7 +419,53 @@ export class AdminService {
   }
 
   async sendExchangeQr(exchangeId: string) {
-    return this.exchangeService.sendRubQr(exchangeId);
+    const exchange = await this.prisma.exchange.findUnique({
+      where: { id: exchangeId },
+      select: { userId: true },
+    });
+
+    if (!exchange) {
+      throw new NotFoundException("Exchange with id " + exchangeId + " not found");
+    }
+
+    try {
+      const result = await this.exchangeService.sendRubQr(exchangeId);
+      await this.sendQrDeliveryNotice(exchange.userId, true);
+
+      return result;
+    } catch (error) {
+      await this.sendQrDeliveryNotice(exchange.userId, false, error);
+      throw error;
+    }
+  }
+
+  private async sendQrDeliveryNotice(
+    userId: string,
+    success: boolean,
+    sourceError?: unknown,
+  ) {
+    if (!this.supportChatService || !this.telegramMessageService) {
+      return;
+    }
+
+    const error =
+      sourceError instanceof Error ? sourceError.message : String(sourceError || "");
+    const text = await this.telegramMessageService.renderTemplate(
+      success ? "QR_ADMIN_SENT_NOTICE" : "QR_ADMIN_FAILED_NOTICE",
+      { error },
+    );
+
+    await this.supportChatService.sendAdminTopicNotice(userId, text).catch(
+      (noticeError) => {
+        console.error("Failed to send QR delivery notice to admin topic", {
+          userId,
+          message:
+            noticeError instanceof Error
+              ? noticeError.message
+              : String(noticeError),
+        });
+      },
+    );
   }
 
   async copyExchange(exchangeId: string) {
@@ -453,7 +511,7 @@ export class AdminService {
       throw new NotFoundException(`Exchange with id ${exchangeId} not found`);
     }
 
-    if (!this.supportChatService || !this.telegramMessageService) {
+    if (!this.supportChatService || !this.telegramMessageService || !this.telegramButtonService) {
       throw new BadRequestException("Quick replies are not configured");
     }
 
@@ -465,24 +523,20 @@ export class AdminService {
     if (action !== "QR") {
       if (action === "KYC") {
         const kycUrl = this.getKycUrl();
-        const buttonText = await this.telegramMessageService.supportQuickReplyKycButton(
+        const userKeyboard = await this.telegramButtonService.verificationKeyboard(
           exchange.user.telegramLanguage,
+          kycUrl,
         );
+        const buttonText = userKeyboard[0][0].text;
+        const buttonUrl = userKeyboard[0][0].web_app.url;
 
         await this.supportChatService.sendAdminQuickReply(
           exchange.userId,
           text,
           undefined,
           {
-            supportMessageText: `${text}\n\n${buttonText}: ${kycUrl}`,
-            userKeyboard: [
-              [
-                {
-                  text: buttonText,
-                  web_app: { url: kycUrl },
-                },
-              ],
-            ],
+            supportMessageText: text + "\n\n" + buttonText + ": " + buttonUrl,
+            userKeyboard,
           },
         );
       } else {
@@ -498,6 +552,13 @@ export class AdminService {
       await this.editExchange(exchangeId, {
         statusExchange: STATUS_EXCHANGE.HOLD,
         statusPayment: STATUS_EXCHANGE.HOLD,
+      });
+    }
+
+    if (action === "CANCEL") {
+      await this.editExchange(exchangeId, {
+        statusExchange: STATUS_EXCHANGE.CANCELED,
+        statusPayment: STATUS_EXCHANGE.CANCELED,
       });
     }
 
@@ -526,7 +587,7 @@ export class AdminService {
       );
     }
 
-    if (!this.supportChatService || !this.telegramMessageService) {
+    if (!this.supportChatService || !this.telegramMessageService || !this.telegramButtonService) {
       throw new BadRequestException("Quick replies are not configured");
     }
 
@@ -537,24 +598,20 @@ export class AdminService {
 
     if (action === "KYC") {
       const kycUrl = this.getKycUrl();
-      const buttonText = await this.telegramMessageService.supportQuickReplyKycButton(
+      const userKeyboard = await this.telegramButtonService.verificationKeyboard(
         transaction.user.telegramLanguage,
+        kycUrl,
       );
+      const buttonText = userKeyboard[0][0].text;
+      const buttonUrl = userKeyboard[0][0].web_app.url;
 
       await this.supportChatService.sendAdminQuickReply(
         transaction.userId,
         text,
         undefined,
         {
-          supportMessageText: `${text}\n\n${buttonText}: ${kycUrl}`,
-          userKeyboard: [
-            [
-              {
-                text: buttonText,
-                web_app: { url: kycUrl },
-              },
-            ],
-          ],
+          supportMessageText: text + "\n\n" + buttonText + ": " + buttonUrl,
+          userKeyboard,
         },
       );
     } else {

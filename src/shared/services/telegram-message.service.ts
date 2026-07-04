@@ -33,6 +33,7 @@ export class TelegramMessageService {
 
   async ensureDefaultMessages() {
     const defaults = TELEGRAM_MESSAGE_CATALOG;
+    const catalogVersionKey = "__BACKEND_CATALOG_VERSION_20260703_1__";
 
     await this.prisma.telegramMessage.createMany({
       data: defaults.map((value) => ({
@@ -46,81 +47,60 @@ export class TelegramMessageService {
       skipDuplicates: true,
     });
 
-    await Promise.all(
-      defaults.map((value) =>
-        this.prisma.telegramMessage.updateMany({
-          where: {
-            key: value.key,
-            OR: [
-              { textEn: null },
-              { textEn: value.text },
-              { textTh: null },
-              { textZh: null },
-              { label: null },
-            ],
-          },
-          data: {
-            ...(value.textEn ? { textEn: value.textEn } : {}),
-            ...(value.textTh ? { textTh: value.textTh } : {}),
-            ...(value.textZh ? { textZh: value.textZh } : {}),
-            label: value.label,
-          },
-        }),
-      ),
-    );
-
-    await this.prisma.telegramMessage.updateMany({
-      where: {
-        key: "MENU_BUTTON_REQUESTS",
-        text: { in: ["Мои заявки", "РњРѕРё Р·Р°СЏРІРєРё"] },
-      },
-      data: {
-        label: "Меню: оператор",
-        text: "Оператор",
-        textEn: "Operator",
-        textTh: "โอเปอเรเตอร์",
-        textZh: "客服",
-      },
+    const catalogVersion = await this.prisma.telegramMessage.findUnique({
+      where: { key: catalogVersionKey },
+      select: { key: true },
     });
 
-    const forceSyncedMessageKeys = [
-      "EXCHANGE_CREATED_USER",
-      "TRANSACTION_CREATED_USER",
-      "EXCHANGE_CREATED_ADMIN",
-      "TRANSACTION_CREATED_ADMIN",
-      "SUPPORT_QUICK_REPLY_KYC",
-      "SUPPORT_QUICK_REPLY_KYC_BUTTON",
-      "USER_NOT_VERIFIED_NOTICE",
-      "ERROR_MESSAGE",
-      "START_MESSAGE",
-      "ABOUT_MESSAGE",
-      "EXCHANGE_RATES_MESSAGE",
-      "SUPPORT_WORKING_HOURS_OFFLINE",
-      "EXCHANGE_CREATED_USER_OFF_HOURS",
-      "TRANSACTION_CREATED_USER_OFF_HOURS",
-      "SUPPORT_ADMIN_OFFHOURS_EXCHANGE_NOTICE",
-      "SUPPORT_ADMIN_OFFHOURS_TRANSACTION_NOTICE",
-      "SUPPORT_MINI_APP_MESSAGE_TITLE",
-      "SUPPORT_TRANSACTION_LABEL",
-      "SUPPORT_ATTACHMENT_FALLBACK",
-      "SUPPORT_TOPIC_REPLY_HINT",
-    ];
+    if (!catalogVersion) {
+      await this.prisma.$transaction([
+        ...defaults.map((value) =>
+          this.prisma.telegramMessage.update({
+            where: { key: value.key },
+            data: {
+              label: value.label,
+              text: value.text,
+              textEn: value.textEn || value.text,
+              textTh: value.textTh || value.text,
+              textZh: value.textZh || value.text,
+            },
+          }),
+        ),
+        this.prisma.telegramMessage.upsert({
+          where: { key: catalogVersionKey },
+          create: {
+            key: catalogVersionKey,
+            label: "Backend catalog version",
+            text: "2026-07-03.1",
+          },
+          update: {},
+        }),
+      ]);
+    }
 
     await Promise.all(
-      forceSyncedMessageKeys.map((key) => {
-        const template = DEFAULT_TELEGRAM_MESSAGE_TEMPLATES[key];
-
-        return this.prisma.telegramMessage.updateMany({
-          where: { key },
-          data: {
-            label: template.label,
-            text: template.text,
-            textEn: template.textEn || template.text,
-            textTh: template.textTh || template.text,
-            textZh: template.textZh || template.text,
-          },
-        });
-      }),
+      defaults.flatMap((value) => [
+        this.prisma.telegramMessage.updateMany({
+          where: { key: value.key, text: "" },
+          data: { text: value.text },
+        }),
+        this.prisma.telegramMessage.updateMany({
+          where: { key: value.key, OR: [{ textEn: null }, { textEn: "" }] },
+          data: { textEn: value.textEn || value.text },
+        }),
+        this.prisma.telegramMessage.updateMany({
+          where: { key: value.key, OR: [{ textTh: null }, { textTh: "" }] },
+          data: { textTh: value.textTh || value.text },
+        }),
+        this.prisma.telegramMessage.updateMany({
+          where: { key: value.key, OR: [{ textZh: null }, { textZh: "" }] },
+          data: { textZh: value.textZh || value.text },
+        }),
+        this.prisma.telegramMessage.updateMany({
+          where: { key: value.key, OR: [{ label: null }, { label: "" }] },
+          data: { label: value.label },
+        }),
+      ]),
     );
   }
 
@@ -130,8 +110,13 @@ export class TelegramMessageService {
     const safeLimit = Math.max(limit, 1);
     const skip = Math.max(page - 1, 0) * safeLimit;
     const where = params?.key
-      ? { key: { contains: params.key, mode: "insensitive" as const } }
-      : {};
+      ? {
+          AND: [
+            { key: { not: "__BACKEND_CATALOG_VERSION_20260703_1__" } },
+            { key: { contains: params.key, mode: "insensitive" as const } },
+          ],
+        }
+      : { key: { not: "__BACKEND_CATALOG_VERSION_20260703_1__" } };
     const [data, total] = await Promise.all([
       this.prisma.telegramMessage.findMany({
         where,
@@ -143,6 +128,14 @@ export class TelegramMessageService {
     ]);
 
     return { data, total };
+  }
+
+  async getTemplateLabel(key: string, fallback: string) {
+    const message = await this.prisma.telegramMessage
+      .findUnique({ where: { key }, select: { label: true } })
+      .catch(() => null);
+
+    return message?.label?.trim() || fallback;
   }
 
   async getMessageByKey(key: string) {
@@ -335,7 +328,7 @@ export class TelegramMessageService {
         externalId: params.externalId,
         fromAmount: params.fromAmount,
         fromCurrency: params.fromCurrency,
-        toAmount: params.toAmount,
+        toAmount: Math.round(params.toAmount),
         toCurrency: params.toCurrency,
         paymentCurrency: params.paymentCurrency,
         paymentUrl: params.paymentUrl,
@@ -371,6 +364,7 @@ export class TelegramMessageService {
       "EXCHANGE_CREATED_ADMIN",
       {
         ...templateParams,
+        toAmount: Math.round(params.toAmount),
         rate: params.rate || "не указан",
         paymentCurrency: params.paymentCurrency || "не указана",
         paymentMethod: params.paymentMethod || "не указан",
@@ -396,7 +390,11 @@ export class TelegramMessageService {
     },
     language?: string,
   ) {
-    return this.render("EXCHANGE_CREATED_USER", params, language);
+    return this.render(
+      "EXCHANGE_CREATED_USER",
+      { ...params, toAmount: Math.round(params.toAmount) },
+      language,
+    );
   }
 
   async transactionCreatedAdmin(
@@ -483,7 +481,16 @@ export class TelegramMessageService {
   }
 
   async supportQuickReply(
-    key: "HELLO" | "WAIT_RECEIPT" | "THANKS" | "QR" | "KYC",
+    key:
+      | "HELLO"
+      | "WAIT_RECEIPT"
+      | "THANKS"
+      | "QR"
+      | "KYC"
+      | "CANCEL"
+      | "FAREWELL_1"
+      | "FAREWELL_2"
+      | "FAREWELL_3",
     language?: string,
   ) {
     return this.render(`SUPPORT_QUICK_REPLY_${key}`, {}, language);

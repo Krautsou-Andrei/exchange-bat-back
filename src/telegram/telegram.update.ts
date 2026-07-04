@@ -198,7 +198,7 @@ export class TelegramUpdate implements OnModuleInit {
           ctx.from.id,
           await this.telegramMessageService.authMobileRequestContact(language),
           {
-            reply_markup: BUTTONS_TELEGRAM.BUTTON_REQUEST_CONTACT(),
+            reply_markup: await this.telegramButtonService.contactRequestKeyboard(language),
           },
         );
       } catch (error) {
@@ -441,13 +441,13 @@ export class TelegramUpdate implements OnModuleInit {
       : appUrl;
   }
 
-  @Action(/^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC)(?::(.+))?$/)
+  @Action(/^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/)
   async onSupportQuickReply(@Ctx() ctx: Context) {
     const callbackQuery = ctx.callbackQuery as any;
     const message = callbackQuery?.message;
     const [, action, userIdFromCallback] =
       callbackQuery?.data?.match(
-        /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC)(?::(.+))?$/,
+        /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/,
       ) || [];
     const quickReplyAction = action as
       | "QR"
@@ -455,6 +455,10 @@ export class TelegramUpdate implements OnModuleInit {
       | "HELLO"
       | "WAIT_RECEIPT"
       | "THANKS"
+      | "CANCEL"
+      | "FAREWELL_1"
+      | "FAREWELL_2"
+      | "FAREWELL_3"
       | undefined;
     const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID
       ? this.telegramService.normalizeTelegramGroupChatId(
@@ -510,16 +514,26 @@ export class TelegramUpdate implements OnModuleInit {
     );
 
     if (quickReplyAction === "QR") {
-      const messageCalback = ctx.callbackQuery?.message;
-      if (messageCalback && "text" in messageCalback) {
-        const externalId = message.text.match(/ID:\s*([^\n]+)/)?.[1]?.trim();
+      const callbackMessage = ctx.callbackQuery?.message;
+      const exchangeId =
+        callbackMessage && "text" in callbackMessage
+          ? this.extractExchangeId(callbackMessage.text)
+          : undefined;
 
-        try {
-          externalId && (await this.exchangeService.sendRubQr(externalId));
-        } catch {
-          await ctx.answerCbQuery?.("Не удалось отправить QR");
-          return;
-        }
+      if (!exchangeId) {
+        const error = "ID обмена не найден в сообщении";
+        await this.sendQrAdminNotice(topic.userId, false, error);
+        await ctx.answerCbQuery?.("Не удалось определить обмен");
+        return;
+      }
+
+      try {
+        await this.exchangeService.sendRubQr(exchangeId);
+        await this.sendQrAdminNotice(topic.userId, true);
+      } catch (error) {
+        await this.sendQrAdminNotice(topic.userId, false, error);
+        await ctx.answerCbQuery?.("Не удалось отправить QR");
+        return;
       }
     } else {
       const sentThreadMessage = await this.telegramService.sendMessageToThread(
@@ -532,21 +546,10 @@ export class TelegramUpdate implements OnModuleInit {
         topic.telegramId,
         text,
         quickReplyAction === "KYC"
-          ? [
-              [
-                {
-                  text: await this.telegramMessageService.supportQuickReplyKycButton(
-                    topic.user.telegramLanguage,
-                  ),
-                  web_app: {
-                    url: this.getMiniAppDeepLink(
-                      "verification",
-                      "/verification",
-                    ),
-                  },
-                },
-              ],
-            ]
+          ? await this.telegramButtonService.verificationKeyboard(
+              topic.user.telegramLanguage,
+              this.getMiniAppDeepLink("verification", "/verification"),
+            )
           : undefined,
       );
       await this.supportChatService.saveAdminTopicMessage({
@@ -560,11 +563,47 @@ export class TelegramUpdate implements OnModuleInit {
     if (quickReplyAction === "WAIT_RECEIPT") {
       await this.markLatestExchangeWaitReceipt(topic.userId);
     }
+    if (quickReplyAction === "CANCEL") {
+      await this.markLatestExchangeCanceled(topic.userId);
+      await this.removeQrButton(ctx);
+    }
     if (quickReplyAction === "THANKS") {
       await this.markLatestExchangeOk(topic.userId);
       await this.removeQrButton(ctx);
     }
     await ctx.answerCbQuery?.("Отправлено");
+  }
+
+  private extractExchangeId(text: string) {
+    const htmlId = text.match(new RegExp("ID:\\s*<code>([^<]+)</code>", "i"))?.[1];
+    const plainId = text.match(new RegExp("ID:\\s*([^\\n]+)", "i"))?.[1];
+
+    return (htmlId || plainId)?.replace(/<[^>]+>/g, "").trim();
+  }
+
+  private async sendQrAdminNotice(
+    userId: string,
+    success: boolean,
+    sourceError?: unknown,
+  ) {
+    const error =
+      sourceError instanceof Error ? sourceError.message : String(sourceError || "");
+    const text = await this.telegramMessageService.renderTemplate(
+      success ? "QR_ADMIN_SENT_NOTICE" : "QR_ADMIN_FAILED_NOTICE",
+      { error },
+    );
+
+    await this.supportChatService.sendAdminTopicNotice(userId, text).catch(
+      (noticeError) => {
+        console.error("Failed to send QR status to admin topic", {
+          userId,
+          message:
+            noticeError instanceof Error
+              ? noticeError.message
+              : String(noticeError),
+        });
+      },
+    );
   }
 
   private async removeQrButton(ctx: Context) {
@@ -618,6 +657,35 @@ export class TelegramUpdate implements OnModuleInit {
       await this.prisma.payment.update({
         where: { id: exchange.payment.id },
         data: { statusPayment: STATUS_EXCHANGE.HOLD },
+      });
+    }
+  }
+
+  private async markLatestExchangeCanceled(userId: string) {
+    const exchange = await this.prisma.exchange.findFirst({
+      where: {
+        userId,
+        statusExchange: {
+          notIn: [STATUS_EXCHANGE.OK, STATUS_EXCHANGE.CANCELED],
+        },
+      },
+      include: { payment: true },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!exchange) {
+      return;
+    }
+
+    await this.prisma.exchange.update({
+      where: { id: exchange.id },
+      data: { statusExchange: STATUS_EXCHANGE.CANCELED },
+    });
+
+    if (exchange.payment) {
+      await this.prisma.payment.update({
+        where: { id: exchange.payment.id },
+        data: { statusPayment: STATUS_EXCHANGE.CANCELED },
       });
     }
   }

@@ -43,14 +43,15 @@ export class AuthService {
   ) {}
 
   private buildTelegramBotUrl(authToken: string) {
-    const botUsername = process.env.BOT_USERNAME;
+    const botUsername =
+      process.env.BOT_USERNAME || process.env.TELEGRAM_BOT_USERNAME;
 
     if (!botUsername) {
       this.notification.errorApp("BOT_USERNAME не определен в env.");
       throw new BadRequestException("BOT_USERNAME is not defined.");
     }
 
-    return `https://t.me/${botUsername}?start=login_${authToken}`;
+    return `https://t.me/${botUsername.replace(/^@/, "")}?start=login_${authToken}`;
   }
 
   private buildTelegramAppCallbackUrl(authToken: string) {

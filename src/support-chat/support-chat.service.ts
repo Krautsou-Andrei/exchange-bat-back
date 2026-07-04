@@ -246,6 +246,23 @@ export class SupportChatService {
     return message;
   }
 
+  async sendAdminTopicNotice(userId: string, text: string) {
+    const user = await this.assertUser(userId);
+
+    if (!user.telegramId) {
+      throw new BadRequestException(SUPPORT_CHAT_TEXT.ERRORS.NO_TELEGRAM_ID);
+    }
+
+    const topic = await this.getOrCreateTopic(user);
+    const { sentMessage, topic: freshTopic } = await this.sendMessageToTopic(
+      user,
+      topic,
+      text,
+    );
+
+    return { sentMessage, topic: freshTopic };
+  }
+
   async sendAdminQuickReply(
     userId: string,
     text: string,

@@ -58,12 +58,10 @@ export class TelegramService {
 
     const photoInput = await this.getPhotoInput(photoUrl, cookie);
 
-    return this.withTelegramRetry(() =>
-      this.bot.telegram.sendPhoto(
-        this.normalizeTelegramChatId(userId),
-        photoInput,
-        options,
-      ),
+    return this.bot.telegram.sendPhoto(
+      this.normalizeTelegramChatId(userId),
+      photoInput,
+      options,
     );
   }
 

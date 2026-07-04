@@ -63,36 +63,49 @@ export class NotificationService {
     status: STATUS_EXCHANGE,
     options?: { telegramIds?: string[]; userIds?: string[] },
   ) {
-    const amount = `${payment?.exchange?.fromAmount || payment.fromAmount} ${payment?.exchange?.fromCurrency || payment.fromCurrency}`;
+    const amount =
+      String(payment.exchange?.fromAmount || payment.fromAmount) +
+      " " +
+      (payment.exchange?.fromCurrency || payment.fromCurrency);
     const user = await this.prisma.user.findUnique({
       where: { id: payment.userId },
-      select: {
-        id: true,
-        username: true,
-        telegramId: true,
-        firstName: true,
-        lastName: true,
-      },
     });
+    let messageAdmin = await this.telegramMessageService.updateAdminMessagePayment(
+      amount,
+      status,
+      user,
+    );
+
+    if (status === STATUS_EXCHANGE.OK && payment.exchange && user) {
+      const orderNumber = await this.buildShortOrderNumber(payment.exchange, user);
+      const orderLine = await this.telegramMessageService.renderTemplate(
+        "PAYMENT_RECEIVED_ADMIN_ORDER",
+        { orderNumber },
+      );
+      messageAdmin += "\n" + orderLine;
+    }
 
     await this.sendMessages({
-      messageAdmin: await this.telegramMessageService.updateAdminMessagePayment(
-        amount,
-        status,
-        user,
-      ),
       messageUser: (language) =>
         this.telegramMessageService.updateUserMessagePayment(
           amount,
           status,
           language,
         ),
-      buttonAdmin: await this.telegramButtonService.goToAdmin(),
       buttonUser: (language) =>
         this.telegramButtonService.goToAppHistory(language),
       telegramIds: options?.telegramIds,
       userIds: options?.userIds,
     });
+
+    if (user) {
+      const keyboard = await this.telegramButtonService.adminExchangeActions(
+        undefined,
+        user.id,
+        "exchange",
+      );
+      await this.createUserSupportTopic(user, messageAdmin, keyboard);
+    }
   }
 
   async exchangePaymentCreated(
@@ -174,19 +187,8 @@ export class NotificationService {
       user.id,
       "exchange",
     );
-    const adminBotKeyboard =
-      await this.telegramButtonService.adminExchangeBotActions(
-        undefined,
-        user.id,
-        "exchange",
-      );
 
     await this.sendExchangeCreatedMessageToUser(exchange, user, isOffHours ? workingHours : undefined);
-
-    await this.sendMessages({
-      messageAdmin,
-      buttonAdmin: adminBotKeyboard,
-    });
 
     await this.createUserSupportTopic(user, messageAdmin, topicKeyboard).catch(
       (error) => {
@@ -236,23 +238,12 @@ export class NotificationService {
       user.id,
       "transactions",
     );
-    const adminBotKeyboard =
-      await this.telegramButtonService.adminExchangeBotActions(
-        undefined,
-        user.id,
-        "transactions",
-      );
 
     await this.sendTransactionCreatedMessageToUser(
       transaction,
       user,
       workingHoursStatus.isOffHours ? workingHoursStatus : undefined,
     );
-
-    await this.sendMessages({
-      messageAdmin,
-      buttonAdmin: adminBotKeyboard,
-    });
 
     await this.createTransactionSupportTopic(
       user,
@@ -375,12 +366,21 @@ export class NotificationService {
 
     try {
       await this.telegram.sendMessageUser(user.telegramId, message, button);
-      await this.saveUserSupportMessages([user], () => message);
     } catch (error) {
       console.error("[notification] failed to send created request to user", {
         ...meta,
         userId: user.id,
         telegramId: user.telegramId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    try {
+      await this.saveUserSupportMessages([user], () => message);
+    } catch (error) {
+      console.error("[notification] failed to save user mini app message", {
+        ...meta,
+        userId: user.id,
         message: error instanceof Error ? error.message : String(error),
       });
     }
@@ -523,7 +523,9 @@ export class NotificationService {
     );
     const adminRecipients = [this.superAdminTelegramID].filter(
       (id, index, self): id is string =>
-        id !== undefined && self.indexOf(id) === index,
+        id !== undefined &&
+        !userRecipients.includes(id) &&
+        self.indexOf(id) === index,
     );
     const languageByTelegramId = new Map(
       users
@@ -639,13 +641,13 @@ export class NotificationService {
     });
   }
 
-  private async sendQrImage(
+  async sendQrImage(
     userId: string,
     qrUrl?: string | null,
     qrCookie?: string,
   ) {
     if (!qrUrl) {
-      return;
+      throw new Error("QR URL is missing");
     }
 
     const user = await this.prisma.user.findUnique({
@@ -660,16 +662,22 @@ export class NotificationService {
     );
     const recipients = [user?.telegramId].filter(
       (id, index, self): id is string =>
-        id !== undefined && self.indexOf(id) === index,
+        Boolean(id) && self.indexOf(id) === index,
     );
+
+    if (recipients.length === 0) {
+      throw new Error("User Telegram ID is missing");
+    }
 
     await Promise.all(
       recipients.map((telegramId) =>
-        this.telegram
-          .sendPhotoUser(telegramId, qrUrl, caption, keyboard, qrCookie)
-          .catch((error) => {
-            console.error(`Failed to send QR photo to ${telegramId}`, error);
-          }),
+        this.telegram.sendPhotoUser(
+          telegramId,
+          qrUrl,
+          caption,
+          keyboard,
+          qrCookie,
+        ),
       ),
     );
   }
@@ -764,6 +772,31 @@ export class NotificationService {
       ].join("\n\n"),
       keyboard,
     );
+  }
+
+  private async buildShortOrderNumber(exchange: Exchange, user: User) {
+    const createdAt = exchange.createdAt;
+    const startOfDay = new Date(Date.UTC(
+      createdAt.getUTCFullYear(),
+      createdAt.getUTCMonth(),
+      createdAt.getUTCDate(),
+    ));
+    const endOfDay = new Date(startOfDay);
+    endOfDay.setUTCDate(endOfDay.getUTCDate() + 1);
+    const sequence = await this.prisma.exchange.count({
+      where: {
+        userId: exchange.userId,
+        createdAt: { gte: startOfDay, lt: endOfDay, lte: createdAt },
+      },
+    });
+    const date =
+      String(createdAt.getUTCFullYear()) +
+      String(createdAt.getUTCMonth() + 1).padStart(2, "0") +
+      String(createdAt.getUTCDate()).padStart(2, "0");
+    const loginSource = user.username || user.telegramId || user.id;
+    const loginDigit = loginSource.match(/\d/g)?.at(-1) || "0";
+
+    return date + "-" + loginDigit + "-" + Math.max(sequence, 1);
   }
 
   private formatTopicName(user: User) {

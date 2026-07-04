@@ -37,6 +37,7 @@ type CalculationRateRange = {
 
 @Injectable()
 export class ExchangeService {
+  private readonly qrSendOperations = new Map<string, Promise<unknown>>();
   constructor(
     private readonly prisma: PrismaService,
     private readonly ratesService: RatesService,
@@ -321,6 +322,24 @@ export class ExchangeService {
   }
 
   async sendRubQr(exchangeId: string) {
+    const activeOperation = this.qrSendOperations.get(exchangeId);
+
+    if (activeOperation) {
+      return activeOperation;
+    }
+
+    const operation = this.sendRubQrOnce(exchangeId).finally(() => {
+      if (this.qrSendOperations.get(exchangeId) === operation) {
+        this.qrSendOperations.delete(exchangeId);
+      }
+    });
+
+    this.qrSendOperations.set(exchangeId, operation);
+
+    return operation;
+  }
+
+  private async sendRubQrOnce(exchangeId: string) {
     const exchange = await this.prisma.exchange.findUnique({
       where: { id: exchangeId },
       include: { payment: true },
@@ -350,14 +369,19 @@ export class ExchangeService {
     }
 
     if (exchange.payment.qrUrl) {
-      await this.notification.exchangePaymentCreated(exchange, exchange.payment, {
-        paymentCurrency: exchange.payment.fromCurrency,
-        paymentUrl: exchange.payment.paymentUrl || undefined,
-        qrUrl: exchange.payment.qrUrl,
-        qrCookie: this.getStoredQrCookie(exchange.payment),
-      });
+      await this.notification.sendQrImage(
+        exchange.userId,
+        exchange.payment.qrUrl,
+        this.getStoredQrCookie(exchange.payment),
+      );
 
       return { success: true, exchangeId: exchange.id, paymentId: exchange.payment.id };
+    }
+
+    if (exchange.payment.providerPaymentId || exchange.payment.paymentUrl) {
+      throw new BadRequestException(
+        "Payment was created, but the QR URL is missing",
+      );
     }
 
     return this.createRubPayment(exchange.id, exchange.payment.id);
@@ -763,20 +787,21 @@ export class ExchangeService {
       data: { statusExchange: STATUS_EXCHANGE.WAIT_BANK },
     });
 
+    await this.notification.exchangePaymentCreated(
+      updatedExchange,
+      updatedPayment,
+      {
+        paymentCurrency: exchange.fromCurrency,
+        paymentUrl: providerPayment.paymentUrl,
+        qrUrl: providerPayment.qrUrl,
+        qrCookie: providerPayment.qrCookie,
+      },
+    );
+
     try {
-      await this.notification.exchangePaymentCreated(
-        updatedExchange,
-        updatedPayment,
-        {
-          paymentCurrency: exchange.fromCurrency,
-          paymentUrl: providerPayment.paymentUrl,
-          qrUrl: providerPayment.qrUrl,
-          qrCookie: providerPayment.qrCookie,
-        },
-      );
       await this.referralService.processReferralPayment(updatedExchange);
     } catch (error) {
-      console.error("[exchange] post QR notification failed", {
+      console.error("[exchange] referral processing after QR failed", {
         exchangeId,
         message: error instanceof Error ? error.message : String(error),
       });

@@ -532,7 +532,18 @@ export class AdminController {
   @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async sendExchangeQuickReply(
     @Param("exchangeId") exchangeId: string,
-    @Body() dto: { action?: "HELLO" | "WAIT_RECEIPT" | "THANKS" | "QR" | "KYC" },
+    @Body() dto: {
+      action?:
+        | "HELLO"
+        | "WAIT_RECEIPT"
+        | "THANKS"
+        | "QR"
+        | "KYC"
+        | "CANCEL"
+        | "FAREWELL_1"
+        | "FAREWELL_2"
+        | "FAREWELL_3";
+    },
   ) {
     try {
       if (
@@ -540,7 +551,11 @@ export class AdminController {
         dto.action !== "KYC" &&
         dto.action !== "HELLO" &&
         dto.action !== "WAIT_RECEIPT" &&
-        dto.action !== "THANKS"
+        dto.action !== "THANKS" &&
+        dto.action !== "CANCEL" &&
+        dto.action !== "FAREWELL_1" &&
+        dto.action !== "FAREWELL_2" &&
+        dto.action !== "FAREWELL_3"
       ) {
         throw new BadRequestException("Invalid quick reply action");
       }

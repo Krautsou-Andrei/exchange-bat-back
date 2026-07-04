@@ -51,39 +51,38 @@ export class TelegramButtonService {
     });
 
     await Promise.all(
-      TELEGRAM_BUTTON_CATALOG.map((value) =>
+      TELEGRAM_BUTTON_CATALOG.flatMap((value) => [
         this.prisma.telegramButton.updateMany({
-          where: {
-            key: value.key,
-            OR: [
-              { textEn: null },
-              { textTh: null },
-              { textZh: null },
-              { label: null },
-            ],
-          },
-          data: {
-            textEn: value.textEn || value.text,
-            textTh: value.textTh || value.text,
-            textZh: value.textZh || value.text,
-            label: value.label,
-            url: value.url,
-          },
+          where: { key: value.key, text: "" },
+          data: { text: value.text },
         }),
-      ),
+        this.prisma.telegramButton.updateMany({
+          where: { key: value.key, OR: [{ textEn: null }, { textEn: "" }] },
+          data: { textEn: value.textEn || value.text },
+        }),
+        this.prisma.telegramButton.updateMany({
+          where: { key: value.key, OR: [{ textTh: null }, { textTh: "" }] },
+          data: { textTh: value.textTh || value.text },
+        }),
+        this.prisma.telegramButton.updateMany({
+          where: { key: value.key, OR: [{ textZh: null }, { textZh: "" }] },
+          data: { textZh: value.textZh || value.text },
+        }),
+        this.prisma.telegramButton.updateMany({
+          where: { key: value.key, OR: [{ label: null }, { label: "" }] },
+          data: { label: value.label },
+        }),
+        ...(value.url
+          ? [
+              this.prisma.telegramButton.updateMany({
+                where: { key: value.key, url: "" },
+                data: { url: value.url },
+              }),
+            ]
+          : []),
+      ]),
     );
 
-    await this.prisma.telegramButton.updateMany({
-      where: { key: "SUPPORT_REPLY_KYC" },
-      data: {
-        label: "Быстрый ответ: ссылка KYC",
-        text: "Отправить ссылку на KYC",
-        textEn: "Send KYC link",
-        textTh: "ส่งลิงก์ KYC",
-        textZh: "发送 KYC 链接",
-        url: "",
-      },
-    });
   }
 
   async getButtonsList(page = 1, limit = 10, params?: { key?: string }) {
@@ -159,34 +158,35 @@ export class TelegramButtonService {
     > = [
       [
         {
-          text: await this.telegramMessageService.menuButton(
-            "LANGUAGE",
+          ...await this.getCallbackButton(
+            "MENU_LANGUAGE",
+            "menu_language",
             language,
           ),
-          callback_data: "menu_language",
         },
         {
-          text: await this.telegramMessageService.menuButton(
-            "EXCHANGE_RATE",
+          ...await this.getCallbackButton(
+            "MENU_EXCHANGE_RATE",
+            "menu_exchange_rate",
             language,
           ),
-          callback_data: "menu_exchange_rate",
         },
       ],
       [
         {
-          text: await this.telegramMessageService.menuButton(
-            "REQUESTS",
+          ...await this.getCallbackButton(
+            "MENU_REQUESTS",
+            "menu_requests",
             language,
           ),
-          callback_data: "menu_requests",
         },
       ],
       [
-        {
-          text: await this.getAboutLabel(language),
-          url: await this.getAboutUrl(),
-        },
+        await this.getCallbackButton(
+          "MENU_ABOUT",
+          "menu_about",
+          language,
+        ),
       ],
       [
         await this.getInlineWebAppButton(
@@ -202,6 +202,34 @@ export class TelegramButtonService {
         await this.getInlineWebAppButton("OPEN_ADMIN", undefined, language),
       ]);
     }
+
+    return keyboard;
+  }
+
+  async contactRequestKeyboard(language?: string) {
+    const button = await this.getCallbackButton(
+      "AUTH_SHARE_CONTACT",
+      "share_contact",
+      language,
+    );
+
+    return {
+      keyboard: [[{ text: button.text, request_contact: true }]],
+      resize_keyboard: true,
+      one_time_keyboard: true,
+    };
+  }
+
+  async verificationKeyboard(language?: string, urlOverride?: string) {
+    const keyboard = [
+      [
+        await this.getInlineWebAppButton(
+          "SUPPORT_KYC_LINK",
+          urlOverride,
+          language,
+        ),
+      ],
+    ];
 
     return keyboard;
   }
@@ -283,10 +311,11 @@ export class TelegramButtonService {
   async supportQuickReplies(
     language?: string,
     userId?: string,
+    route: AdminRoute = "exchange",
   ): Promise<CallbackButton[][]> {
     const callbackSuffix = userId ? `:${userId}` : "";
 
-    return [
+    const keyboard = [
       [
         await this.getCallbackButton(
           "SUPPORT_REPLY_HELLO",
@@ -322,7 +351,48 @@ export class TelegramButtonService {
           language,
         ),
       ],
+      [
+        await this.getCallbackButton(
+          "SUPPORT_REPLY_CANCEL",
+          "support_quick_reply:CANCEL" + callbackSuffix,
+          language,
+        ),
+      ],
+      [
+        await this.getFarewellCallbackButton(
+          "FAREWELL_1",
+          "SUPPORT_REPLY_FAREWELL_1",
+          "support_quick_reply:FAREWELL_1" + callbackSuffix,
+          language,
+        ),
+      ],
+      [
+        await this.getFarewellCallbackButton(
+          "FAREWELL_2",
+          "SUPPORT_REPLY_FAREWELL_2",
+          "support_quick_reply:FAREWELL_2" + callbackSuffix,
+          language,
+        ),
+      ],
+      [
+        await this.getFarewellCallbackButton(
+          "FAREWELL_3",
+          "SUPPORT_REPLY_FAREWELL_3",
+          "support_quick_reply:FAREWELL_3" + callbackSuffix,
+          language,
+        ),
+      ],
     ];
+
+    return route === "transactions"
+      ? keyboard.filter((row) =>
+          row.every(
+            (button) =>
+              !button.callback_data.startsWith("support_quick_reply:QR") &&
+              !button.callback_data.startsWith("support_quick_reply:CANCEL"),
+          ),
+        )
+      : keyboard;
   }
 
   async adminExchangeActions(
@@ -331,7 +401,7 @@ export class TelegramButtonService {
     route: AdminRoute = "exchange",
   ) {
     return [
-      ...(await this.supportQuickReplies(language, userId)),
+      ...(await this.supportQuickReplies(language, userId, route)),
       [
         await this.getUrlButton(
           "OPEN_ADMIN",
@@ -348,7 +418,7 @@ export class TelegramButtonService {
     route: AdminRoute = "exchange",
   ) {
     return [
-      ...(await this.supportQuickReplies(language, userId)),
+      ...(await this.supportQuickReplies(language, userId, route)),
       [
         await this.getInlineWebAppButton(
           "OPEN_ADMIN",
@@ -357,6 +427,29 @@ export class TelegramButtonService {
         ),
       ],
     ];
+  }
+
+  private async getFarewellCallbackButton(
+    messageKey: "FAREWELL_1" | "FAREWELL_2" | "FAREWELL_3",
+    buttonKey: TelegramButtonKey,
+    callbackData: string,
+    language?: string,
+  ): Promise<CallbackButton> {
+    const fallback = DEFAULT_TELEGRAM_BUTTONS[buttonKey];
+    const fallbackText = this.pickLocalizedText(
+      fallback,
+      this.normalizeLanguage(language),
+    );
+
+    return {
+      text: (
+        await this.telegramMessageService.getTemplateLabel(
+          "SUPPORT_QUICK_REPLY_" + messageKey,
+          fallbackText,
+        )
+      ).slice(0, 64),
+      callback_data: callbackData,
+    };
   }
 
   private async getCallbackButton(
@@ -389,7 +482,7 @@ export class TelegramButtonService {
 
     return {
       text: this.pickLocalizedText(button || fallback, normalizedLanguage),
-      url: urlOverride || button?.url || fallback.url,
+      url: button?.url || urlOverride || fallback.url,
     };
   }
 
@@ -408,7 +501,7 @@ export class TelegramButtonService {
     return {
       text: this.pickLocalizedText(button || fallback, normalizedLanguage),
       web_app: {
-        url: urlOverride || button?.url || fallback.url,
+        url: button?.url || urlOverride || fallback.url,
       },
     };
   }
