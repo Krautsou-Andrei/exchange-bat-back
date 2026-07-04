@@ -18,7 +18,7 @@ import { UserService } from "src/user/user.service";
 import { Context, Telegraf } from "telegraf";
 import { TelegramService } from "./telegram.service";
 import { SupportChatService } from "src/support-chat/support-chat.service";
-import { STATUS_EXCHANGE } from "@prisma/client";
+import { ADMIN_ROLES, STATUS_EXCHANGE } from "@prisma/client";
 import { ExchangeService } from "src/exchange/exchange.service";
 import { RatesService } from "src/rates/rates.service";
 import {
@@ -122,8 +122,24 @@ export class TelegramUpdate implements OnModuleInit {
     appUrl?: string,
     language?: string,
   ) {
-    const includeAdminButton =
-      await this.authService.canAccessAdminByTelegramId(telegramId.toString());
+    const telegramIdString = telegramId.toString();
+    const adminRole =
+      await this.authService.getAdminRoleByTelegramId(telegramIdString);
+    const includeAdminButton = Boolean(adminRole);
+    const includeStatistics =
+      adminRole === ADMIN_ROLES.ADMIN ||
+      adminRole === ADMIN_ROLES.SUPER_ADMIN;
+
+    if (includeStatistics) {
+      await ctx.telegram.setMyCommands(
+        [
+          { command: "stats", description: "Статистика" },
+          { command: "stats_day", description: "Статистика за сутки" },
+          { command: "stats_period", description: "Статистика за период" },
+        ],
+        { scope: { type: "chat", chat_id: telegramId } },
+      );
+    }
 
     await ctx.telegram.sendMessage(
       telegramId,
@@ -135,6 +151,7 @@ export class TelegramUpdate implements OnModuleInit {
             appUrl,
             includeAdminButton,
             language,
+            includeStatistics,
           ),
         },
         disable_web_page_preview: true,
@@ -513,6 +530,19 @@ export class TelegramUpdate implements OnModuleInit {
       topic.user.telegramLanguage,
     );
 
+    if (quickReplyAction === "CANCEL") {
+      const exchangeId = this.extractExchangeId(message?.text || "");
+
+      if (exchangeId) {
+        await this.exchangeService.cancelExchange(exchangeId);
+      } else {
+        await this.exchangeService.cancelLatestExchangeForUser(topic.userId);
+      }
+      await this.removeActionButtons(ctx);
+      await ctx.answerCbQuery?.("Обмен отменён");
+      return;
+    }
+
     if (quickReplyAction === "QR") {
       const callbackMessage = ctx.callbackQuery?.message;
       const exchangeId =
@@ -563,10 +593,6 @@ export class TelegramUpdate implements OnModuleInit {
     if (quickReplyAction === "WAIT_RECEIPT") {
       await this.markLatestExchangeWaitReceipt(topic.userId);
     }
-    if (quickReplyAction === "CANCEL") {
-      await this.markLatestExchangeCanceled(topic.userId);
-      await this.removeQrButton(ctx);
-    }
     if (quickReplyAction === "THANKS") {
       await this.markLatestExchangeOk(topic.userId);
       await this.removeQrButton(ctx);
@@ -604,6 +630,10 @@ export class TelegramUpdate implements OnModuleInit {
         });
       },
     );
+  }
+
+  private async removeActionButtons(ctx: Context) {
+    await ctx.editMessageReplyMarkup({ inline_keyboard: [] });
   }
 
   private async removeQrButton(ctx: Context) {
@@ -661,35 +691,6 @@ export class TelegramUpdate implements OnModuleInit {
     }
   }
 
-  private async markLatestExchangeCanceled(userId: string) {
-    const exchange = await this.prisma.exchange.findFirst({
-      where: {
-        userId,
-        statusExchange: {
-          notIn: [STATUS_EXCHANGE.OK, STATUS_EXCHANGE.CANCELED],
-        },
-      },
-      include: { payment: true },
-      orderBy: { createdAt: "desc" },
-    });
-
-    if (!exchange) {
-      return;
-    }
-
-    await this.prisma.exchange.update({
-      where: { id: exchange.id },
-      data: { statusExchange: STATUS_EXCHANGE.CANCELED },
-    });
-
-    if (exchange.payment) {
-      await this.prisma.payment.update({
-        where: { id: exchange.payment.id },
-        data: { statusPayment: STATUS_EXCHANGE.CANCELED },
-      });
-    }
-  }
-
   private async markLatestExchangeOk(userId: string) {
     const exchange = await this.prisma.exchange.findFirst({
       where: {
@@ -729,6 +730,190 @@ export class TelegramUpdate implements OnModuleInit {
     }
 
     return `${this.getAppUrl()}${fallbackRoute}`;
+  }
+
+  @Command("stats")
+  async statisticsCommand(@Ctx() ctx: Context) {
+    if (!(await this.canViewStatistics(ctx))) return;
+
+    const language = await this.getTelegramLanguage(ctx.from!.id.toString());
+    await ctx.telegram.sendMessage(
+      ctx.from!.id,
+      await this.telegramMessageService.renderTemplate(
+        "ADMIN_STATS_TITLE",
+        {},
+        language,
+      ),
+      {
+        reply_markup: {
+          inline_keyboard:
+            await this.telegramButtonService.adminStatisticsMenu(language),
+        },
+      },
+    );
+  }
+
+  @Command("stats_day")
+  async statisticsDayCommand(@Ctx() ctx: Context) {
+    if (!(await this.canViewStatistics(ctx))) return;
+    await this.sendStatisticsReport(ctx, 1, "за сутки");
+  }
+
+  @Action("admin_stats_day")
+  async statisticsDay(@Ctx() ctx: Context) {
+    if (!(await this.canViewStatistics(ctx))) return;
+    await ctx.answerCbQuery?.();
+    await this.sendStatisticsReport(ctx, 1, "за сутки");
+  }
+
+  @Command("stats_period")
+  async statisticsPeriodCommand(@Ctx() ctx: Context) {
+    if (!(await this.canViewStatistics(ctx))) return;
+    await this.sendStatisticsPeriodMenu(ctx);
+  }
+
+  @Action("admin_stats_period")
+  async statisticsPeriod(@Ctx() ctx: Context) {
+    if (!(await this.canViewStatistics(ctx))) return;
+    await ctx.answerCbQuery?.();
+    await this.sendStatisticsPeriodMenu(ctx);
+  }
+
+  private async sendStatisticsPeriodMenu(ctx: Context) {
+    const language = await this.getTelegramLanguage(ctx.from!.id.toString());
+    await ctx.telegram.sendMessage(
+      ctx.from!.id,
+      await this.telegramMessageService.renderTemplate(
+        "ADMIN_STATS_TITLE",
+        {},
+        language,
+      ),
+      {
+        reply_markup: {
+          inline_keyboard:
+            await this.telegramButtonService.adminStatisticsPeriods(language),
+        },
+      },
+    );
+  }
+
+  @Action(new RegExp("^admin_stats_range_(week|month|quarter|year)\$", "i"))
+  async statisticsRange(@Ctx() ctx: Context) {
+    if (!(await this.canViewStatistics(ctx))) return;
+    const data = (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
+    const range = data.replace("admin_stats_range_", "");
+    const ranges: Record<string, { days: number; label: string }> = {
+      week: { days: 7, label: "за неделю" },
+      month: { days: 30, label: "за месяц" },
+      quarter: { days: 90, label: "за квартал" },
+      year: { days: 365, label: "за год" },
+    };
+    const selected = ranges[range];
+
+    if (!selected) return;
+    await ctx.answerCbQuery?.();
+    await this.sendStatisticsReport(ctx, selected.days, selected.label);
+  }
+
+  private async canViewStatistics(ctx: Context) {
+    if (!ctx.from) return false;
+    const role = await this.authService.getAdminRoleByTelegramId(
+      ctx.from.id.toString(),
+    );
+    const allowed =
+      role === ADMIN_ROLES.ADMIN || role === ADMIN_ROLES.SUPER_ADMIN;
+
+    if (!allowed) {
+      await ctx.answerCbQuery?.("Недостаточно прав").catch(() => undefined);
+    }
+
+    return allowed;
+  }
+
+  private async sendStatisticsReport(
+    ctx: Context,
+    days: number,
+    periodLabel: string,
+  ) {
+    const dateFrom = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const [exchanges, transactions] = await Promise.all([
+      this.prisma.exchange.findMany({
+        where: { createdAt: { gte: dateFrom } },
+        select: {
+          statusExchange: true,
+          fromAmount: true,
+          fromCurrency: true,
+          toAmount: true,
+          toCurrency: true,
+        },
+      }),
+      this.prisma.transaction.findMany({
+        where: { createdAt: { gte: dateFrom } },
+        select: {
+          status: true,
+          amount: true,
+          commission: true,
+          currency_from: true,
+        },
+      }),
+    ]);
+    const variables = {
+      periodLabel,
+      exchangeCount: exchanges.length,
+      exchangeStatuses: this.formatStatisticsStatuses(
+        exchanges.map((item) => item.statusExchange),
+      ),
+      exchangeFromSums: this.formatStatisticsSums(
+        exchanges.map((item) => [item.fromCurrency, item.fromAmount]),
+      ),
+      exchangeToSums: this.formatStatisticsSums(
+        exchanges.map((item) => [item.toCurrency, item.toAmount]),
+      ),
+      transactionCount: transactions.length,
+      transactionStatuses: this.formatStatisticsStatuses(
+        transactions.map((item) => item.status),
+      ),
+      transactionSums: this.formatStatisticsSums(
+        transactions.map((item) => [item.currency_from, item.amount]),
+      ),
+      transactionCommissions: this.formatStatisticsSums(
+        transactions.map((item) => [item.currency_from, item.commission]),
+      ),
+    };
+    const language = await this.getTelegramLanguage(ctx.from!.id.toString());
+    const message = await this.telegramMessageService.renderTemplate(
+      "ADMIN_STATS_REPORT",
+      variables,
+      language,
+    );
+
+    await ctx.telegram.sendMessage(ctx.from!.id, message, { parse_mode: "HTML" });
+  }
+
+  private formatStatisticsStatuses(statuses: string[]) {
+    if (statuses.length === 0) return "нет";
+    const counts = new Map<string, number>();
+    statuses.forEach((status) => counts.set(status, (counts.get(status) || 0) + 1));
+
+    return [...counts.entries()]
+      .map(([status, count]) => status + ": " + count)
+      .join(", ");
+  }
+
+  private formatStatisticsSums(rows: Array<[string, number]>) {
+    if (rows.length === 0) return "нет";
+    const sums = new Map<string, number>();
+    rows.forEach(([currency, amount]) =>
+      sums.set(currency, (sums.get(currency) || 0) + amount),
+    );
+
+    return [...sums.entries()]
+      .map(([currency, amount]) =>
+        new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(amount) +
+        " " +
+        currency,
+      )
+      .join(", ");
   }
 
   @Command("admin")

@@ -319,6 +319,36 @@ ID: <code>{{transactionId}}</code>
     textTh: "ตอนนี้เราออฟไลน์อยู่🙏 เวลาทำการของเราคือ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})",
     textZh: "我们现在不在线🙏 工作时间为 {{workStart}} 至 {{workEnd}} ({{workTimeZone}})。",
   },
+  ADMIN_STATS_TITLE: {
+    label: "Админу: меню статистики",
+    text: "Выберите период статистики:",
+    textEn: "Select a statistics period:",
+  },
+  ADMIN_STATS_REPORT: {
+    label: "Админу: отчет статистики",
+    text: `<b>Статистика: {{periodLabel}}</b>
+
+<b>Обмены:</b> {{exchangeCount}}
+Статусы: {{exchangeStatuses}}
+Отдано: {{exchangeFromSums}}
+К получению: {{exchangeToSums}}
+
+<b>Переводы:</b> {{transactionCount}}
+Статусы: {{transactionStatuses}}
+Суммы: {{transactionSums}}
+Комиссии: {{transactionCommissions}}`,
+    textEn: `<b>Statistics: {{periodLabel}}</b>
+
+<b>Exchanges:</b> {{exchangeCount}}
+Statuses: {{exchangeStatuses}}
+Sent: {{exchangeFromSums}}
+To receive: {{exchangeToSums}}
+
+<b>Transfers:</b> {{transactionCount}}
+Statuses: {{transactionStatuses}}
+Amounts: {{transactionSums}}
+Commissions: {{transactionCommissions}}`,
+  },
   PAYMENT_RECEIVED_ADMIN_ORDER: {
     label: "Админу: короткий номер полученного платежа",
     text: "Номер заказа: <code>{{orderNumber}}</code>",
@@ -512,7 +542,7 @@ ID: <code>{{transactionId}}</code>
 
 Для крупных сумм возможна встреча в офисе в Бангкоке🟦
 
-Режим работы с 10-00 до 23-00🌴
+Режим работы с {{workStart}} до {{workEnd}} ({{workTimeZone}})🌴
 
 Актуальные курсы обмена всегда в нашем официальном канале <a href="https://t.me/ex88ru/3">@ex88ru</a>, подпишитесь🌴
 
@@ -529,7 +559,7 @@ We are a licensed currency exchange company in Thailand.
 
 For large amounts, we can meet at our office in Bangkok 🟦
 
-Business hours: 10:00 AM – 11:00 PM 🌴
+Business hours: {{workStart}} – {{workEnd}} ({{workTimeZone}}) 🌴
 
 Current exchange rates are always available on our official channel <a href="https://t.me/ex88ru/3">@ex88ru</a> — subscribe now 🌴
 

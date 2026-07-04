@@ -394,13 +394,16 @@ export class AdminController {
 
   @Post("/exchange")
   @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
-  async createExchange(@Body() dto: CreateAdminExchangeDto) {
+  async createExchange(
+    @Body() dto: CreateAdminExchangeDto,
+    @Req() request: { role?: string },
+  ) {
     try {
       if (!dto.userId) {
         throw new BadRequestException("User is required");
       }
 
-      return await this.adminService.createExchange(dto.userId, dto);
+      return await this.adminService.createExchange(dto.userId, dto, request.role);
     } catch (error) {
       const errorMessage = getErrorMessage(error);
 

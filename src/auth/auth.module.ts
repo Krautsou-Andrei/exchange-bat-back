@@ -11,11 +11,13 @@ import { AdminService } from "src/admin/admin.service";
 import { CryptoService } from "src/crypto/crypto.service";
 import { ExchangeModule } from "src/exchange/exchange.module";
 import { ReferralModule } from "src/referral/referral.module";
+import { RatesModule } from "src/rates/rates.module";
 
 @Module({
   imports: [
     ExchangeModule,
     ReferralModule,
+    RatesModule,
     JwtModule.register({
       global: true,
       secret: process.env.JWT_SECRET,

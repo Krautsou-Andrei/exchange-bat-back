@@ -151,6 +151,7 @@ export class TelegramButtonService {
     appUrl?: string,
     includeAdminButton = false,
     language?: string,
+    includeStatistics = false,
   ) {
     const resolvedAppUrl = appUrl || this.getAppUrl();
     const keyboard: Array<
@@ -197,6 +198,21 @@ export class TelegramButtonService {
       ],
     ];
 
+    if (includeStatistics) {
+      keyboard.push([
+        await this.getCallbackButton(
+          "ADMIN_STATS_DAY",
+          "admin_stats_day",
+          language,
+        ),
+        await this.getCallbackButton(
+          "ADMIN_STATS_PERIOD",
+          "admin_stats_period",
+          language,
+        ),
+      ]);
+    }
+
     if (includeAdminButton) {
       keyboard.push([
         await this.getInlineWebAppButton("OPEN_ADMIN", undefined, language),
@@ -204,6 +220,54 @@ export class TelegramButtonService {
     }
 
     return keyboard;
+  }
+
+  async adminStatisticsMenu(language?: string) {
+    return [
+      [
+        await this.getCallbackButton(
+          "ADMIN_STATS_DAY",
+          "admin_stats_day",
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "ADMIN_STATS_PERIOD",
+          "admin_stats_period",
+          language,
+        ),
+      ],
+    ];
+  }
+
+  async adminStatisticsPeriods(language?: string) {
+    return [
+      [
+        await this.getCallbackButton(
+          "ADMIN_STATS_WEEK",
+          "admin_stats_range_week",
+          language,
+        ),
+        await this.getCallbackButton(
+          "ADMIN_STATS_MONTH",
+          "admin_stats_range_month",
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "ADMIN_STATS_QUARTER",
+          "admin_stats_range_quarter",
+          language,
+        ),
+        await this.getCallbackButton(
+          "ADMIN_STATS_YEAR",
+          "admin_stats_range_year",
+          language,
+        ),
+      ],
+    ];
   }
 
   async contactRequestKeyboard(language?: string) {

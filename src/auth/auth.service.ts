@@ -85,6 +85,16 @@ export class AuthService {
     });
   }
 
+  async getAdminRoleByTelegramId(telegramId?: string) {
+    if (this.isSuperAdminTelegramId(telegramId)) {
+      return ADMIN_ROLES.SUPER_ADMIN;
+    }
+
+    const admin = await this.findAdminByTelegramId(telegramId);
+
+    return admin?.role || null;
+  }
+
   async canAccessAdminByTelegramId(telegramId?: string) {
     if (this.isSuperAdminTelegramId(telegramId)) {
       return true;

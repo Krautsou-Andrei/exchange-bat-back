@@ -15,6 +15,7 @@ import * as argon2 from "argon2";
 
 import { PrismaService } from "src/prisma/prisma.service";
 import { ReferralService } from "src/referral/referral.service";
+import { RatesService } from "src/rates/rates.service";
 
 import { ResponseUsers } from "src/user/dto/response.dto";
 import { UpdateExchangeDto } from "./dto/update-exchange.dto";
@@ -58,6 +59,7 @@ export class AdminService {
     private readonly prisma: PrismaService,
     private readonly exchangeService: ExchangeService,
     private readonly referralService: ReferralService,
+    private readonly ratesService: RatesService,
     @Optional()
     private readonly supportChatService?: SupportChatService,
     @Optional()
@@ -308,8 +310,53 @@ export class AdminService {
     return usersWithTotals[0];
   }
 
-  async createExchange(userId: string, dto: CreateExchangeDto) {
+  async createExchange(
+    userId: string,
+    dto: CreateExchangeDto,
+    role?: string,
+  ) {
+    if (role === ADMIN_ROLES.OPERATOR) {
+      await this.assertOperatorRateLimit(dto);
+    }
+
     return this.exchangeService.create(userId, dto);
+  }
+
+  private async assertOperatorRateLimit(dto: CreateExchangeDto) {
+    const [ratePair] = await this.ratesService.getRates({
+      fromCurrency: dto.fromCurrency,
+      toCurrency: dto.toCurrency,
+      amount: String(dto.fromAmount),
+    });
+    const range = ratePair?.selectedRange;
+
+    if (!range) {
+      throw new BadRequestException(
+        "Для суммы обмена не найден установленный системный курс",
+      );
+    }
+
+    const systemFrom = Number(range.rateFromAmount);
+    const systemTo = Number(range.rateToAmount);
+    const systemRate = systemTo / systemFrom;
+    const clientRate = dto.toAmount / dto.fromAmount;
+
+    if (
+      !Number.isFinite(systemRate) ||
+      systemRate <= 0 ||
+      !Number.isFinite(clientRate) ||
+      clientRate <= 0
+    ) {
+      throw new BadRequestException("Некорректный курс обмена");
+    }
+
+    const deviation = Math.abs(clientRate - systemRate) / systemRate;
+
+    if (deviation > 0.02 + Number.EPSILON) {
+      throw new BadRequestException(
+        "Оператор может изменить системный курс не более чем на 2%",
+      );
+    }
   }
 
   async getAllExchanges(
@@ -520,7 +567,7 @@ export class AdminService {
       exchange.user.telegramLanguage,
     );
 
-    if (action !== "QR") {
+    if (action !== "QR" && action !== "CANCEL") {
       if (action === "KYC") {
         const kycUrl = this.getKycUrl();
         const userKeyboard = await this.telegramButtonService.verificationKeyboard(
@@ -556,10 +603,7 @@ export class AdminService {
     }
 
     if (action === "CANCEL") {
-      await this.editExchange(exchangeId, {
-        statusExchange: STATUS_EXCHANGE.CANCELED,
-        statusPayment: STATUS_EXCHANGE.CANCELED,
-      });
+      await this.exchangeService.cancelExchange(exchangeId);
     }
 
     if (action === "THANKS") {

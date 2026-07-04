@@ -78,6 +78,50 @@ export class TelegramMessageService {
       ]);
     }
 
+    const workTimeVersionKey = "__WORK_TIME_TEMPLATES_VERSION_20260704_1__";
+    const workTimeTemplateKeys = [
+      "ABOUT_MESSAGE",
+      "SUPPORT_WORKING_HOURS_OFFLINE",
+      "EXCHANGE_CREATED_USER_OFF_HOURS",
+      "TRANSACTION_CREATED_USER_OFF_HOURS",
+      "SUPPORT_ADMIN_OFFHOURS_EXCHANGE_NOTICE",
+      "SUPPORT_ADMIN_OFFHOURS_TRANSACTION_NOTICE",
+    ];
+    const workTimeVersion = await this.prisma.telegramMessage.findUnique({
+      where: { key: workTimeVersionKey },
+      select: { key: true },
+    });
+
+    if (!workTimeVersion) {
+      const workTimeTemplates = defaults.filter((value) =>
+        workTimeTemplateKeys.includes(value.key),
+      );
+
+      await this.prisma.$transaction([
+        ...workTimeTemplates.map((value) =>
+          this.prisma.telegramMessage.update({
+            where: { key: value.key },
+            data: {
+              label: value.label,
+              text: value.text,
+              textEn: value.textEn || value.text,
+              textTh: value.textTh || value.text,
+              textZh: value.textZh || value.text,
+            },
+          }),
+        ),
+        this.prisma.telegramMessage.upsert({
+          where: { key: workTimeVersionKey },
+          create: {
+            key: workTimeVersionKey,
+            label: "Work time templates version",
+            text: "2026-07-04.1",
+          },
+          update: {},
+        }),
+      ]);
+    }
+
     await Promise.all(
       defaults.flatMap((value) => [
         this.prisma.telegramMessage.updateMany({
@@ -112,11 +156,11 @@ export class TelegramMessageService {
     const where = params?.key
       ? {
           AND: [
-            { key: { not: "__BACKEND_CATALOG_VERSION_20260703_1__" } },
+            { key: { notIn: ["__BACKEND_CATALOG_VERSION_20260703_1__", "__WORK_TIME_TEMPLATES_VERSION_20260704_1__"] } },
             { key: { contains: params.key, mode: "insensitive" as const } },
           ],
         }
-      : { key: { not: "__BACKEND_CATALOG_VERSION_20260703_1__" } };
+      : { key: { notIn: ["__BACKEND_CATALOG_VERSION_20260703_1__", "__WORK_TIME_TEMPLATES_VERSION_20260704_1__"] } };
     const [data, total] = await Promise.all([
       this.prisma.telegramMessage.findMany({
         where,

@@ -100,6 +100,42 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     textZh: "完成 KYC",
     url: DEFAULT_APP_URL + "/verification",
   },
+  ADMIN_STATS_DAY: {
+    label: "Статистика: за сутки",
+    text: "Статистика за сутки",
+    textEn: "Daily statistics",
+    url: "",
+  },
+  ADMIN_STATS_PERIOD: {
+    label: "Статистика: выбрать период",
+    text: "Статистика за период",
+    textEn: "Statistics by period",
+    url: "",
+  },
+  ADMIN_STATS_WEEK: {
+    label: "Статистика: неделя",
+    text: "Неделя",
+    textEn: "Week",
+    url: "",
+  },
+  ADMIN_STATS_MONTH: {
+    label: "Статистика: месяц",
+    text: "Месяц",
+    textEn: "Month",
+    url: "",
+  },
+  ADMIN_STATS_QUARTER: {
+    label: "Статистика: квартал",
+    text: "Квартал",
+    textEn: "Quarter",
+    url: "",
+  },
+  ADMIN_STATS_YEAR: {
+    label: "Статистика: год",
+    text: "Год",
+    textEn: "Year",
+    url: "",
+  },
   SUPPORT_REPLY_HELLO: {
     label: "Быстрый ответ: оператор в пути",
     text: "Здравствуйте",

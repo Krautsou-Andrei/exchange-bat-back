@@ -321,6 +321,63 @@ export class ExchangeService {
     };
   }
 
+  async cancelLatestExchangeForUser(userId: string) {
+    const exchange = await this.prisma.exchange.findFirst({
+      where: {
+        userId,
+        statusExchange: {
+          notIn: [STATUS_EXCHANGE.OK, STATUS_EXCHANGE.CANCELED],
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+
+    if (!exchange) {
+      throw new NotFoundException("Active exchange was not found");
+    }
+
+    return this.cancelExchange(exchange.id);
+  }
+
+  async cancelExchange(exchangeId: string) {
+    const exchange = await this.prisma.exchange.findUnique({
+      where: { id: exchangeId },
+      include: { payment: true },
+    });
+
+    if (!exchange || !exchange.payment) {
+      throw new NotFoundException("Exchange payment was not found");
+    }
+
+    if (exchange.statusExchange === STATUS_EXCHANGE.CANCELED) {
+      return { success: true, status: STATUS_EXCHANGE.CANCELED };
+    }
+
+    const [updatedPayment, updatedExchange] = await this.prisma.$transaction([
+      this.prisma.payment.update({
+        where: { id: exchange.payment.id },
+        data: { statusPayment: STATUS_EXCHANGE.CANCELED },
+      }),
+      this.prisma.exchange.update({
+        where: { id: exchange.id },
+        data: { statusExchange: STATUS_EXCHANGE.CANCELED },
+      }),
+    ]);
+
+    await this.notification.updatePaymentByStatus(
+      { ...updatedPayment, exchange: updatedExchange },
+      STATUS_EXCHANGE.CANCELED,
+      { userIds: [exchange.userId] },
+    );
+
+    return {
+      success: true,
+      status: STATUS_EXCHANGE.CANCELED,
+      exchangeId: exchange.id,
+    };
+  }
+
   async sendRubQr(exchangeId: string) {
     const activeOperation = this.qrSendOperations.get(exchangeId);
 

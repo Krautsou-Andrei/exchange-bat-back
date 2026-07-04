@@ -99,11 +99,14 @@ export class NotificationService {
     });
 
     if (user) {
-      const keyboard = await this.telegramButtonService.adminExchangeActions(
-        undefined,
-        user.id,
-        "exchange",
-      );
+      const keyboard = status === STATUS_EXCHANGE.OK ||
+        status === STATUS_EXCHANGE.CANCELED
+        ? undefined
+        : await this.telegramButtonService.adminExchangeActions(
+            undefined,
+            user.id,
+            "exchange",
+          );
       await this.createUserSupportTopic(user, messageAdmin, keyboard);
     }
   }
