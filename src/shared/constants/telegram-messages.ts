@@ -315,9 +315,12 @@ ID: <code>{{transactionId}}</code>
   TRANSACTION_CREATED_USER_OFF_HOURS: {
     label: "Пользователю: перевод создан вне рабочего времени",
     text: "Сейчас мы оффлайн.🙏 Наши часы работы с {{workStart}} до {{workEnd}} ({{workTimeZone}}).",
-    textEn: "Hello🙏 We are offline now. Our business hours are {{workStart}} -> {{workEnd}} ({{workTimeZone}}).",
-    textTh: "ตอนนี้เราออฟไลน์อยู่🙏 เวลาทำการของเราคือ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})",
-    textZh: "我们现在不在线🙏 工作时间为 {{workStart}} 至 {{workEnd}} ({{workTimeZone}})。",
+    textEn:
+      "Hello🙏 We are offline now. Our business hours are {{workStart}} -> {{workEnd}} ({{workTimeZone}}).",
+    textTh:
+      "ตอนนี้เราออฟไลน์อยู่🙏 เวลาทำการของเราคือ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})",
+    textZh:
+      "我们现在不在线🙏 工作时间为 {{workStart}} 至 {{workEnd}} ({{workTimeZone}})。",
   },
   ADMIN_STATS_TITLE: {
     label: "Админу: меню статистики",
@@ -328,26 +331,34 @@ ID: <code>{{transactionId}}</code>
     label: "Админу: отчет статистики",
     text: `<b>Статистика: {{periodLabel}}</b>
 
-<b>Обмены:</b> {{exchangeCount}}
-Статусы: {{exchangeStatuses}}
-Отдано: {{exchangeFromSums}}
-К получению: {{exchangeToSums}}
+<b>Обмены</b>
+Всего создано: {{exchangeTotal}}
+Успешно: {{exchangeSuccess}}
+Неуспешно: {{exchangeFailed}}
+Отменено: {{exchangeCanceled}}
+Ожидается: {{exchangePending}}
 
-<b>Переводы:</b> {{transactionCount}}
-Статусы: {{transactionStatuses}}
-Суммы: {{transactionSums}}
-Комиссии: {{transactionCommissions}}`,
+<b>Переводы</b>
+Всего создано: {{transactionTotal}}
+Успешно: {{transactionSuccess}}
+Неуспешно: {{transactionFailed}}
+Отменено: {{transactionCanceled}}
+Ожидается: {{transactionPending}}`,
     textEn: `<b>Statistics: {{periodLabel}}</b>
 
-<b>Exchanges:</b> {{exchangeCount}}
-Statuses: {{exchangeStatuses}}
-Sent: {{exchangeFromSums}}
-To receive: {{exchangeToSums}}
+<b>Exchanges</b>
+Created total: {{exchangeTotal}}
+Successful: {{exchangeSuccess}}
+Failed: {{exchangeFailed}}
+Canceled: {{exchangeCanceled}}
+Pending: {{exchangePending}}
 
-<b>Transfers:</b> {{transactionCount}}
-Statuses: {{transactionStatuses}}
-Amounts: {{transactionSums}}
-Commissions: {{transactionCommissions}}`,
+<b>Transfers</b>
+Created total: {{transactionTotal}}
+Successful: {{transactionSuccess}}
+Failed: {{transactionFailed}}
+Canceled: {{transactionCanceled}}
+Pending: {{transactionPending}}`,
   },
   PAYMENT_RECEIVED_ADMIN_ORDER: {
     label: "Админу: короткий номер полученного платежа",
@@ -423,7 +434,8 @@ Commissions: {{transactionCommissions}}`,
   SUPPORT_QUICK_REPLY_CANCEL: {
     label: "Пользователю: обмен отменён",
     text: "Обмен отменён. Если у вас остались вопросы, напишите оператору.",
-    textEn: "The exchange has been canceled. If you have any questions, contact the operator.",
+    textEn:
+      "The exchange has been canceled. If you have any questions, contact the operator.",
   },
   SUPPORT_QUICK_REPLY_FAREWELL_1: {
     label: "Прощальное сообщение 1",
@@ -607,16 +619,22 @@ Write in the chat, and an operator will join and calculate it for you.`,
   SUPPORT_WORKING_HOURS_OFFLINE: {
     label: "Поддержка: сообщение вне рабочего времени",
     text: "Сейчас мы оффлайн.🙏 Наши часы работы с {{workStart}} до {{workEnd}} ({{workTimeZone}}).",
-    textEn: "Hello🙏 We are offline now. Our business hours are {{workStart}} -> {{workEnd}} ({{workTimeZone}}).",
-    textTh: "ตอนนี้เราออฟไลน์อยู่🙏 เวลาทำการของเราคือ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})",
-    textZh: "我们现在不在线🙏 工作时间为 {{workStart}} 至 {{workEnd}} ({{workTimeZone}})。",
+    textEn:
+      "Hello🙏 We are offline now. Our business hours are {{workStart}} -> {{workEnd}} ({{workTimeZone}}).",
+    textTh:
+      "ตอนนี้เราออฟไลน์อยู่🙏 เวลาทำการของเราคือ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})",
+    textZh:
+      "我们现在不在线🙏 工作时间为 {{workStart}} 至 {{workEnd}} ({{workTimeZone}})。",
   },
   EXCHANGE_CREATED_USER_OFF_HOURS: {
     label: "Пользователю: обмен создан вне рабочего времени",
     text: "Сейчас мы оффлайн.🙏 Наши часы работы с {{workStart}} до {{workEnd}} ({{workTimeZone}}).",
-    textEn: "Hello🙏 We are offline now. Our business hours are {{workStart}} -> {{workEnd}} ({{workTimeZone}}).",
-    textTh: "ตอนนี้เราออฟไลน์อยู่🙏 เวลาทำการของเราคือ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})",
-    textZh: "我们现在不在线🙏 工作时间为 {{workStart}} 至 {{workEnd}} ({{workTimeZone}})。",
+    textEn:
+      "Hello🙏 We are offline now. Our business hours are {{workStart}} -> {{workEnd}} ({{workTimeZone}}).",
+    textTh:
+      "ตอนนี้เราออฟไลน์อยู่🙏 เวลาทำการของเราคือ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})",
+    textZh:
+      "我们现在不在线🙏 工作时间为 {{workStart}} 至 {{workEnd}} ({{workTimeZone}})。",
   },
   SUPPORT_ADMIN_OFFHOURS_EXCHANGE_NOTICE: {
     label: "Админу: обмен создан вне рабочего времени",
@@ -672,7 +690,8 @@ Write in the chat, and an operator will join and calculate it for you.`,
   SUPPORT_TOPIC_REPLY_HINT: {
     label: "Админу: подсказка ответа в топике",
     text: "Ответьте в этом топике, чтобы отправить сообщение пользователю через бота.",
-    textEn: "Reply in this topic to send a message to the user through the bot.",
+    textEn:
+      "Reply in this topic to send a message to the user through the bot.",
     textTh: "ตอบในหัวข้อนี้เพื่อส่งข้อความถึงผู้ใช้ผ่านบอท",
     textZh: "在此话题中回复，即可通过机器人向用户发送消息。",
   },

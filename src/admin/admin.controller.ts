@@ -409,7 +409,7 @@ export class AdminController {
 
       throw new BadRequestException({
         success: false,
-        message: "Ошибка при создании обмена",
+        message: errorMessage,
         error: errorMessage,
       });
     }

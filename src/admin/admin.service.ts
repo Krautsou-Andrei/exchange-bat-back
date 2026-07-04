@@ -351,12 +351,18 @@ export class AdminService {
     }
 
     const deviation = Math.abs(clientRate - systemRate) / systemRate;
+    const minRate = systemRate * 0.98;
+    const maxRate = systemRate * 1.02;
 
     if (deviation > 0.02 + Number.EPSILON) {
       throw new BadRequestException(
-        "Оператор может изменить системный курс не более чем на 2%",
+        `Курс указан неверно. Для этой валютной пары оператор может установить курс от ${this.formatRateLimit(minRate)} до ${this.formatRateLimit(maxRate)}. Указан курс ${this.formatRateLimit(clientRate)}`,
       );
     }
+  }
+
+  private formatRateLimit(value: number) {
+    return Number(value.toFixed(6)).toString();
   }
 
   async getAllExchanges(

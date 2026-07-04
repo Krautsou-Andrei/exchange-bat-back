@@ -1,5 +1,10 @@
 import { Injectable } from "@nestjs/common";
-import { START_VERIFY, STATUS_EXCHANGE, STATUS_VERIFY, User } from "@prisma/client";
+import {
+  START_VERIFY,
+  STATUS_EXCHANGE,
+  STATUS_VERIFY,
+  User,
+} from "@prisma/client";
 import { PrismaService } from "src/prisma/prisma.service";
 import {
   DEFAULT_TELEGRAM_MESSAGE_TEMPLATES,
@@ -122,6 +127,40 @@ export class TelegramMessageService {
       ]);
     }
 
+    const statisticsVersionKey = "__STATISTICS_TEMPLATE_VERSION_20260704_1__";
+    const statisticsVersion = await this.prisma.telegramMessage.findUnique({
+      where: { key: statisticsVersionKey },
+      select: { key: true },
+    });
+
+    if (!statisticsVersion) {
+      const statisticsTemplate = defaults.find(
+        (value) => value.key === "ADMIN_STATS_REPORT",
+      );
+
+      if (statisticsTemplate) {
+        await this.prisma.$transaction([
+          this.prisma.telegramMessage.update({
+            where: { key: statisticsTemplate.key },
+            data: {
+              label: statisticsTemplate.label,
+              text: statisticsTemplate.text,
+              textEn: statisticsTemplate.textEn || statisticsTemplate.text,
+              textTh: statisticsTemplate.textTh || statisticsTemplate.text,
+              textZh: statisticsTemplate.textZh || statisticsTemplate.text,
+            },
+          }),
+          this.prisma.telegramMessage.create({
+            data: {
+              key: statisticsVersionKey,
+              label: "Statistics template version",
+              text: "2026-07-04.1",
+            },
+          }),
+        ]);
+      }
+    }
+
     await Promise.all(
       defaults.flatMap((value) => [
         this.prisma.telegramMessage.updateMany({
@@ -156,11 +195,27 @@ export class TelegramMessageService {
     const where = params?.key
       ? {
           AND: [
-            { key: { notIn: ["__BACKEND_CATALOG_VERSION_20260703_1__", "__WORK_TIME_TEMPLATES_VERSION_20260704_1__"] } },
+            {
+              key: {
+                notIn: [
+                  "__BACKEND_CATALOG_VERSION_20260703_1__",
+                  "__WORK_TIME_TEMPLATES_VERSION_20260704_1__",
+                  "__STATISTICS_TEMPLATE_VERSION_20260704_1__",
+                ],
+              },
+            },
             { key: { contains: params.key, mode: "insensitive" as const } },
           ],
         }
-      : { key: { notIn: ["__BACKEND_CATALOG_VERSION_20260703_1__", "__WORK_TIME_TEMPLATES_VERSION_20260704_1__"] } };
+      : {
+          key: {
+            notIn: [
+              "__BACKEND_CATALOG_VERSION_20260703_1__",
+              "__WORK_TIME_TEMPLATES_VERSION_20260704_1__",
+              "__STATISTICS_TEMPLATE_VERSION_20260704_1__",
+            ],
+          },
+        };
     const [data, total] = await Promise.all([
       this.prisma.telegramMessage.findMany({
         where,
@@ -397,7 +452,13 @@ export class TelegramMessageService {
       status: string;
       user?: Pick<
         User,
-        "id" | "username" | "telegramId" | "firstName" | "lastName" | "startVerify" | "verify"
+        | "id"
+        | "username"
+        | "telegramId"
+        | "firstName"
+        | "lastName"
+        | "startVerify"
+        | "verify"
       > | null;
     },
     language?: string,
@@ -454,7 +515,13 @@ export class TelegramMessageService {
       status: string;
       user?: Pick<
         User,
-        "id" | "username" | "telegramId" | "firstName" | "lastName" | "startVerify" | "verify"
+        | "id"
+        | "username"
+        | "telegramId"
+        | "firstName"
+        | "lastName"
+        | "startVerify"
+        | "verify"
       > | null;
     },
     language?: string,

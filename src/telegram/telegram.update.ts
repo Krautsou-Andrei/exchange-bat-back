@@ -127,12 +127,12 @@ export class TelegramUpdate implements OnModuleInit {
       await this.authService.getAdminRoleByTelegramId(telegramIdString);
     const includeAdminButton = Boolean(adminRole);
     const includeStatistics =
-      adminRole === ADMIN_ROLES.ADMIN ||
-      adminRole === ADMIN_ROLES.SUPER_ADMIN;
+      adminRole === ADMIN_ROLES.ADMIN || adminRole === ADMIN_ROLES.SUPER_ADMIN;
 
     if (includeStatistics) {
       await ctx.telegram.setMyCommands(
         [
+          { command: "start", description: "Начало" },
           { command: "stats", description: "Статистика" },
           { command: "stats_day", description: "Статистика за сутки" },
           { command: "stats_period", description: "Статистика за период" },
@@ -215,7 +215,8 @@ export class TelegramUpdate implements OnModuleInit {
           ctx.from.id,
           await this.telegramMessageService.authMobileRequestContact(language),
           {
-            reply_markup: await this.telegramButtonService.contactRequestKeyboard(language),
+            reply_markup:
+              await this.telegramButtonService.contactRequestKeyboard(language),
           },
         );
       } catch (error) {
@@ -458,7 +459,9 @@ export class TelegramUpdate implements OnModuleInit {
       : appUrl;
   }
 
-  @Action(/^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/)
+  @Action(
+    /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/,
+  )
   async onSupportQuickReply(@Ctx() ctx: Context) {
     const callbackQuery = ctx.callbackQuery as any;
     const message = callbackQuery?.message;
@@ -601,7 +604,9 @@ export class TelegramUpdate implements OnModuleInit {
   }
 
   private extractExchangeId(text: string) {
-    const htmlId = text.match(new RegExp("ID:\\s*<code>([^<]+)</code>", "i"))?.[1];
+    const htmlId = text.match(
+      new RegExp("ID:\\s*<code>([^<]+)</code>", "i"),
+    )?.[1];
     const plainId = text.match(new RegExp("ID:\\s*([^\\n]+)", "i"))?.[1];
 
     return (htmlId || plainId)?.replace(/<[^>]+>/g, "").trim();
@@ -613,14 +618,17 @@ export class TelegramUpdate implements OnModuleInit {
     sourceError?: unknown,
   ) {
     const error =
-      sourceError instanceof Error ? sourceError.message : String(sourceError || "");
+      sourceError instanceof Error
+        ? sourceError.message
+        : String(sourceError || "");
     const text = await this.telegramMessageService.renderTemplate(
       success ? "QR_ADMIN_SENT_NOTICE" : "QR_ADMIN_FAILED_NOTICE",
       { error },
     );
 
-    await this.supportChatService.sendAdminTopicNotice(userId, text).catch(
-      (noticeError) => {
+    await this.supportChatService
+      .sendAdminTopicNotice(userId, text)
+      .catch((noticeError) => {
         console.error("Failed to send QR status to admin topic", {
           userId,
           message:
@@ -628,8 +636,7 @@ export class TelegramUpdate implements OnModuleInit {
               ? noticeError.message
               : String(noticeError),
         });
-      },
-    );
+      });
   }
 
   private async removeActionButtons(ctx: Context) {
@@ -800,7 +807,8 @@ export class TelegramUpdate implements OnModuleInit {
   @Action(new RegExp("^admin_stats_range_(week|month|quarter|year)\$", "i"))
   async statisticsRange(@Ctx() ctx: Context) {
     if (!(await this.canViewStatistics(ctx))) return;
-    const data = (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
+    const data =
+      (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
     const range = data.replace("admin_stats_range_", "");
     const ranges: Record<string, { days: number; label: string }> = {
       week: { days: 7, label: "за неделю" },
@@ -857,27 +865,44 @@ export class TelegramUpdate implements OnModuleInit {
         },
       }),
     ]);
+    const exchangeRows = exchanges.map((item) => ({
+      status: item.statusExchange,
+      sums: [
+        [item.fromCurrency, item.fromAmount],
+        [item.toCurrency, item.toAmount],
+      ] as Array<[string, number]>,
+    }));
+    const transactionRows = transactions.map((item) => ({
+      status: item.status,
+      sums: [[item.currency_from, item.amount]] as Array<[string, number]>,
+    }));
     const variables = {
       periodLabel,
-      exchangeCount: exchanges.length,
-      exchangeStatuses: this.formatStatisticsStatuses(
-        exchanges.map((item) => item.statusExchange),
+      exchangeTotal: this.formatStatisticsGroup(exchangeRows),
+      exchangeSuccess: this.formatStatisticsGroup(
+        this.filterStatisticsGroup(exchangeRows, "success"),
       ),
-      exchangeFromSums: this.formatStatisticsSums(
-        exchanges.map((item) => [item.fromCurrency, item.fromAmount]),
+      exchangeFailed: this.formatStatisticsGroup(
+        this.filterStatisticsGroup(exchangeRows, "failed"),
       ),
-      exchangeToSums: this.formatStatisticsSums(
-        exchanges.map((item) => [item.toCurrency, item.toAmount]),
+      exchangeCanceled: this.formatStatisticsGroup(
+        this.filterStatisticsGroup(exchangeRows, "canceled"),
       ),
-      transactionCount: transactions.length,
-      transactionStatuses: this.formatStatisticsStatuses(
-        transactions.map((item) => item.status),
+      exchangePending: this.formatStatisticsGroup(
+        this.filterStatisticsGroup(exchangeRows, "pending"),
       ),
-      transactionSums: this.formatStatisticsSums(
-        transactions.map((item) => [item.currency_from, item.amount]),
+      transactionTotal: this.formatStatisticsGroup(transactionRows),
+      transactionSuccess: this.formatStatisticsGroup(
+        this.filterStatisticsGroup(transactionRows, "success"),
       ),
-      transactionCommissions: this.formatStatisticsSums(
-        transactions.map((item) => [item.currency_from, item.commission]),
+      transactionFailed: this.formatStatisticsGroup(
+        this.filterStatisticsGroup(transactionRows, "failed"),
+      ),
+      transactionCanceled: this.formatStatisticsGroup(
+        this.filterStatisticsGroup(transactionRows, "canceled"),
+      ),
+      transactionPending: this.formatStatisticsGroup(
+        this.filterStatisticsGroup(transactionRows, "pending"),
       ),
     };
     const language = await this.getTelegramLanguage(ctx.from!.id.toString());
@@ -887,17 +912,43 @@ export class TelegramUpdate implements OnModuleInit {
       language,
     );
 
-    await ctx.telegram.sendMessage(ctx.from!.id, message, { parse_mode: "HTML" });
+    await ctx.telegram.sendMessage(ctx.from!.id, message, {
+      parse_mode: "HTML",
+    });
   }
 
-  private formatStatisticsStatuses(statuses: string[]) {
-    if (statuses.length === 0) return "нет";
-    const counts = new Map<string, number>();
-    statuses.forEach((status) => counts.set(status, (counts.get(status) || 0) + 1));
+  private filterStatisticsGroup(
+    rows: Array<{ status: string; sums: Array<[string, number]> }>,
+    group: "success" | "failed" | "canceled" | "pending",
+  ) {
+    const statuses: Record<typeof group, STATUS_EXCHANGE[]> = {
+      success: [STATUS_EXCHANGE.OK],
+      failed: [
+        STATUS_EXCHANGE.ERROR_ANTIFRAUD,
+        STATUS_EXCHANGE.ERROR_BANK,
+        STATUS_EXCHANGE.ERROR_INIT,
+        STATUS_EXCHANGE.TIMEOUT,
+        STATUS_EXCHANGE.REFUNDED,
+      ],
+      canceled: [STATUS_EXCHANGE.CANCELED],
+      pending: [
+        STATUS_EXCHANGE.IN_PROGRESS,
+        STATUS_EXCHANGE.WAIT_BANK,
+        STATUS_EXCHANGE.HOLD,
+        STATUS_EXCHANGE.REFUND_REQUESTED,
+      ],
+    };
 
-    return [...counts.entries()]
-      .map(([status, count]) => status + ": " + count)
-      .join(", ");
+    return rows.filter((row) =>
+      statuses[group].includes(row.status as STATUS_EXCHANGE),
+    );
+  }
+
+  private formatStatisticsGroup(
+    rows: Array<{ status: string; sums: Array<[string, number]> }>,
+  ) {
+    const sums = this.formatStatisticsSums(rows.flatMap((row) => row.sums));
+    return `${rows.length}; ${sums}`;
   }
 
   private formatStatisticsSums(rows: Array<[string, number]>) {
@@ -908,10 +959,13 @@ export class TelegramUpdate implements OnModuleInit {
     );
 
     return [...sums.entries()]
-      .map(([currency, amount]) =>
-        new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(amount) +
-        " " +
-        currency,
+      .map(
+        ([currency, amount]) =>
+          new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(
+            amount,
+          ) +
+          " " +
+          currency,
       )
       .join(", ");
   }
