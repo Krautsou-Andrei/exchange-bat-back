@@ -310,11 +310,7 @@ export class AdminService {
     return usersWithTotals[0];
   }
 
-  async createExchange(
-    userId: string,
-    dto: CreateExchangeDto,
-    role?: string,
-  ) {
+  async createExchange(userId: string, dto: CreateExchangeDto, role?: string) {
     if (role === ADMIN_ROLES.OPERATOR) {
       await this.assertOperatorRateLimit(dto);
     }
@@ -350,13 +346,28 @@ export class AdminService {
       throw new BadRequestException("Некорректный курс обмена");
     }
 
-    const deviation = Math.abs(clientRate - systemRate) / systemRate;
-    const minRate = systemRate * 0.98;
-    const maxRate = systemRate * 1.02;
+    const configuredRateIsInverse = systemFrom > systemTo;
+    const displayedSystemRate = configuredRateIsInverse
+      ? systemFrom / systemTo
+      : systemTo / systemFrom;
+    const displayedClientRate = configuredRateIsInverse
+      ? dto.fromAmount / dto.toAmount
+      : dto.toAmount / dto.fromAmount;
+    const deviation =
+      Math.abs(displayedClientRate - displayedSystemRate) / displayedSystemRate;
+    const displayedMinRate = displayedSystemRate * 0.98;
+    const displayedMaxRate = displayedSystemRate * 1.02;
 
     if (deviation > 0.02 + Number.EPSILON) {
+      const rateCurrency = configuredRateIsInverse
+        ? dto.fromCurrency
+        : dto.toCurrency;
+      const unitCurrency = configuredRateIsInverse
+        ? dto.toCurrency
+        : dto.fromCurrency;
+
       throw new BadRequestException(
-        `Курс указан неверно. Для этой валютной пары оператор может установить курс от ${this.formatRateLimit(minRate)} до ${this.formatRateLimit(maxRate)}. Указан курс ${this.formatRateLimit(clientRate)}`,
+        `Курс указан неверно. Для пары ${dto.fromCurrency} → ${dto.toCurrency} допустимо от ${this.formatRateLimit(displayedMinRate)} до ${this.formatRateLimit(displayedMaxRate)} ${rateCurrency} за 1 ${unitCurrency}. Указано ${this.formatRateLimit(displayedClientRate)} ${rateCurrency} за 1 ${unitCurrency}`,
       );
     }
   }
@@ -425,7 +436,9 @@ export class AdminService {
       dto.statusExchange &&
       dto.statusExchange !== STATUS_EXCHANGE.OK
     ) {
-      throw new BadRequestException("Completed exchange status cannot be changed");
+      throw new BadRequestException(
+        "Completed exchange status cannot be changed",
+      );
     }
 
     const dataToUpdateExchange = getParamsEditExchange(dto);
@@ -478,7 +491,9 @@ export class AdminService {
     });
 
     if (!exchange) {
-      throw new NotFoundException("Exchange with id " + exchangeId + " not found");
+      throw new NotFoundException(
+        "Exchange with id " + exchangeId + " not found",
+      );
     }
 
     try {
@@ -502,14 +517,17 @@ export class AdminService {
     }
 
     const error =
-      sourceError instanceof Error ? sourceError.message : String(sourceError || "");
+      sourceError instanceof Error
+        ? sourceError.message
+        : String(sourceError || "");
     const text = await this.telegramMessageService.renderTemplate(
       success ? "QR_ADMIN_SENT_NOTICE" : "QR_ADMIN_FAILED_NOTICE",
       { error },
     );
 
-    await this.supportChatService.sendAdminTopicNotice(userId, text).catch(
-      (noticeError) => {
+    await this.supportChatService
+      .sendAdminTopicNotice(userId, text)
+      .catch((noticeError) => {
         console.error("Failed to send QR delivery notice to admin topic", {
           userId,
           message:
@@ -517,8 +535,7 @@ export class AdminService {
               ? noticeError.message
               : String(noticeError),
         });
-      },
-    );
+      });
   }
 
   async copyExchange(exchangeId: string) {
@@ -564,7 +581,11 @@ export class AdminService {
       throw new NotFoundException(`Exchange with id ${exchangeId} not found`);
     }
 
-    if (!this.supportChatService || !this.telegramMessageService || !this.telegramButtonService) {
+    if (
+      !this.supportChatService ||
+      !this.telegramMessageService ||
+      !this.telegramButtonService
+    ) {
       throw new BadRequestException("Quick replies are not configured");
     }
 
@@ -576,10 +597,11 @@ export class AdminService {
     if (action !== "QR" && action !== "CANCEL") {
       if (action === "KYC") {
         const kycUrl = this.getKycUrl();
-        const userKeyboard = await this.telegramButtonService.verificationKeyboard(
-          exchange.user.telegramLanguage,
-          kycUrl,
-        );
+        const userKeyboard =
+          await this.telegramButtonService.verificationKeyboard(
+            exchange.user.telegramLanguage,
+            kycUrl,
+          );
         const buttonText = userKeyboard[0][0].text;
         const buttonUrl = userKeyboard[0][0].web_app.url;
 
@@ -593,7 +615,10 @@ export class AdminService {
           },
         );
       } else {
-        await this.supportChatService.sendAdminQuickReply(exchange.userId, text);
+        await this.supportChatService.sendAdminQuickReply(
+          exchange.userId,
+          text,
+        );
       }
     }
 
@@ -637,7 +662,11 @@ export class AdminService {
       );
     }
 
-    if (!this.supportChatService || !this.telegramMessageService || !this.telegramButtonService) {
+    if (
+      !this.supportChatService ||
+      !this.telegramMessageService ||
+      !this.telegramButtonService
+    ) {
       throw new BadRequestException("Quick replies are not configured");
     }
 
@@ -648,10 +677,11 @@ export class AdminService {
 
     if (action === "KYC") {
       const kycUrl = this.getKycUrl();
-      const userKeyboard = await this.telegramButtonService.verificationKeyboard(
-        transaction.user.telegramLanguage,
-        kycUrl,
-      );
+      const userKeyboard =
+        await this.telegramButtonService.verificationKeyboard(
+          transaction.user.telegramLanguage,
+          kycUrl,
+        );
       const buttonText = userKeyboard[0][0].text;
       const buttonUrl = userKeyboard[0][0].web_app.url;
 
@@ -665,7 +695,10 @@ export class AdminService {
         },
       );
     } else {
-      await this.supportChatService.sendAdminQuickReply(transaction.userId, text);
+      await this.supportChatService.sendAdminQuickReply(
+        transaction.userId,
+        text,
+      );
     }
 
     if (action === "WAIT_RECEIPT") {
@@ -824,7 +857,10 @@ export class AdminService {
         supportContactUsername:
           dto.supportContactUsername || this.getDefaultSupportContactUsername(),
         aboutUrl: dto.aboutUrl || this.getDefaultAboutUrl(),
-        aboutLabel: this.normalizeLabel(dto.aboutLabel, this.getDefaultAboutLabel()),
+        aboutLabel: this.normalizeLabel(
+          dto.aboutLabel,
+          this.getDefaultAboutLabel(),
+        ),
         transactionMinCommission,
         amlCheckCost,
         exchangeWorkStartTime,
@@ -844,7 +880,8 @@ export class AdminService {
         ...(hasSupportContactUsername
           ? {
               supportContactUsername:
-                dto.supportContactUsername || this.getDefaultSupportContactUsername(),
+                dto.supportContactUsername ||
+                this.getDefaultSupportContactUsername(),
             }
           : {}),
         ...(hasAboutUrl
@@ -876,7 +913,8 @@ export class AdminService {
       telegramChannelUrl:
         config.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
       supportContactUsername:
-        config.supportContactUsername || this.getDefaultSupportContactUsername(),
+        config.supportContactUsername ||
+        this.getDefaultSupportContactUsername(),
       aboutUrl: config.aboutUrl || this.getDefaultAboutUrl(),
       aboutLabel: config.aboutLabel || this.getDefaultAboutLabel(),
       transactionMinCommission: config.transactionMinCommission || 0,
@@ -959,7 +997,9 @@ export class AdminService {
     const configured =
       process.env.SUPPORT_CONTACT_USERNAME || process.env.SUPPORT_CONTACT;
 
-    return this.normalizeTelegramUsername(configured || DEFAULT_SUPPORT_CONTACT_USERNAME);
+    return this.normalizeTelegramUsername(
+      configured || DEFAULT_SUPPORT_CONTACT_USERNAME,
+    );
   }
 
   private normalizeTelegramUsername(value: string | null | undefined) {
