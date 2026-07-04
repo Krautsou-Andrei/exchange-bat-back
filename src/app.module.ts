@@ -13,6 +13,7 @@ import { AdminModule } from "./admin/admin.module";
 import { UploadModule } from "./upload/upload.module";
 import { ReferralModule } from "./referral/referral.module";
 import { RatesModule } from "./rates/rates.module";
+import { OfficesModule } from "./offices/offices.module";
 import { ExchangeModule } from "./exchange/exchange.module";
 import { TransactionModule } from "./transaction/transaction.module";
 import { SupportChatModule } from "./support-chat/support-chat.module";
@@ -30,6 +31,7 @@ import { SupportChatModule } from "./support-chat/support-chat.module";
     UserModule,
     NotificationModule,
     RatesModule,
+    OfficesModule,
     ExchangeModule,
     AdminModule,
     ReferralModule,

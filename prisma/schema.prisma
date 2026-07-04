@@ -94,6 +94,27 @@ model DiditConfig {
   updatedAt                DateTime @updatedAt
 }
 
+model Office {
+  id            String   @id @default(cuid())
+  title         String
+  titleEn       String?
+  address       String
+  addressEn     String?
+  latitude      Float
+  longitude     Float
+  workStartTime String?
+  workEndTime   String?
+  workTimeZone  String?
+  isOpen        Boolean  @default(true)
+  order         Int      @default(0)
+  image         Bytes?
+  imageMimeType String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([order])
+}
+
 model CurrencyRate {
   id           String   @id
   fromCountry  String
