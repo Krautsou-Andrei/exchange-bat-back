@@ -10,9 +10,16 @@ import { TransactionService } from "src/transaction/transaction.service";
 import { ExchangeModule } from "src/exchange/exchange.module";
 import { ReferralModule } from "src/referral/referral.module";
 import { SupportChatModule } from "src/support-chat/support-chat.module";
+import { TelegramModule } from "src/telegram/telegram.module";
 
 @Module({
-  imports: [CryptoModule, ExchangeModule, ReferralModule, SupportChatModule],
+  imports: [
+    CryptoModule,
+    ExchangeModule,
+    ReferralModule,
+    SupportChatModule,
+    TelegramModule,
+  ],
   controllers: [AdminController],
   providers: [
     AdminService,

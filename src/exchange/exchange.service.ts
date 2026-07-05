@@ -24,6 +24,7 @@ import {
 import { RubPaymentProviderService } from "./rub-payment-provider.service";
 
 type PaymentCallbackBody = Record<string, unknown>;
+type ExchangeDeliveryOptions = { suppressNotifications?: boolean };
 
 type CalculationRateRange = {
   id: string;
@@ -163,7 +164,11 @@ export class ExchangeService {
     return { data: exchange };
   }
 
-  async create(userId: string, dto: CreateExchangeDto) {
+  async create(
+    userId: string,
+    dto: CreateExchangeDto,
+    deliveryOptions?: ExchangeDeliveryOptions,
+  ) {
     const externalId = randomUUID();
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -224,9 +229,11 @@ export class ExchangeService {
       user.telegramLanguage,
     );
 
-    await this.notification.exchangeCreated(exchange, payment, user, {
-      paymentCurrency: dto.fromCurrency,
-    });
+    if (!deliveryOptions?.suppressNotifications) {
+      await this.notification.exchangeCreated(exchange, payment, user, {
+        paymentCurrency: dto.fromCurrency,
+      });
+    }
 
     return {
       data: exchange,
@@ -378,25 +385,33 @@ export class ExchangeService {
     };
   }
 
-  async sendRubQr(exchangeId: string) {
+  async sendRubQr(
+    exchangeId: string,
+    deliveryOptions?: ExchangeDeliveryOptions,
+  ) {
     const activeOperation = this.qrSendOperations.get(exchangeId);
 
     if (activeOperation) {
       return activeOperation;
     }
 
-    const operation = this.sendRubQrOnce(exchangeId).finally(() => {
-      if (this.qrSendOperations.get(exchangeId) === operation) {
-        this.qrSendOperations.delete(exchangeId);
-      }
-    });
+    const operation = this.sendRubQrOnce(exchangeId, deliveryOptions).finally(
+      () => {
+        if (this.qrSendOperations.get(exchangeId) === operation) {
+          this.qrSendOperations.delete(exchangeId);
+        }
+      },
+    );
 
     this.qrSendOperations.set(exchangeId, operation);
 
     return operation;
   }
 
-  private async sendRubQrOnce(exchangeId: string) {
+  private async sendRubQrOnce(
+    exchangeId: string,
+    deliveryOptions?: ExchangeDeliveryOptions,
+  ) {
     const exchange = await this.prisma.exchange.findUnique({
       where: { id: exchangeId },
       include: { payment: true },
@@ -426,13 +441,19 @@ export class ExchangeService {
     }
 
     if (exchange.payment.qrUrl) {
-      await this.notification.sendQrImage(
-        exchange.userId,
-        exchange.payment.qrUrl,
-        this.getStoredQrCookie(exchange.payment),
-      );
+      if (!deliveryOptions?.suppressNotifications) {
+        await this.notification.sendQrImage(
+          exchange.userId,
+          exchange.payment.qrUrl,
+          this.getStoredQrCookie(exchange.payment),
+        );
+      }
 
-      return { success: true, exchangeId: exchange.id, paymentId: exchange.payment.id };
+      return {
+        success: true,
+        exchangeId: exchange.id,
+        paymentId: exchange.payment.id,
+      };
     }
 
     if (exchange.payment.providerPaymentId || exchange.payment.paymentUrl) {
@@ -441,10 +462,16 @@ export class ExchangeService {
       );
     }
 
-    return this.createRubPayment(exchange.id, exchange.payment.id);
+    return this.createRubPayment(
+      exchange.id,
+      exchange.payment.id,
+      deliveryOptions,
+    );
   }
 
-  private getStoredQrCookie(payment: { providerPayload?: Prisma.JsonValue | null }) {
+  private getStoredQrCookie(payment: {
+    providerPayload?: Prisma.JsonValue | null;
+  }) {
     const payload = payment.providerPayload;
 
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
@@ -798,7 +825,11 @@ export class ExchangeService {
     );
   }
 
-  private async createRubPayment(exchangeId: string, paymentId: string) {
+  private async createRubPayment(
+    exchangeId: string,
+    paymentId: string,
+    deliveryOptions?: ExchangeDeliveryOptions,
+  ) {
     const exchange = await this.prisma.exchange.findUniqueOrThrow({
       where: { id: exchangeId },
       include: { user: true },
@@ -844,16 +875,18 @@ export class ExchangeService {
       data: { statusExchange: STATUS_EXCHANGE.WAIT_BANK },
     });
 
-    await this.notification.exchangePaymentCreated(
-      updatedExchange,
-      updatedPayment,
-      {
-        paymentCurrency: exchange.fromCurrency,
-        paymentUrl: providerPayment.paymentUrl,
-        qrUrl: providerPayment.qrUrl,
-        qrCookie: providerPayment.qrCookie,
-      },
-    );
+    if (!deliveryOptions?.suppressNotifications) {
+      await this.notification.exchangePaymentCreated(
+        updatedExchange,
+        updatedPayment,
+        {
+          paymentCurrency: exchange.fromCurrency,
+          paymentUrl: providerPayment.paymentUrl,
+          qrUrl: providerPayment.qrUrl,
+          qrCookie: providerPayment.qrCookie,
+        },
+      );
+    }
 
     try {
       await this.referralService.processReferralPayment(updatedExchange);
@@ -905,7 +938,9 @@ export class ExchangeService {
         exchangeId,
         paymentId,
         sourceMessage:
-          sourceError instanceof Error ? sourceError.message : String(sourceError),
+          sourceError instanceof Error
+            ? sourceError.message
+            : String(sourceError),
         message: error instanceof Error ? error.message : String(error),
       });
     }

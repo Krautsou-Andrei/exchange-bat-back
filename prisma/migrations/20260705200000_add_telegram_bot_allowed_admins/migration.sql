@@ -1,0 +1,2 @@
+ALTER TABLE "TelegramBot"
+ADD COLUMN "allowedAdminIds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

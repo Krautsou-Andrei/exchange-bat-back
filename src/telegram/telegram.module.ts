@@ -19,6 +19,7 @@ import { RatesService } from "src/rates/rates.service";
 import { RatesModule } from "src/rates/rates.module";
 import { RubPaymentProviderService } from "src/exchange/rub-payment-provider.service";
 import { ReferralModule } from "src/referral/referral.module";
+import { TelegramBotRegistryService } from "./telegram-bot-registry.service";
 
 @Module({
   imports: [
@@ -53,7 +54,8 @@ import { ReferralModule } from "src/referral/referral.module";
     TelegramService,
     TelegramMessageService,
     TelegramButtonService,
+    TelegramBotRegistryService,
   ],
-  exports: [TelegramService],
+  exports: [TelegramService, TelegramBotRegistryService],
 })
 export class TelegramModule {}

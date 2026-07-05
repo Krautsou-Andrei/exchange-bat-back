@@ -18,6 +18,25 @@ model Admin {
   updatedAt DateTime @updatedAt
 }
 
+model TelegramBot {
+  id                 String   @id @default(cuid())
+  title              String
+  botToken           String   @unique
+  botUsername        String   @unique
+  adminChatId        String?
+  appUrl              String
+  telegramChannelApp String?
+  functionality      TELEGRAM_BOT_FUNCTIONALITY @default(EXCHANGE_QR)
+  allowedAdminIds    String[] @default([])
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+enum TELEGRAM_BOT_FUNCTIONALITY {
+  EXCHANGE_QR
+}
+
 model User {
   id                String   @id @default(cuid())
   telegramId        String?  @unique

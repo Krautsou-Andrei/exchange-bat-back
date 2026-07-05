@@ -1,0 +1,38 @@
+import {
+  IsBoolean,
+  IsEnum,
+  IsArray,
+  IsOptional,
+  IsString,
+  IsUrl,
+  MinLength,
+} from "class-validator";
+import { TELEGRAM_BOT_FUNCTIONALITY } from "@prisma/client";
+
+export class CreateTelegramBotDto {
+  @IsString() @MinLength(1) title!: string;
+  @IsString() @MinLength(20) botToken!: string;
+  @IsString() @MinLength(3) botUsername!: string;
+  @IsOptional() @IsString() adminChatId?: string;
+  @IsUrl({ require_tld: false }) appUrl!: string;
+  @IsOptional() @IsString() telegramChannelApp?: string;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+  @IsEnum(TELEGRAM_BOT_FUNCTIONALITY)
+  functionality!: TELEGRAM_BOT_FUNCTIONALITY;
+  @IsOptional() @IsArray() @IsString({ each: true })
+  allowedAdminIds?: string[];
+}
+
+export class UpdateTelegramBotDto {
+  @IsOptional() @IsString() title?: string;
+  @IsOptional() @IsString() @MinLength(20) botToken?: string;
+  @IsOptional() @IsString() @MinLength(3) botUsername?: string;
+  @IsOptional() @IsString() adminChatId?: string;
+  @IsOptional() @IsUrl({ require_tld: false }) appUrl?: string;
+  @IsOptional() @IsString() telegramChannelApp?: string;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+  @IsOptional() @IsEnum(TELEGRAM_BOT_FUNCTIONALITY)
+  functionality?: TELEGRAM_BOT_FUNCTIONALITY;
+  @IsOptional() @IsArray() @IsString({ each: true })
+  allowedAdminIds?: string[];
+}

@@ -50,6 +50,11 @@ import {
   UpdateTransactionDto,
 } from "src/transaction/dto/transaction.dto";
 import { PublicRoute } from "src/auth/decorators/public-route.decorator";
+import { TelegramBotRegistryService } from "src/telegram/telegram-bot-registry.service";
+import {
+  CreateTelegramBotDto,
+  UpdateTelegramBotDto,
+} from "src/telegram/dto/telegram-bot.dto";
 
 @Controller("admin")
 export class AdminController {
@@ -59,7 +64,41 @@ export class AdminController {
     private readonly telegramMessageService: TelegramMessageService,
     private readonly telegramButtonService: TelegramButtonService,
     private readonly transactionService: TransactionService,
+    private readonly telegramBots: TelegramBotRegistryService,
   ) {}
+
+  @Get("/telegram-bots")
+  @Roles(ROLE.SUPER_ADMIN)
+  getTelegramBots() {
+    return this.telegramBots.list();
+  }
+
+  @Get("/telegram-bots/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  getTelegramBot(@Param("id") id: string) {
+    return this.telegramBots.get(id);
+  }
+
+  @Post("/telegram-bots")
+  @Roles(ROLE.SUPER_ADMIN)
+  createTelegramBot(@Body() dto: CreateTelegramBotDto) {
+    return this.telegramBots.create(dto);
+  }
+
+  @Put("/telegram-bots/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  updateTelegramBot(
+    @Param("id") id: string,
+    @Body() dto: UpdateTelegramBotDto,
+  ) {
+    return this.telegramBots.update(id, dto);
+  }
+
+  @Delete("/telegram-bots/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  deleteTelegramBot(@Param("id") id: string) {
+    return this.telegramBots.remove(id);
+  }
 
   @Get()
   @Roles(ROLE.SUPER_ADMIN)
@@ -403,7 +442,11 @@ export class AdminController {
         throw new BadRequestException("User is required");
       }
 
-      return await this.adminService.createExchange(dto.userId, dto, request.role);
+      return await this.adminService.createExchange(
+        dto.userId,
+        dto,
+        request.role,
+      );
     } catch (error) {
       const errorMessage = getErrorMessage(error);
 
@@ -535,7 +578,8 @@ export class AdminController {
   @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async sendExchangeQuickReply(
     @Param("exchangeId") exchangeId: string,
-    @Body() dto: {
+    @Body()
+    dto: {
       action?:
         | "HELLO"
         | "WAIT_RECEIPT"
