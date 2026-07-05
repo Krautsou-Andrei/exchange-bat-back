@@ -24,7 +24,11 @@ import {
 import { RubPaymentProviderService } from "./rub-payment-provider.service";
 
 type PaymentCallbackBody = Record<string, unknown>;
-type ExchangeDeliveryOptions = { suppressNotifications?: boolean };
+type ExchangeDeliveryOptions = {
+  suppressNotifications?: boolean;
+  telegramBotId?: string;
+  notificationChatId?: string;
+};
 
 type CalculationRateRange = {
   id: string;
@@ -199,6 +203,8 @@ export class ExchangeService {
           card: dto.card,
           commission: dto.commission,
           commissionBlockChein: dto.commissionBlockChein,
+          telegramBotId: deliveryOptions?.telegramBotId,
+          notificationChatId: deliveryOptions?.notificationChatId,
           statusExchange: STATUS_EXCHANGE.IN_PROGRESS,
         },
       });

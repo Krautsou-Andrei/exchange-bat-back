@@ -16,6 +16,8 @@ import { TelegramMessageService } from "src/shared/services/telegram-message.ser
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 import { SupportChatGateway } from "src/support-chat/support-chat.gateway";
 import { SUPPORT_MESSAGE_SOURCE } from "src/support-chat/support-chat.constants";
+import { Markup, Telegraf } from "telegraf";
+import type { InlineKeyboardButton } from "telegraf/types";
 
 @Injectable()
 export class NotificationService {
@@ -85,20 +87,61 @@ export class NotificationService {
       messageAdmin += "\n" + orderLine;
     }
 
-    await this.sendMessages({
-      messageUser: (language) =>
-        this.telegramMessageService.updateUserMessagePayment(
-          amount,
-          status,
-          language,
-        ),
-      buttonUser: (language) =>
-        this.telegramButtonService.goToAppHistory(language),
-      telegramIds: options?.telegramIds,
-      userIds: options?.userIds,
-    });
+    const exchangeRoute = payment.exchange
+      ? await this.getBotExchangeRoute(payment.exchange)
+      : null;
 
-    if (user) {
+    if (exchangeRoute) {
+      const userMessage = await this.telegramMessageService.updateUserMessagePayment(
+        amount,
+        status,
+        user?.telegramLanguage,
+      );
+      if (user?.telegramId) {
+        await exchangeRoute.bot.telegram
+          .sendMessage(user.telegramId, userMessage, {
+            parse_mode: "HTML",
+            reply_markup: Markup.inlineKeyboard([
+              [Markup.button.callback("Создать обмен", "create:begin")],
+            ]).reply_markup,
+          })
+          .catch((error) =>
+            console.error("[notification] QR bot user status failed", {
+              exchangeId: payment.exchange?.id,
+              message: error instanceof Error ? error.message : String(error),
+            }),
+          );
+      }
+    } else {
+      await this.sendMessages({
+        messageUser: (language) =>
+          this.telegramMessageService.updateUserMessagePayment(
+            amount,
+            status,
+            language,
+          ),
+        buttonUser: (language) =>
+          this.telegramButtonService.goToAppHistory(language),
+        telegramIds: options?.telegramIds,
+        userIds: options?.userIds,
+      });
+    }
+
+    if (exchangeRoute) {
+      const keyboard =
+        status === STATUS_EXCHANGE.OK || status === STATUS_EXCHANGE.CANCELED
+          ? undefined
+          : await this.telegramButtonService.adminExchangeActions(
+              undefined,
+              payment.userId,
+              "exchange",
+            );
+      await this.sendBotExchangeTopic(
+        exchangeRoute,
+        messageAdmin,
+        keyboard,
+      );
+    } else if (user) {
       const keyboard = status === STATUS_EXCHANGE.OK ||
         status === STATUS_EXCHANGE.CANCELED
         ? undefined
@@ -109,6 +152,48 @@ export class NotificationService {
           );
       await this.createUserSupportTopic(user, messageAdmin, keyboard);
     }
+  }
+
+  private async getBotExchangeRoute(exchange: Exchange) {
+    if (
+      !exchange.telegramBotId ||
+      !exchange.notificationChatId ||
+      !exchange.notificationThreadId
+    ) {
+      return null;
+    }
+    const config = await this.prisma.telegramBot.findUnique({
+      where: { id: exchange.telegramBotId },
+      select: { botToken: true, botUsername: true },
+    });
+    if (!config) {
+      console.error("[notification] exchange Telegram bot was deleted", {
+        exchangeId: exchange.id,
+        telegramBotId: exchange.telegramBotId,
+      });
+      return null;
+    }
+    return {
+      bot: new Telegraf(config.botToken),
+      botUsername: config.botUsername,
+      chatId: exchange.notificationChatId,
+      threadId: exchange.notificationThreadId,
+      exchangeId: exchange.id,
+    };
+  }
+
+  private async sendBotExchangeTopic(
+    route: Awaited<ReturnType<NotificationService["getBotExchangeRoute"]>> & {},
+    message: string,
+    keyboard?: InlineKeyboardButton[][],
+  ) {
+    await route.bot.telegram.sendMessage(route.chatId, message, {
+      message_thread_id: route.threadId,
+      parse_mode: "HTML",
+      ...(keyboard
+        ? { reply_markup: Markup.inlineKeyboard(keyboard).reply_markup }
+        : {}),
+    });
   }
 
   async exchangePaymentCreated(

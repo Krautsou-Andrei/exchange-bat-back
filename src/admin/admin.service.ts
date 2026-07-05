@@ -41,6 +41,7 @@ import {
   DEFAULT_SUPPORT_CONTACT_USERNAME,
   DEFAULT_TELEGRAM_CHANNEL_URL,
 } from "src/shared/constants/project-config";
+import { NotificationService } from "src/notification/notification.service";
 
 type QuickReplyAction =
   | "HELLO"
@@ -66,6 +67,8 @@ export class AdminService {
     private readonly telegramMessageService?: TelegramMessageService,
     @Optional()
     private readonly telegramButtonService?: TelegramButtonService,
+    @Optional()
+    private readonly notificationService?: NotificationService,
   ) {}
 
   async getAllAdmins() {
@@ -472,6 +475,23 @@ export class AdminService {
       where: { id: exchangeId },
       data: dataToUpdateExchange,
     });
+
+    if (
+      this.notificationService &&
+      existPayment &&
+      exchangeExists.statusExchange !== updatedExchange.statusExchange
+    ) {
+      const updatedPayment = await this.prisma.payment.findUnique({
+        where: { id: existPayment.id },
+      });
+      if (updatedPayment) {
+        await this.notificationService.updatePaymentByStatus(
+          { ...updatedPayment, exchange: updatedExchange },
+          updatedExchange.statusExchange,
+          { userIds: [updatedExchange.userId] },
+        );
+      }
+    }
 
     if (
       updatedExchange.fromCurrency.toUpperCase() === "USDT" &&

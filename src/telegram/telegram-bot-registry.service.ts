@@ -22,13 +22,16 @@ import {
 } from "./dto/telegram-bot.dto";
 
 type Wizard = {
-  step: "user" | "pair" | "from" | "to";
+  step: "user" | "pair" | "from" | "confirm" | "editTo" | "creating";
   userId?: string;
   rateId?: string;
   fromCurrency?: string;
   toCurrency?: string;
   fromAmount?: number;
   useCurrentUser?: boolean;
+  userTelegramId?: string;
+  toAmount?: number;
+  rate?: string;
 };
 
 @Injectable()
@@ -70,7 +73,9 @@ export class TelegramBotRegistryService
   }
 
   async create(dto: CreateTelegramBotDto) {
+    this.assertRequiredChannel(dto);
     await this.checkToken(dto.botToken, dto.botUsername);
+    await this.checkForumAccess(dto.botToken, dto.adminChatId);
     const item = await this.prisma.telegramBot.create({
       data: this.clean(dto),
     });
@@ -82,12 +87,17 @@ export class TelegramBotRegistryService
     const current = await this.prisma.telegramBot.findUniqueOrThrow({
       where: { id },
     });
+    this.assertRequiredChannel({ ...current, ...dto });
     if (dto.botToken || dto.botUsername) {
       await this.checkToken(
         dto.botToken || current.botToken,
         dto.botUsername || current.botUsername,
       );
     }
+    await this.checkForumAccess(
+      dto.botToken || current.botToken,
+      dto.adminChatId === undefined ? current.adminChatId : dto.adminChatId,
+    );
     this.stop(id);
     const item = await this.prisma.telegramBot.update({
       where: { id },
@@ -98,6 +108,14 @@ export class TelegramBotRegistryService
   }
 
   async remove(id: string) {
+    const exchangeCount = await this.prisma.exchange.count({
+      where: { telegramBotId: id },
+    });
+    if (exchangeCount > 0) {
+      throw new BadRequestException(
+        "Бота с созданными обменами нельзя удалить: отключите его, чтобы сохранить маршрутизацию уведомлений",
+      );
+    }
     this.stop(id);
     await this.prisma.telegramBot.delete({ where: { id } });
     return { id };
@@ -108,13 +126,22 @@ export class TelegramBotRegistryService
     const bot = new Telegraf<Context>(config.botToken);
     bot.start(async (ctx) => {
       await this.users.findOrCreateUser(String(ctx.from.id), ctx.from.username);
-      await ctx.reply(`Добро пожаловать в ${config.title}`);
+      await ctx.reply(
+        `Добро пожаловать в ${config.title}`,
+        this.createExchangeKeyboard(config),
+      );
     });
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR) {
       bot.command("create", (ctx) => this.begin(config, ctx));
+      bot.action("create:begin", async (ctx) => {
+        await ctx.answerCbQuery();
+        await this.begin(config, ctx);
+      });
       bot.command("cancel", (ctx) => this.cancel(config, ctx));
       bot.action("create:skip", (ctx) => this.useOwnUser(config, ctx));
       bot.action(/^create:pair:(.+)$/, (ctx) => this.choosePair(config, ctx));
+      bot.action("create:confirm", (ctx) => this.confirmCreate(config, ctx));
+      bot.action("create:edit-to", (ctx) => this.editToAmount(config, ctx));
       bot.on("text", (ctx) => this.onText(config, ctx));
     }
     bot.catch((error) =>
@@ -184,6 +211,7 @@ export class TelegramBotRegistryService
     );
     state.userId = user.id;
     state.useCurrentUser = true;
+    state.userTelegramId = String(ctx.from.id);
     await ctx.reply(
       `Обмен будет создан для вашего Telegram ID: ${ctx.from.id}`,
     );
@@ -236,7 +264,13 @@ export class TelegramBotRegistryService
     if (!ctx.from || !(await this.allowed(config, ctx))) return;
     const key = this.stateKey(config, ctx.from.id);
     const state = this.states.get(key);
-    if (!state || state.step === "pair") return;
+    if (
+      !state ||
+      state.step === "pair" ||
+      state.step === "confirm" ||
+      state.step === "creating"
+    )
+      return;
     const value = (ctx.message as { text: string }).text.trim();
     if (value.startsWith("/")) return;
 
@@ -257,6 +291,7 @@ export class TelegramBotRegistryService
       }
       state.userId = user.id;
       state.useCurrentUser = false;
+      state.userTelegramId = telegramId;
       await this.showPairs(ctx, state);
       return;
     }
@@ -267,15 +302,93 @@ export class TelegramBotRegistryService
       return;
     }
     if (state.step === "from") {
-      state.fromAmount = amount;
-      state.step = "to";
-      await ctx.reply(`Введите сумму получения в ${state.toCurrency}:`);
+      await this.calculateAndConfirm(ctx, state, amount);
       return;
     }
 
+    state.toAmount = amount;
+    state.rate = `${state.fromAmount}/${amount}`;
+    await this.createQr(config, ctx, state);
+  }
+
+  private async calculateAndConfirm(
+    ctx: Context,
+    state: Wizard,
+    fromAmount: number,
+  ) {
     try {
+      const calculation = await this.exchange.calculate({
+        fromCurrency: state.fromCurrency!,
+        toCurrency: state.toCurrency!,
+        amount: fromAmount,
+        amountCurrency: state.fromCurrency!,
+        calculationFromCurrency: state.fromCurrency!,
+        calculationToCurrency: state.toCurrency!,
+      });
+      const calculatedToAmount = this.roundCalculatedAmount(
+        calculation.toAmount,
+        calculation.rounded,
+        calculation.roundingStep,
+      );
+      state.fromAmount = calculation.fromAmount;
+      state.toAmount = calculatedToAmount;
+      state.rate = calculation.rate;
+      state.rateId = calculation.rateId;
+      state.step = "confirm";
+      await ctx.reply(
+        [
+          "<b>Расчёт обмена</b>",
+          `Отдаёте: <b>${this.formatAmount(calculation.fromAmount)} ${calculation.fromCurrency}</b>`,
+          `Курс: <b>${calculation.rateFromAmount} ${calculation.rateFromCurrency} = ${calculation.rateToAmount} ${calculation.rateToCurrency}</b>`,
+          `Получаете: <b>${this.formatAmount(calculatedToAmount)} ${calculation.toCurrency}</b>`,
+        ].join("\n"),
+        {
+          parse_mode: "HTML",
+          ...Markup.inlineKeyboard([
+            [Markup.button.callback("Создать QR", "create:confirm")],
+            [
+              Markup.button.callback(
+                "Изменить сумму получения",
+                "create:edit-to",
+              ),
+            ],
+          ]),
+        },
+      );
+    } catch (error) {
+      await ctx.reply(`Не удалось рассчитать обмен: ${this.getSafeErrorMessage(error)}`);
+    }
+  }
+
+  private async confirmCreate(config: TelegramBot, ctx: Context) {
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    await ctx.answerCbQuery();
+    const state = this.states.get(this.stateKey(config, ctx.from.id));
+    if (!state || state.step !== "confirm") return;
+    await this.createQr(config, ctx, state);
+  }
+
+  private async editToAmount(config: TelegramBot, ctx: Context) {
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    await ctx.answerCbQuery();
+    const state = this.states.get(this.stateKey(config, ctx.from.id));
+    if (!state || state.step !== "confirm") return;
+    state.step = "editTo";
+    await ctx.reply(`Введите новую сумму получения в ${state.toCurrency}:`);
+  }
+
+  private async createQr(config: TelegramBot, ctx: Context, state: Wizard) {
+    if (!ctx.from || !state.fromAmount || !state.toAmount || !state.rate) return;
+    const key = this.stateKey(config, ctx.from.id);
+    state.step = "creating";
+
+    let notificationRoute: { chatId: string; threadId: number } | undefined;
+    try {
+      await this.checkForumAccess(config.botToken, config.adminChatId);
       const deliveryOptions = {
-        suppressNotifications: Boolean(state.useCurrentUser),
+        suppressNotifications: true,
+        telegramBotId: config.id,
+        notificationChatId: config.adminChatId || undefined,
       };
       const result = await this.exchange.create(
         state.userId!,
@@ -283,11 +396,18 @@ export class TelegramBotRegistryService
           fromCurrency: state.fromCurrency!,
           toCurrency: state.toCurrency!,
           fromAmount: state.fromAmount!,
-          toAmount: amount,
-          rate: `${state.fromAmount}/${amount}`,
+          toAmount: state.toAmount,
+          rate: state.rate,
           rateId: state.rateId,
         },
         deliveryOptions,
+      );
+      notificationRoute = await this.createExchangeTopic(
+        config,
+        ctx,
+        result.data.id,
+        state,
+        state.toAmount,
       );
       await this.exchange.sendRubQr(result.data.id, deliveryOptions);
       const saved = await this.prisma.exchange.findUnique({
@@ -303,10 +423,17 @@ export class TelegramBotRegistryService
       await ctx.replyWithPhoto(qrFile, {
         caption: `QR обмена #${saved.id}\n${saved.fromAmount} ${saved.fromCurrency} → ${saved.toAmount} ${saved.toCurrency}`,
       });
-      if (config.adminChatId && String(ctx.chat?.id) !== config.adminChatId) {
+      await ctx.telegram.sendPhoto(notificationRoute.chatId, qrFile, {
+        message_thread_id: notificationRoute.threadId,
+        caption: `QR обмена #${saved.id}`,
+      });
+      if (
+        state.userTelegramId &&
+        String(ctx.chat?.id) !== state.userTelegramId
+      ) {
         await ctx.telegram
-          .sendPhoto(config.adminChatId, qrFile, {
-            caption: `Создан QR обмена #${saved.id}`,
+          .sendPhoto(state.userTelegramId, qrFile, {
+            caption: `QR обмена #${saved.id}`,
           })
           .catch((notificationError) =>
             console.error(
@@ -316,10 +443,22 @@ export class TelegramBotRegistryService
           );
       }
       this.states.delete(key);
+      await this.sendCreateExchangeMenu(config, ctx);
     } catch (error) {
+      state.step = "confirm";
+      if (notificationRoute) {
+        await ctx.telegram
+          .sendMessage(
+            notificationRoute.chatId,
+            `❌ Ошибка создания QR: ${this.getSafeErrorMessage(error)}`,
+            { message_thread_id: notificationRoute.threadId },
+          )
+          .catch(() => undefined);
+      }
       await ctx.reply(
         `Не удалось создать QR: ${this.getSafeErrorMessage(error)}`,
       );
+      await this.sendCreateExchangeMenu(config, ctx);
     }
   }
 
@@ -327,6 +466,7 @@ export class TelegramBotRegistryService
     if (!ctx.from) return;
     this.states.delete(this.stateKey(config, ctx.from.id));
     await ctx.reply("Создание обмена отменено.");
+    await this.sendCreateExchangeMenu(config, ctx);
   }
 
   private async checkToken(token: string, username: string) {
@@ -338,6 +478,42 @@ export class TelegramBotRegistryService
     ) {
       throw new BadRequestException(
         `BOT_USERNAME не совпадает: Telegram вернул @${me.username}`,
+      );
+    }
+  }
+
+  private async checkForumAccess(token: string, adminChatId?: string | null) {
+    if (!adminChatId?.trim()) return;
+    const telegram = new Telegraf(token).telegram;
+    const chatId = this.normalizeGroupChatId(adminChatId);
+    try {
+      const [bot, chat] = await Promise.all([
+        telegram.getMe(),
+        telegram.getChat(chatId),
+      ]);
+      if (chat.type !== "supergroup" || !(chat as { is_forum?: boolean }).is_forum) {
+        throw new BadRequestException(
+          "TELEGRAM_ADMIN_CHAT_ID должен указывать на супергруппу с включёнными темами",
+        );
+      }
+      const member = await telegram.getChatMember(chatId, bot.id);
+      if (member.status !== "administrator" && member.status !== "creator") {
+        throw new BadRequestException(
+          "Бот должен быть администратором группы, чтобы создавать темы",
+        );
+      }
+      if (
+        member.status === "administrator" &&
+        !(member as { can_manage_topics?: boolean }).can_manage_topics
+      ) {
+        throw new BadRequestException(
+          "У бота нет права «Управление темами» в группе",
+        );
+      }
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
+      throw new BadRequestException(
+        `Бот не имеет доступа к чату ${chatId}: ${error instanceof Error ? error.message : "ошибка Telegram"}. Добавьте этого бота администратором в супергруппу с включёнными темами и проверьте chat ID`,
       );
     }
   }
@@ -378,21 +554,122 @@ export class TelegramBotRegistryService
           error?: unknown;
           code?: unknown;
         };
+        const message =
+          typeof details.message === "string"
+            ? details.message.trim()
+            : Array.isArray(details.message)
+              ? details.message.filter((item) => typeof item === "string").join("; ")
+              : "";
         const providerMessage =
           typeof details.error === "string" ? details.error.trim() : "";
-        const message =
-          typeof details.message === "string" ? details.message.trim() : "";
         const code =
           typeof details.code === "string" && details.code.trim()
             ? ` (${details.code.trim()})`
             : "";
 
-        if (providerMessage) return `${providerMessage}${code}`;
         if (message) return `${message}${code}`;
+        if (providerMessage) return `${providerMessage}${code}`;
       }
     }
 
     return error instanceof Error ? error.message : "неизвестная ошибка";
+  }
+
+  private async createExchangeTopic(
+    config: TelegramBot,
+    ctx: Context,
+    exchangeId: string,
+    state: Wizard,
+    toAmount: number,
+  ) {
+    if (!config.adminChatId) {
+      throw new BadRequestException(
+        "Для QR-бота не указан TELEGRAM_ADMIN_CHAT_ID",
+      );
+    }
+    const chatId = this.normalizeGroupChatId(config.adminChatId);
+    const topic = await ctx.telegram.createForumTopic(
+      chatId,
+      `Обмен #${exchangeId}`.slice(0, 128),
+    );
+    const threadId = topic.message_thread_id;
+    await this.prisma.exchange.update({
+      where: { id: exchangeId },
+      data: {
+        notificationChatId: String(chatId),
+        notificationThreadId: threadId,
+      },
+    });
+    await ctx.telegram.sendMessage(
+      chatId,
+      [
+        `<b>Создан обмен #${exchangeId}</b>`,
+        `Telegram ID: <code>${state.userTelegramId}</code>`,
+        `${state.fromAmount} ${state.fromCurrency} → ${toAmount} ${state.toCurrency}`,
+      ].join("\n"),
+      { message_thread_id: threadId, parse_mode: "HTML" },
+    );
+    return { chatId, threadId };
+  }
+
+  private normalizeGroupChatId(chatId: string) {
+    const normalized = chatId
+      .trim()
+      .replace(/^['"]+|['"]+$/g, "")
+      .replace(/\s/g, "");
+    return /^\d{10,}$/.test(normalized) ? `-100${normalized}` : normalized;
+  }
+
+  private assertRequiredChannel(
+    config: {
+      functionality: TELEGRAM_BOT_FUNCTIONALITY;
+      adminChatId?: string | null;
+    },
+  ) {
+    if (
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR &&
+      !config.adminChatId?.trim()
+    ) {
+      throw new BadRequestException(
+        "TELEGRAM_ADMIN_CHAT_ID обязателен для бота создания QR",
+      );
+    }
+  }
+
+  private formatAmount(value: number) {
+    return new Intl.NumberFormat("ru-RU", {
+      maximumFractionDigits: 8,
+    }).format(value);
+  }
+
+  private createExchangeKeyboard(config: TelegramBot) {
+    return config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+      ? Markup.inlineKeyboard([
+          [Markup.button.callback("Создать обмен", "create:begin")],
+        ])
+      : undefined;
+  }
+
+  private async sendCreateExchangeMenu(config: TelegramBot, ctx: Context) {
+    const keyboard = this.createExchangeKeyboard(config);
+    if (keyboard) {
+      await ctx.reply("Выберите действие:", keyboard);
+    }
+  }
+
+  private roundCalculatedAmount(
+    value: number,
+    rounded: boolean,
+    roundingStep: number,
+  ) {
+    if (rounded) {
+      const step = Number(roundingStep);
+      if (Number.isFinite(step) && step > 0) {
+        return Math.floor(value / step) * step;
+      }
+    }
+
+    return Math.round(value);
   }
 
   private clean<T extends Partial<CreateTelegramBotDto>>(dto: T) {

@@ -266,6 +266,9 @@ model Exchange {
   statusExchange       STATUS_EXCHANGE @default(IN_PROGRESS)
   commission           String?
   commissionBlockChein String?
+  telegramBotId        String?
+  notificationChatId  String?
+  notificationThreadId Int?
 
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
@@ -275,6 +278,7 @@ model Exchange {
   payouts          Payout[]
 
   @@index([userId])
+  @@index([telegramBotId])
 }
 
 model Payment {

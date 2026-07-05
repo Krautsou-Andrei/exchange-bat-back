@@ -5,6 +5,7 @@ import {
   ENV_KEYS,
   PAYMENT_PROVIDERS,
 } from "src/shared/constants/currencies";
+import { sleep } from "src/shared/lib/sleep";
 
 type CreateRubPaymentParams = {
   externalId: string;
@@ -58,29 +59,55 @@ export class RubPaymentProviderService {
       "base64",
     );
 
-    try {
-      const response = await axios.post<Record<string, unknown>>(
-        env.apiUrl,
-        json,
-        {
-          headers: {
-            "Content-Type": "application/json",
-            "x-api-key": env.apiKeyAuth,
-            Authorization: `Basic ${auth}`,
+    const maxAttempts = 3;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        const response = await axios.post<Record<string, unknown>>(
+          env.apiUrl,
+          json,
+          {
+            headers: {
+              "Content-Type": "application/json",
+              "x-api-key": env.apiKeyAuth,
+              Authorization: `Basic ${auth}`,
+            },
+            timeout: Number(
+              process.env[ENV_KEYS.RUB_PAYMENT_TIMEOUT_MS] || 15000,
+            ),
           },
-          timeout: Number(process.env[ENV_KEYS.RUB_PAYMENT_TIMEOUT_MS] || 15000),
-        },
-      );
-      return this.normalizeResponse(response.data, response.headers["set-cookie"]);
-    } catch (error) {
-      const details = this.getProviderErrorDetails(error);
-      console.error("[rub-payment] create payment failed", details);
-      throw new ServiceUnavailableException({
-        message: "Failed to create RUB payment",
-        error: details.message,
-        code: details.code,
-      });
+        );
+        return this.normalizeResponse(
+          response.data,
+          response.headers["set-cookie"],
+        );
+      } catch (error) {
+        const details = this.getProviderErrorDetails(error);
+        const canRetry =
+          attempt < maxAttempts &&
+          (details.code === "EAI_AGAIN" || details.code === "ENOTFOUND");
+
+        console.error("[rub-payment] create payment failed", {
+          ...details,
+          attempt,
+          maxAttempts,
+          retrying: canRetry,
+        });
+
+        if (canRetry) {
+          await sleep(attempt * 1000);
+          continue;
+        }
+
+        throw new ServiceUnavailableException({
+          message: "Failed to create RUB payment",
+          error: details.message,
+          code: details.code,
+        });
+      }
     }
+
+    throw new ServiceUnavailableException("Failed to create RUB payment");
   }
 
   private getProviderErrorDetails(error: unknown) {
