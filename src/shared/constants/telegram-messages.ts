@@ -49,6 +49,37 @@ Choose the section you need in the menu below.`,
     label: "Заглушка меню",
     text: "Этот раздел скоро появится. Функционал кнопки подключим позже.",
   },
+  EXCHANGE_BALANCES_WELCOME: {
+    label: "Бот балансов: приветствие",
+    text: "Добро пожаловать в {{titleApp}}.\n\nНажмите кнопку ниже, чтобы проверить балансы бирж.",
+    textEn:
+      "Welcome to {{titleApp}}.\n\nPress the button below to check exchange balances.",
+  },
+  EXCHANGE_BALANCES_CHECKING: {
+    label: "Бот балансов: идет проверка",
+    text: "Проверяю балансы...",
+    textEn: "Checking balances...",
+  },
+  EXCHANGE_BALANCES_REPORT_TITLE: {
+    label: "Бот балансов: заголовок отчета",
+    text: "<b>Балансы бирж</b>",
+    textEn: "<b>Exchange balances</b>",
+  },
+  EXCHANGE_BALANCES_REPORT_ROW: {
+    label: "Бот балансов: строка отчета",
+    text: "- {{title}}: {{total}}{{wallets}}",
+    textEn: "- {{title}}: {{total}}{{wallets}}",
+  },
+  EXCHANGE_BALANCES_REPORT_ERROR_ROW: {
+    label: "Бот балансов: строка ошибки",
+    text: "- {{title}}: ошибка — {{error}}",
+    textEn: "- {{title}}: error — {{error}}",
+  },
+  EXCHANGE_BALANCES_REPORT_TOTAL: {
+    label: "Бот балансов: итог",
+    text: "Итого: <b>{{total}}</b>",
+    textEn: "Total: <b>{{total}}</b>",
+  },
   AUTH_MOBILE_REQUEST_CONTACT: {
     label: "Запрос телефона для входа",
     text: "Чтобы войти, нажмите кнопку ниже и поделитесь номером телефона.",

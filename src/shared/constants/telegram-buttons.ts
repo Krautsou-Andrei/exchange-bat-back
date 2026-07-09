@@ -200,4 +200,10 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     textEn: "Farewell 3",
     url: "",
   },
+  EXCHANGE_BALANCES_CHECK: {
+    label: "Бот балансов: проверить балансы",
+    text: "Проверить балансы",
+    textEn: "Check balances",
+    url: "",
+  },
 };

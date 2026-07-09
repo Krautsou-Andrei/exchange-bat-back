@@ -82,7 +82,6 @@ export class TelegramButtonService {
           : []),
       ]),
     );
-
   }
 
   async getButtonsList(page = 1, limit = 10, params?: { key?: string }) {
@@ -159,36 +158,30 @@ export class TelegramButtonService {
     > = [
       [
         {
-          ...await this.getCallbackButton(
+          ...(await this.getCallbackButton(
             "MENU_LANGUAGE",
             "menu_language",
             language,
-          ),
+          )),
         },
         {
-          ...await this.getCallbackButton(
+          ...(await this.getCallbackButton(
             "MENU_EXCHANGE_RATE",
             "menu_exchange_rate",
             language,
-          ),
+          )),
         },
       ],
       [
         {
-          ...await this.getCallbackButton(
+          ...(await this.getCallbackButton(
             "MENU_REQUESTS",
             "menu_requests",
             language,
-          ),
+          )),
         },
       ],
-      [
-        await this.getCallbackButton(
-          "MENU_ABOUT",
-          "menu_about",
-          language,
-        ),
-      ],
+      [await this.getCallbackButton("MENU_ABOUT", "menu_about", language)],
       [
         await this.getInlineWebAppButton(
           "OPEN_MINI_APP",
@@ -264,6 +257,18 @@ export class TelegramButtonService {
         await this.getCallbackButton(
           "ADMIN_STATS_YEAR",
           "admin_stats_range_year",
+          language,
+        ),
+      ],
+    ];
+  }
+
+  async exchangeBalancesCheck(language?: string) {
+    return [
+      [
+        await this.getCallbackButton(
+          "EXCHANGE_BALANCES_CHECK",
+          "balances:check",
           language,
         ),
       ],
@@ -595,7 +600,10 @@ export class TelegramButtonService {
   }
 
   private async getTelegramChannelUrl() {
-    return this.getConfiguredUrl("telegramChannelUrl", DEFAULT_TELEGRAM_CHANNEL_URL);
+    return this.getConfiguredUrl(
+      "telegramChannelUrl",
+      DEFAULT_TELEGRAM_CHANNEL_URL,
+    );
   }
 
   private async getAboutUrl() {
@@ -623,13 +631,13 @@ export class TelegramButtonService {
         select: { [field]: true },
       })
       .catch(() => null);
-    const configured =
-      ((config as Record<string, string | null> | null)?.[field] ||
-        (field === "telegramChannelUrl"
-          ? process.env.TELEGRAM_CHANNEL_URL || process.env.CHANNEL_LINK
-          : process.env.ABOUT_URL || process.env.ABOUT_LINK_URL) ||
-        fallback)
-        .trim();
+    const configured = (
+      (config as Record<string, string | null> | null)?.[field] ||
+      (field === "telegramChannelUrl"
+        ? process.env.TELEGRAM_CHANNEL_URL || process.env.CHANNEL_LINK
+        : process.env.ABOUT_URL || process.env.ABOUT_LINK_URL) ||
+      fallback
+    ).trim();
 
     return configured.startsWith("@")
       ? "https://t.me/" + configured.slice(1)

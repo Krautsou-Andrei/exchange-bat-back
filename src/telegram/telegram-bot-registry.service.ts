@@ -22,6 +22,8 @@ import {
 } from "./dto/telegram-bot.dto";
 import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-api-accounts.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import { TelegramButtonService } from "src/shared/services/telegram-button.service";
+import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 
 type Wizard = {
   step: "user" | "pair" | "from" | "confirm" | "editTo" | "creating";
@@ -50,6 +52,8 @@ export class TelegramBotRegistryService
     private readonly exchange: ExchangeService,
     private readonly exchangeApiAccounts: ExchangeApiAccountsService,
     private readonly secretCrypto: SecretCryptoService,
+    private readonly telegramButtonService: TelegramButtonService,
+    private readonly telegramMessageService: TelegramMessageService,
   ) {}
 
   async onModuleInit() {
@@ -132,10 +136,15 @@ export class TelegramBotRegistryService
     );
     bot.start(async (ctx) => {
       await this.users.findOrCreateUser(String(ctx.from.id), ctx.from.username);
-      await ctx.reply(
-        `Добро пожаловать в ${config.title}`,
-        this.createMainKeyboard(config),
-      );
+      const keyboard = await this.createMainKeyboard(config);
+      const message =
+        config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_BALANCES
+          ? await this.telegramMessageService.renderTemplate(
+              "EXCHANGE_BALANCES_WELCOME",
+              { titleApp: config.title },
+            )
+          : `Добро пожаловать в ${config.title}`;
+      await ctx.reply(message, keyboard);
     });
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR) {
       bot.command("create", (ctx) => this.begin(config, ctx));
@@ -677,28 +686,82 @@ export class TelegramBotRegistryService
       : undefined;
   }
 
-  private createBalancesKeyboard(config: TelegramBot) {
+  private async createBalancesKeyboard(config: TelegramBot) {
     return config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_BALANCES
-      ? Markup.inlineKeyboard([
-          [Markup.button.callback("Проверить балансы", "balances:check")],
-        ])
+      ? Markup.inlineKeyboard(
+          await this.telegramButtonService.exchangeBalancesCheck(),
+        )
       : undefined;
   }
 
-  private createMainKeyboard(config: TelegramBot) {
+  private async createMainKeyboard(config: TelegramBot) {
     return (
-      this.createExchangeKeyboard(config) || this.createBalancesKeyboard(config)
+      this.createExchangeKeyboard(config) ||
+      (await this.createBalancesKeyboard(config))
     );
   }
 
   private async checkBalances(config: TelegramBot, ctx: Context) {
     if (!ctx.from || !(await this.allowed(config, ctx))) return;
-    await ctx.reply("Проверяю балансы...");
+    await ctx.reply(
+      await this.telegramMessageService.renderTemplate(
+        "EXCHANGE_BALANCES_CHECKING",
+      ),
+    );
     const reports = await this.exchangeApiAccounts.checkAllBalances();
-    await ctx.reply(this.exchangeApiAccounts.formatReports(reports), {
+    const report = await this.formatBalanceReports(reports);
+    await ctx.reply(report, {
       parse_mode: "HTML",
-      ...this.createBalancesKeyboard(config),
+      ...(await this.createBalancesKeyboard(config)),
     });
+  }
+
+  private async formatBalanceReports(
+    reports: import("src/exchange-api-accounts/exchange-api-accounts.service").AccountBalanceReport[],
+  ) {
+    const lines = [
+      await this.telegramMessageService.renderTemplate(
+        "EXCHANGE_BALANCES_REPORT_TITLE",
+      ),
+    ];
+    let total = 0;
+    for (const report of reports) {
+      if (report.error) {
+        lines.push(
+          await this.telegramMessageService.renderTemplate(
+            "EXCHANGE_BALANCES_REPORT_ERROR_ROW",
+            { title: report.title, error: report.error },
+          ),
+        );
+        continue;
+      }
+      total += report.totalUsd;
+      const wallets = report.wallets
+        .map(
+          (wallet) =>
+            wallet.wallet +
+            ": " +
+            this.exchangeApiAccounts.formatMoney(wallet.totalUsd),
+        )
+        .join("; ");
+      lines.push(
+        await this.telegramMessageService.renderTemplate(
+          "EXCHANGE_BALANCES_REPORT_ROW",
+          {
+            title: report.title,
+            total: this.exchangeApiAccounts.formatMoney(report.totalUsd),
+            wallets: wallets ? " (" + wallets + ")" : "",
+          },
+        ),
+      );
+    }
+    lines.push(
+      await this.telegramMessageService.renderTemplate(
+        "EXCHANGE_BALANCES_REPORT_TOTAL",
+        { total: this.exchangeApiAccounts.formatMoney(total) },
+      ),
+    );
+    return lines.join("\n");
   }
 
   private async sendCreateExchangeMenu(config: TelegramBot, ctx: Context) {

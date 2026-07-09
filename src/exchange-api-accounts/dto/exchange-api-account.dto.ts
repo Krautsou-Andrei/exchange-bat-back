@@ -1,5 +1,12 @@
 import { EXCHANGE_API_PROVIDER } from "@prisma/client";
-import { IsBoolean, IsEnum, IsOptional, IsString, IsUrl, MinLength } from "class-validator";
+import {
+  IsBoolean,
+  IsEnum,
+  IsOptional,
+  IsString,
+  IsUrl,
+  MinLength,
+} from "class-validator";
 
 export class CreateExchangeApiAccountDto {
   @IsString() @MinLength(1) title!: string;
@@ -7,14 +14,18 @@ export class CreateExchangeApiAccountDto {
   @IsUrl({ require_tld: false }) apiBaseUrl!: string;
   @IsString() @MinLength(1) apiKey!: string;
   @IsString() @MinLength(1) apiSecret!: string;
+  @IsOptional() @IsString() apiPassphrase?: string;
   @IsOptional() @IsBoolean() isActive?: boolean;
 }
 
 export class UpdateExchangeApiAccountDto {
   @IsOptional() @IsString() title?: string;
-  @IsOptional() @IsEnum(EXCHANGE_API_PROVIDER) exchangeId?: EXCHANGE_API_PROVIDER;
+  @IsOptional()
+  @IsEnum(EXCHANGE_API_PROVIDER)
+  exchangeId?: EXCHANGE_API_PROVIDER;
   @IsOptional() @IsUrl({ require_tld: false }) apiBaseUrl?: string;
   @IsOptional() @IsString() apiKey?: string;
   @IsOptional() @IsString() apiSecret?: string;
+  @IsOptional() @IsString() apiPassphrase?: string;
   @IsOptional() @IsBoolean() isActive?: boolean;
 }
