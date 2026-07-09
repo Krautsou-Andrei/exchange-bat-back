@@ -15,6 +15,7 @@ jobs:
         host: ${{ secrets.HOST }} # Хост (сервер) для подключения, берется из секретов Github
         username: ${{ secrets.USERNAME }} # Имя пользователя для SSH, берется из секретов Github
         key: ${{ secrets.PRIVATE_KEY }} # Приватный ключ для SSH, берется из секретов Github
+        passphrase: ${{ secrets.SSH_PASSPHRASE }}
         port: 22 # Порт для SSH-подключения (по умолчанию 22)
         script: |
           cd ~/exchange/back # Переход в директорию с проектом на сервере
