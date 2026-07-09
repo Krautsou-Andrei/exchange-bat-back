@@ -65,6 +65,37 @@ export class ExchangeApiAccountsService {
     return { id };
   }
 
+  async checkAllBalances() {
+    const accounts = await this.prisma.exchangeApiAccount.findMany({
+      where: { isActive: true },
+      orderBy: { title: "asc" },
+    });
+
+    const reports = await Promise.all(
+      accounts.map((account) => this.checkAccountBalanceSafe(account)),
+    );
+
+    console.info(
+      "[exchange-api] balance reports " +
+        JSON.stringify(
+          reports.map((report) => ({
+            title: report.title,
+            exchangeId: report.exchangeId,
+            totalUsd: report.totalUsd,
+            error: report.error,
+            wallets: report.wallets.map((wallet) => ({
+              wallet: wallet.wallet,
+              totalUsd: wallet.totalUsd,
+              rawTotal: wallet.rawTotal,
+              error: wallet.error,
+            })),
+          })),
+        ),
+    );
+
+    return reports;
+  }
+
   private async checkAccountBalanceSafe(
     account: ExchangeApiAccount,
   ): Promise<AccountBalanceReport> {
