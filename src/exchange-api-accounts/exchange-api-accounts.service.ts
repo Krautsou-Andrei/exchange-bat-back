@@ -497,7 +497,7 @@ export class ExchangeApiAccountsService {
       {},
     );
 
-    console.log("balance htx", balance, { depth: null });
+    console.log(balance, { depth: null });
 
     return this.walletFromCoins(
       walletLabel,
