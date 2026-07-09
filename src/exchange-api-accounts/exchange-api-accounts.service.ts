@@ -71,9 +71,29 @@ export class ExchangeApiAccountsService {
       orderBy: { title: "asc" },
     });
 
-    return Promise.all(
+    const reports = await Promise.all(
       accounts.map((account) => this.checkAccountBalanceSafe(account)),
     );
+
+    console.info(
+      "[exchange-api] balance reports " +
+        JSON.stringify(
+          reports.map((report) => ({
+            title: report.title,
+            exchangeId: report.exchangeId,
+            totalUsd: report.totalUsd,
+            error: report.error,
+            wallets: report.wallets.map((wallet) => ({
+              wallet: wallet.wallet,
+              totalUsd: wallet.totalUsd,
+              rawTotal: wallet.rawTotal,
+              error: wallet.error,
+            })),
+          })),
+        ),
+    );
+
+    return reports;
   }
 
   private async checkAccountBalanceSafe(
@@ -180,7 +200,7 @@ export class ExchangeApiAccountsService {
   private async checkBingxBalance(
     account: ExchangeApiAccount,
   ): Promise<AccountBalanceReport> {
-    const [spot, swap] = await Promise.all([
+    const [spot, overview] = await Promise.all([
       this.signedQuery(
         account,
         "/openApi/spot/v1/account/balance",
@@ -190,7 +210,7 @@ export class ExchangeApiAccountsService {
       ).catch((error) => ({ __error: error })),
       this.signedQuery(
         account,
-        "/openApi/swap/v2/user/balance",
+        "/openApi/account/v1/allAccountBalance",
         {},
         "X-BX-APIKEY",
         "signature",
@@ -198,31 +218,34 @@ export class ExchangeApiAccountsService {
     ]);
     const wallets: WalletBalance[] = [];
     const errors: unknown[] = [];
+    let spotTotal = 0;
 
     if (!("__error" in spot)) {
-      wallets.push(
-        this.walletFromCoins(
-          "SPOT",
-          this.extractCoins(spot.data?.balances || spot.data || spot.balances),
-        ),
+      const spotWallet = this.walletFromCoins(
+        "SPOT",
+        this.extractCoins(spot.data?.balances || spot.data || spot.balances),
       );
+      spotTotal = spotWallet.totalUsd;
+      wallets.push(spotWallet);
     } else {
       errors.push(spot.__error);
       wallets.push(this.walletError("SPOT", spot.__error));
       this.logExchangeApiError(account, spot.__error, "BINGX_SPOT");
     }
 
-    if (!("__error" in swap)) {
-      wallets.push(
-        this.walletFromCoins(
-          "FUTURES",
-          this.extractCoins(swap.data?.balance || swap.data || swap.balance),
-        ),
-      );
+    if (!("__error" in overview)) {
+      const overviewRows = Array.isArray(overview) ? overview : overview.data;
+      const spotAndFundTotal = this.bingxOverviewTotal(overviewRows, "sopt");
+      const fundTotal = Math.max(spotAndFundTotal - spotTotal, 0);
+      wallets.push({
+        wallet: "FUND",
+        totalUsd: fundTotal,
+        rawTotal: String(fundTotal),
+      });
     } else {
-      errors.push(swap.__error);
-      wallets.push(this.walletError("FUTURES", swap.__error));
-      this.logExchangeApiError(account, swap.__error, "BINGX_SWAP");
+      errors.push(overview.__error);
+      wallets.push(this.walletError("FUND", overview.__error));
+      this.logExchangeApiError(account, overview.__error, "BINGX_FUND");
     }
 
     if (!wallets.length && errors.length) {
@@ -320,7 +343,7 @@ export class ExchangeApiAccountsService {
       this.signedQuery(
         account,
         "/api/v3/account",
-        { accountType: "FUTURES" },
+        { accountType: "FIAT" },
         "X-MEXC-APIKEY",
         "signature",
       ).catch((error) => ({ __error: error })),
@@ -340,12 +363,12 @@ export class ExchangeApiAccountsService {
 
     if (!("__error" in futures)) {
       wallets.push(
-        this.walletFromCoins("FUTURES", this.extractCoins(futures.data || [])),
+        this.walletFromCoins("FIAT", this.extractCoins(futures.balances || [])),
       );
     } else {
       errors.push(futures.__error);
-      wallets.push(this.walletError("FUTURES", futures.__error));
-      this.logExchangeApiError(account, futures.__error, "MEXC_FUTURES");
+      wallets.push(this.walletError("FIAT", futures.__error));
+      this.logExchangeApiError(account, futures.__error, "MEXC_FIAT");
     }
 
     if (!wallets.length && errors.length) {
@@ -432,9 +455,9 @@ export class ExchangeApiAccountsService {
     account: ExchangeApiAccount,
   ): Promise<AccountBalanceReport> {
     const wallets: WalletBalance[] = [];
-    const [spot, futures] = await Promise.all([
+    const [spot, fiat] = await Promise.all([
       this.htxSpotBalance(account).catch((error) => ({ __error: error })),
-      this.htxLinearSwapBalance(account).catch((error) => ({
+      this.htxFiatBalance(account).catch((error) => ({
         __error: error,
       })),
     ]);
@@ -446,66 +469,55 @@ export class ExchangeApiAccountsService {
       this.logExchangeApiError(account, spot.__error, "HTX_SPOT");
     }
 
-    if (!("__error" in futures)) {
-      wallets.push(futures);
+    if (!("__error" in fiat)) {
+      wallets.push(fiat);
     } else {
-      wallets.push(this.walletError("FUTURES", futures.__error));
-      this.logExchangeApiError(account, futures.__error, "HTX_FUTURES");
+      wallets.push(this.walletError("FIAT", fiat.__error));
+      this.logExchangeApiError(account, fiat.__error, "HTX_FIAT");
     }
 
     return this.coinReport(account, wallets);
   }
 
   private async htxSpotBalance(account: ExchangeApiAccount) {
+    return this.htxAccountBalanceByType(account, "spot", "SPOT");
+  }
+
+  private async htxFiatBalance(account: ExchangeApiAccount) {
+    return this.htxAccountBalanceByType(account, "otc", "FIAT");
+  }
+
+  private async htxAccountBalanceByType(
+    account: ExchangeApiAccount,
+    accountType: string,
+    walletLabel: string,
+  ) {
     const accounts = await this.htxSignedGet(
       account,
       "/v1/account/accounts",
       {},
     );
     const rows = Array.isArray(accounts.data) ? accounts.data : [];
-    const spotAccount = rows.find(
+    const targetAccount = rows.find(
       (item: any) =>
         item.state === "working" &&
-        String(item.type || "").toLowerCase() === "spot",
+        String(item.type || "").toLowerCase() === accountType,
     );
 
-    if (!spotAccount?.id) {
-      return { wallet: "SPOT", totalUsd: 0, rawTotal: "0" };
+    if (!targetAccount?.id) {
+      return { wallet: walletLabel, totalUsd: 0, rawTotal: "0" };
     }
 
     const balance = await this.htxSignedGet(
       account,
-      "/v1/account/accounts/" + spotAccount.id + "/balance",
+      "/v1/account/accounts/" + targetAccount.id + "/balance",
       {},
     );
 
     return this.walletFromCoins(
-      "SPOT",
+      walletLabel,
       this.extractCoins(balance.data?.list || []),
     );
-  }
-
-  private async htxLinearSwapBalance(account: ExchangeApiAccount) {
-    const data = await this.htxSignedPost(
-      account,
-      "/linear-swap-api/v1/swap_cross_account_info",
-      { margin_account: "USDT" },
-      this.getHtxFuturesBaseUrl(account),
-    );
-    const rows = Array.isArray(data.data) ? data.data : [data.data];
-    const total = rows.reduce(
-      (sum: number, row: any) =>
-        sum +
-        this.toNumber(
-          row?.margin_balance ||
-            row?.margin_static ||
-            row?.account_value ||
-            row?.balance,
-        ),
-      0,
-    );
-
-    return { wallet: "FUTURES", totalUsd: total, rawTotal: String(total) };
   }
 
   private async signedQuery(
@@ -706,6 +718,23 @@ export class ExchangeApiAccountsService {
     };
   }
 
+  private bingxOverviewTotal(source: unknown, accountType: string) {
+    const rows = Array.isArray(source) ? source : [];
+    const target = rows.find(
+      (item: any) =>
+        String(item.accountType || item.type || "")
+          .toLowerCase()
+          .trim() === accountType.toLowerCase(),
+    );
+
+    return this.toNumber(
+      target?.usdtBalance ||
+        target?.balance ||
+        target?.totalBalance ||
+        target?.total,
+    );
+  }
+
   private async getBybitSpotFallback(
     account: ExchangeApiAccount,
   ): Promise<WalletBalance> {
@@ -772,6 +801,9 @@ export class ExchangeApiAccountsService {
           this.toNumber(item.eq) ||
           this.toNumber(item.equity) ||
           this.toNumber(item.total) ||
+          this.toNumber(item.usdtBalance) ||
+          this.toNumber(item.totalBalance) ||
+          this.toNumber(item.availableBalance) ||
           this.toNumber(item.cashBal) ||
           this.toNumber(item.balance) ||
           this.toNumber(item.bal) ||
