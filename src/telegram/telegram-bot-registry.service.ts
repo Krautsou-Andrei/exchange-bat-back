@@ -736,21 +736,42 @@ export class TelegramBotRegistryService
         continue;
       }
       total += report.totalUsd;
-      const wallets = report.wallets
-        .map(
-          (wallet) =>
-            wallet.wallet +
-            ": " +
-            this.exchangeApiAccounts.formatMoney(wallet.totalUsd),
-        )
-        .join("; ");
       lines.push(
         await this.telegramMessageService.renderTemplate(
-          "EXCHANGE_BALANCES_REPORT_ROW",
+          "EXCHANGE_BALANCES_REPORT_EXCHANGE_HEADER",
           {
             title: report.title,
+          },
+        ),
+      );
+      if (report.wallets.length) {
+        for (const wallet of report.wallets) {
+          lines.push(
+            await this.telegramMessageService.renderTemplate(
+              "EXCHANGE_BALANCES_REPORT_WALLET_ROW",
+              {
+                wallet: wallet.wallet,
+                total: this.exchangeApiAccounts.formatMoney(wallet.totalUsd),
+              },
+            ),
+          );
+        }
+      } else {
+        lines.push(
+          await this.telegramMessageService.renderTemplate(
+            "EXCHANGE_BALANCES_REPORT_WALLET_ROW",
+            {
+              wallet: "WALLETS",
+              total: this.exchangeApiAccounts.formatMoney(0),
+            },
+          ),
+        );
+      }
+      lines.push(
+        await this.telegramMessageService.renderTemplate(
+          "EXCHANGE_BALANCES_REPORT_EXCHANGE_TOTAL",
+          {
             total: this.exchangeApiAccounts.formatMoney(report.totalUsd),
-            wallets: wallets ? " (" + wallets + ")" : "",
           },
         ),
       );

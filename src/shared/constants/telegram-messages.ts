@@ -70,6 +70,21 @@ Choose the section you need in the menu below.`,
     text: "- {{title}}: {{total}}{{wallets}}",
     textEn: "- {{title}}: {{total}}{{wallets}}",
   },
+  EXCHANGE_BALANCES_REPORT_EXCHANGE_HEADER: {
+    label: "Бот балансов: заголовок биржи",
+    text: "- {{title}}:",
+    textEn: "- {{title}}:",
+  },
+  EXCHANGE_BALANCES_REPORT_WALLET_ROW: {
+    label: "Бот балансов: строка кошелька",
+    text: "  {{wallet}}: {{total}}",
+    textEn: "  {{wallet}}: {{total}}",
+  },
+  EXCHANGE_BALANCES_REPORT_EXCHANGE_TOTAL: {
+    label: "Бот балансов: общий баланс биржи",
+    text: "  Общий баланс: <b>{{total}}</b>",
+    textEn: "  Total balance: <b>{{total}}</b>",
+  },
   EXCHANGE_BALANCES_REPORT_ERROR_ROW: {
     label: "Бот балансов: строка ошибки",
     text: "- {{title}}: ошибка — {{error}}",
