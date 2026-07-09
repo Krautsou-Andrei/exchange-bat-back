@@ -313,13 +313,17 @@ export class ExchangeApiAccountsService {
       this.signedQuery(
         account,
         "/api/v3/account",
-        {},
+        { accountType: "SPOT" },
         "X-MEXC-APIKEY",
         "signature",
       ).catch((error) => ({ __error: error })),
-      this.mexcFuturesGet(account, "/api/v1/private/account/assets", {}).catch(
-        (error) => ({ __error: error }),
-      ),
+      this.signedQuery(
+        account,
+        "/api/v3/account",
+        { accountType: "FUTURES" },
+        "X-MEXC-APIKEY",
+        "signature",
+      ).catch((error) => ({ __error: error })),
     ]);
     const wallets: WalletBalance[] = [];
     const errors: unknown[] = [];
