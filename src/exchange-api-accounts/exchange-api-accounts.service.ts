@@ -75,24 +75,6 @@ export class ExchangeApiAccountsService {
       accounts.map((account) => this.checkAccountBalanceSafe(account)),
     );
 
-    console.info(
-      "[exchange-api] balance reports " +
-        JSON.stringify(
-          reports.map((report) => ({
-            title: report.title,
-            exchangeId: report.exchangeId,
-            totalUsd: report.totalUsd,
-            error: report.error,
-            wallets: report.wallets.map((wallet) => ({
-              wallet: wallet.wallet,
-              totalUsd: wallet.totalUsd,
-              rawTotal: wallet.rawTotal,
-              error: wallet.error,
-            })),
-          })),
-        ),
-    );
-
     return reports;
   }
 
@@ -515,7 +497,7 @@ export class ExchangeApiAccountsService {
       {},
     );
 
-    console.log("balance htx", balance);
+    console.log("balance htx", balance, { depth: null });
 
     return this.walletFromCoins(
       walletLabel,
