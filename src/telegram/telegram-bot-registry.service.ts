@@ -751,7 +751,9 @@ export class TelegramBotRegistryService
               "EXCHANGE_BALANCES_REPORT_WALLET_ROW",
               {
                 wallet: wallet.wallet,
-                total: this.exchangeApiAccounts.formatMoney(wallet.totalUsd),
+                total: wallet.error
+                  ? `ошибка — ${wallet.error}`
+                  : this.exchangeApiAccounts.formatMoney(wallet.totalUsd),
               },
             ),
           );

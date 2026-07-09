@@ -13,6 +13,7 @@ export type WalletBalance = {
   wallet: string;
   totalUsd: number;
   rawTotal?: string;
+  error?: string;
 };
 type CoinAmount = { coin: string; amount: number };
 export type AccountBalanceReport = {
@@ -114,76 +115,59 @@ export class ExchangeApiAccountsService {
   private async checkBybitBalance(
     account: ExchangeApiAccount,
   ): Promise<AccountBalanceReport> {
-    const walletAccountTypes = ["UNIFIED", "SPOT", "CONTRACT"];
-    const [walletResponses, fund] = await Promise.all([
-      Promise.all(
-        walletAccountTypes.map((accountType) =>
-          this.bybitGet(account, "/v5/account/wallet-balance", {
+    const accountTypes = ["SPOT", "FUND"];
+    const responses = await Promise.all(
+      accountTypes.map((accountType) =>
+        this.bybitGet(
+          account,
+          "/v5/asset/transfer/query-account-coins-balance",
+          {
             accountType,
-          })
-            .then((data) => ({ accountType, data }))
-            .catch((error) => ({ accountType, __error: error })),
-        ),
+          },
+        )
+          .then((data) => ({ accountType, data }))
+          .catch((error) => ({ accountType, __error: error })),
       ),
-      this.bybitGet(account, "/v5/asset/transfer/query-account-coins-balance", {
-        accountType: "FUND",
-      }).catch((error) => ({ __error: error })),
-    ]);
+    );
     const wallets: WalletBalance[] = [];
     const errors: unknown[] = [];
 
-    for (const response of walletResponses) {
+    for (const response of responses) {
       if (!("__error" in response)) {
-        const row = Array.isArray(response.data.result?.list)
-          ? response.data.result.list[0]
-          : undefined;
-        const coins = this.extractCoins(row?.coin || []);
-        const total =
-          this.toNumber(row?.totalWalletBalance || row?.totalEquity) ||
-          this.stableTotal(coins);
-        if (total > 0 || coins.length > 0) {
-          wallets.push({
-            wallet: response.accountType,
-            totalUsd: total,
-            rawTotal: String(
-              row?.totalWalletBalance || row?.totalEquity || total,
-            ),
-          });
-        }
+        wallets.push(
+          this.walletFromCoins(
+            response.accountType,
+            this.extractCoins(response.data.result?.balance || []),
+          ),
+        );
       } else {
+        if (response.accountType === "SPOT") {
+          try {
+            const fallbackSpot = await this.bybitGet(
+              account,
+              "/v5/account/wallet-balance",
+              { accountType: "SPOT" },
+            );
+            wallets.push(
+              this.bybitWalletBalanceFromAccount("SPOT", fallbackSpot),
+            );
+            continue;
+          } catch (fallbackError) {
+            this.logExchangeApiError(
+              account,
+              fallbackError,
+              "BYBIT_SPOT_WALLET",
+            );
+          }
+        }
         errors.push(response.__error);
+        wallets.push(this.walletError(response.accountType, response.__error));
         this.logExchangeApiError(
           account,
           response.__error,
           `BYBIT_${response.accountType}`,
         );
       }
-    }
-
-    if (!("__error" in fund)) {
-      const balances = Array.isArray(fund.result?.balance)
-        ? fund.result.balance
-        : [];
-      const total = balances.reduce(
-        (sum: number, coin: { walletBalance?: unknown; coin?: unknown }) => {
-          if (
-            String(coin.coin || "").toUpperCase() === "USDT" ||
-            String(coin.coin || "").toUpperCase() === "USDC"
-          ) {
-            return sum + this.toNumber(coin.walletBalance);
-          }
-          return sum;
-        },
-        0,
-      );
-      wallets.push({
-        wallet: "FUND",
-        totalUsd: total,
-        rawTotal: String(total),
-      });
-    } else {
-      errors.push(fund.__error);
-      this.logExchangeApiError(account, fund.__error, "BYBIT_FUND");
     }
 
     if (!wallets.length && errors.length) {
@@ -231,6 +215,7 @@ export class ExchangeApiAccountsService {
       );
     } else {
       errors.push(spot.__error);
+      wallets.push(this.walletError("SPOT", spot.__error));
       this.logExchangeApiError(account, spot.__error, "BINGX_SPOT");
     }
 
@@ -243,6 +228,7 @@ export class ExchangeApiAccountsService {
       );
     } else {
       errors.push(swap.__error);
+      wallets.push(this.walletError("SWAP", swap.__error));
       this.logExchangeApiError(account, swap.__error, "BINGX_SWAP");
     }
 
@@ -274,17 +260,26 @@ export class ExchangeApiAccountsService {
     ]);
     const wallets: WalletBalance[] = [];
     const errors: unknown[] = [];
+    let fundingError: unknown;
 
     if (!("__error" in walletsResponse) && Array.isArray(walletsResponse)) {
-      wallets.push(
-        ...walletsResponse.map((wallet: any) => ({
-          wallet: String(wallet.walletName || "WALLET").toUpperCase(),
-          totalUsd: this.toNumber(wallet.balance),
-          rawTotal: String(wallet.balance || "0"),
-        })),
+      const byName = new Map(
+        walletsResponse.map((wallet: any) => [
+          String(wallet.walletName || "").toUpperCase(),
+          wallet,
+        ]),
       );
+      for (const walletName of ["SPOT", "FUNDING"]) {
+        const wallet = byName.get(walletName);
+        wallets.push({
+          wallet: walletName,
+          totalUsd: this.toNumber(wallet?.balance),
+          rawTotal: String(wallet?.balance || "0"),
+        });
+      }
     } else if ("__error" in walletsResponse) {
       errors.push(walletsResponse.__error);
+      fundingError = walletsResponse.__error;
       this.logExchangeApiError(
         account,
         walletsResponse.__error,
@@ -301,7 +296,14 @@ export class ExchangeApiAccountsService {
       );
     } else if ("__error" in spotResponse) {
       errors.push(spotResponse.__error);
+      if (!wallets.some((item) => item.wallet === "SPOT")) {
+        wallets.push(this.walletError("SPOT", spotResponse.__error));
+      }
       this.logExchangeApiError(account, spotResponse.__error, "BINANCE_SPOT");
+    }
+
+    if (fundingError && !wallets.some((item) => item.wallet === "FUNDING")) {
+      wallets.push(this.walletError("FUNDING", fundingError));
     }
 
     if (!wallets.length && errors.length) {
@@ -335,6 +337,7 @@ export class ExchangeApiAccountsService {
       );
     } else {
       errors.push(spot.__error);
+      wallets.push(this.walletError("SPOT", spot.__error));
       this.logExchangeApiError(account, spot.__error, "MEXC_SPOT");
     }
 
@@ -344,6 +347,7 @@ export class ExchangeApiAccountsService {
       );
     } else {
       errors.push(futures.__error);
+      wallets.push(this.walletError("FUTURES", futures.__error));
       this.logExchangeApiError(account, futures.__error, "MEXC_FUTURES");
     }
 
@@ -379,6 +383,7 @@ export class ExchangeApiAccountsService {
       });
     } else {
       errors.push(trading.__error);
+      wallets.push(this.walletError("TRADING", trading.__error));
       this.logExchangeApiError(account, trading.__error, "OKX_TRADING");
     }
 
@@ -388,6 +393,7 @@ export class ExchangeApiAccountsService {
       );
     } else {
       errors.push(funding.__error);
+      wallets.push(this.walletError("FUNDING", funding.__error));
       this.logExchangeApiError(account, funding.__error, "OKX_FUNDING");
     }
 
@@ -584,6 +590,32 @@ export class ExchangeApiAccountsService {
   private walletFromCoins(wallet: string, coins: CoinAmount[]): WalletBalance {
     const total = this.stableTotal(coins);
     return { wallet, totalUsd: total, rawTotal: String(total) };
+  }
+
+  private bybitWalletBalanceFromAccount(
+    wallet: string,
+    data: Record<string, any>,
+  ): WalletBalance {
+    const row = Array.isArray(data.result?.list) ? data.result.list[0] : {};
+    const coins = this.extractCoins(row?.coin || []);
+    const total =
+      this.toNumber(row?.totalWalletBalance || row?.totalEquity) ||
+      this.stableTotal(coins);
+
+    return {
+      wallet,
+      totalUsd: total,
+      rawTotal: String(row?.totalWalletBalance || row?.totalEquity || total),
+    };
+  }
+
+  private walletError(wallet: string, error: unknown): WalletBalance {
+    return {
+      wallet,
+      totalUsd: 0,
+      rawTotal: "0",
+      error: this.getErrorMessage(error),
+    };
   }
 
   private stableTotal(coins: CoinAmount[]) {
