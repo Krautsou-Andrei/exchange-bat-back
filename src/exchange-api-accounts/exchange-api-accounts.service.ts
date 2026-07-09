@@ -497,7 +497,7 @@ export class ExchangeApiAccountsService {
       {},
     );
 
-    console.log(balance, { depth: null });
+    console.log(balance.data.list, { depth: null });
 
     return this.walletFromCoins(
       walletLabel,
