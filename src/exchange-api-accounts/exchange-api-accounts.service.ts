@@ -143,14 +143,7 @@ export class ExchangeApiAccountsService {
       } else {
         if (response.accountType === "SPOT") {
           try {
-            const fallbackSpot = await this.bybitGet(
-              account,
-              "/v5/account/wallet-balance",
-              { accountType: "SPOT" },
-            );
-            wallets.push(
-              this.bybitWalletBalanceFromAccount("SPOT", fallbackSpot),
-            );
+            wallets.push(await this.getBybitSpotFallback(account));
             continue;
           } catch (fallbackError) {
             this.logExchangeApiError(
@@ -607,6 +600,32 @@ export class ExchangeApiAccountsService {
       totalUsd: total,
       rawTotal: String(row?.totalWalletBalance || row?.totalEquity || total),
     };
+  }
+
+  private async getBybitSpotFallback(
+    account: ExchangeApiAccount,
+  ): Promise<WalletBalance> {
+    try {
+      const spotWallet = await this.bybitGet(
+        account,
+        "/v5/account/wallet-balance",
+        { accountType: "SPOT" },
+      );
+      return this.bybitWalletBalanceFromAccount("SPOT", spotWallet);
+    } catch (spotWalletError) {
+      this.logExchangeApiError(account, spotWalletError, "BYBIT_SPOT_WALLET");
+    }
+
+    const unifiedCoins = await this.bybitGet(
+      account,
+      "/v5/asset/transfer/query-account-coins-balance",
+      { accountType: "UNIFIED", coin: "USDT,USDC" },
+    );
+
+    return this.walletFromCoins(
+      "SPOT",
+      this.extractCoins(unifiedCoins.result?.balance || []),
+    );
   }
 
   private walletError(wallet: string, error: unknown): WalletBalance {
