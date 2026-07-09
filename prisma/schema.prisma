@@ -33,8 +33,27 @@ model TelegramBot {
   updatedAt           DateTime @updatedAt
 }
 
+model ExchangeApiAccount {
+  id           String              @id @default(cuid())
+  title        String
+  exchangeId   EXCHANGE_API_PROVIDER
+  apiBaseUrl   String              @default("https://api.bybit.com")
+  apiKey       String
+  apiSecret    String
+  isActive     Boolean             @default(true)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@index([exchangeId, isActive])
+}
+
 enum TELEGRAM_BOT_FUNCTIONALITY {
   EXCHANGE_QR
+  EXCHANGE_BALANCES
+}
+
+enum EXCHANGE_API_PROVIDER {
+  BYBIT
 }
 
 model User {

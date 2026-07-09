@@ -10,6 +10,7 @@ import { createHmac, timingSafeEqual } from "crypto";
 
 import { NotificationService } from "src/notification/notification.service";
 import { PrismaService } from "src/prisma/prisma.service";
+import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 
 type DiditSessionResponse = {
   session_id?: string;
@@ -48,6 +49,7 @@ export class DiditVerificationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notification: NotificationService,
+    private readonly secretCrypto: SecretCryptoService,
   ) {}
 
   async createSession(user: User) {
@@ -142,7 +144,11 @@ export class DiditVerificationService {
       return { success: true, test: true };
     }
 
-    const userId = this.firstString(payload, ["vendor_data", "userId", "user_id"]);
+    const userId = this.firstString(payload, [
+      "vendor_data",
+      "userId",
+      "user_id",
+    ]);
     const sessionId = this.firstString(payload, [
       "session_id",
       "sessionId",
@@ -253,8 +259,11 @@ export class DiditVerificationService {
         diditPayload: this.toJson(this.sanitizePayload(payload)),
         error:
           status.startVerify === START_VERIFY.FAILED
-            ? this.firstString(payload, ["decline_reason", "error", "message"]) ||
-              "Verification failed"
+            ? this.firstString(payload, [
+                "decline_reason",
+                "error",
+                "message",
+              ]) || "Verification failed"
             : null,
       },
     });
@@ -302,7 +311,10 @@ export class DiditVerificationService {
     };
   }
 
-  private firstNestedString(value: unknown, keys: string[]): string | undefined {
+  private firstNestedString(
+    value: unknown,
+    keys: string[],
+  ): string | undefined {
     if (!value || typeof value !== "object") {
       return undefined;
     }
@@ -353,7 +365,9 @@ export class DiditVerificationService {
 
     if (
       normalizedStatus &&
-      ["APPROVED", "ACCEPTED", "COMPLETED", "DONE", "SUCCESS"].includes(normalizedStatus)
+      ["APPROVED", "ACCEPTED", "COMPLETED", "DONE", "SUCCESS"].includes(
+        normalizedStatus,
+      )
     ) {
       return { startVerify: START_VERIFY.SUCCESS, verify: STATUS_VERIFY.FULL };
     }
@@ -390,7 +404,7 @@ export class DiditVerificationService {
   private async getApiKey() {
     const config = await this.getDiditConfig();
     const apiKey =
-      config?.apiKey ||
+      this.secretCrypto.decrypt(config?.apiKey) ||
       process.env.DIDIT_API_KEY ||
       process.env.DIDIT_API_KEY_SECRET ||
       process.env.API_KEY_SECRET;
@@ -605,7 +619,9 @@ export class DiditVerificationService {
     headers?: Record<string, string | string[] | undefined>,
   ) {
     const config = await this.getDiditConfig();
-    const secret = config?.webhookSecret || process.env.DIDIT_WEBHOOK_SECRET;
+    const secret =
+      this.secretCrypto.decrypt(config?.webhookSecret) ||
+      process.env.DIDIT_WEBHOOK_SECRET;
 
     if (!secret || !headers) {
       return;
@@ -657,8 +673,12 @@ export class DiditVerificationService {
     signature: string,
     secret: string,
   ) {
-    const canonical = JSON.stringify(this.sortObjectKeys(this.shortenFloats(payload)));
-    const expected = createHmac("sha256", secret).update(canonical).digest("hex");
+    const canonical = JSON.stringify(
+      this.sortObjectKeys(this.shortenFloats(payload)),
+    );
+    const expected = createHmac("sha256", secret)
+      .update(canonical)
+      .digest("hex");
 
     return this.safeCompare(signature, expected);
   }
@@ -674,7 +694,9 @@ export class DiditVerificationService {
       this.firstString(payload, ["status"]) || "",
       this.firstString(payload, ["webhook_type"]) || "",
     ].join(":");
-    const expected = createHmac("sha256", secret).update(canonical).digest("hex");
+    const expected = createHmac("sha256", secret)
+      .update(canonical)
+      .digest("hex");
 
     return this.safeCompare(signature, expected);
   }
@@ -729,13 +751,16 @@ export class DiditVerificationService {
     if (value && typeof value === "object") {
       return Object.keys(value as Record<string, unknown>)
         .sort()
-        .reduce((result, key) => {
-          result[key] = this.sortObjectKeys(
-            (value as Record<string, unknown>)[key],
-          );
+        .reduce(
+          (result, key) => {
+            result[key] = this.sortObjectKeys(
+              (value as Record<string, unknown>)[key],
+            );
 
-          return result;
-        }, {} as Record<string, unknown>);
+            return result;
+          },
+          {} as Record<string, unknown>,
+        );
     }
 
     return value;

@@ -14,7 +14,7 @@ export class CreateTelegramBotDto {
   @IsString() @MinLength(20) botToken!: string;
   @IsString() @MinLength(3) botUsername!: string;
   @IsOptional() @IsString() adminChatId?: string;
-  @IsUrl({ require_tld: false }) appUrl!: string;
+  @IsOptional() @IsUrl({ require_tld: false }) appUrl?: string;
   @IsOptional() @IsString() telegramChannelApp?: string;
   @IsOptional() @IsBoolean() isActive?: boolean;
   @IsEnum(TELEGRAM_BOT_FUNCTIONALITY)

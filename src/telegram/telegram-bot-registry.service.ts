@@ -20,6 +20,8 @@ import {
   CreateTelegramBotDto,
   UpdateTelegramBotDto,
 } from "./dto/telegram-bot.dto";
+import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-api-accounts.service";
+import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 
 type Wizard = {
   step: "user" | "pair" | "from" | "confirm" | "editTo" | "creating";
@@ -46,6 +48,8 @@ export class TelegramBotRegistryService
     private readonly auth: AuthService,
     private readonly users: UserService,
     private readonly exchange: ExchangeService,
+    private readonly exchangeApiAccounts: ExchangeApiAccountsService,
+    private readonly secretCrypto: SecretCryptoService,
   ) {}
 
   async onModuleInit() {
@@ -90,12 +94,12 @@ export class TelegramBotRegistryService
     this.assertRequiredChannel({ ...current, ...dto });
     if (dto.botToken || dto.botUsername) {
       await this.checkToken(
-        dto.botToken || current.botToken,
+        dto.botToken || this.secretCrypto.decrypt(current.botToken)!,
         dto.botUsername || current.botUsername,
       );
     }
     await this.checkForumAccess(
-      dto.botToken || current.botToken,
+      dto.botToken || this.secretCrypto.decrypt(current.botToken)!,
       dto.adminChatId === undefined ? current.adminChatId : dto.adminChatId,
     );
     this.stop(id);
@@ -123,12 +127,14 @@ export class TelegramBotRegistryService
 
   private async launch(config: TelegramBot) {
     if (this.bots.has(config.id)) return;
-    const bot = new Telegraf<Context>(config.botToken);
+    const bot = new Telegraf<Context>(
+      this.secretCrypto.decrypt(config.botToken)!,
+    );
     bot.start(async (ctx) => {
       await this.users.findOrCreateUser(String(ctx.from.id), ctx.from.username);
       await ctx.reply(
         `Добро пожаловать в ${config.title}`,
-        this.createExchangeKeyboard(config),
+        this.createMainKeyboard(config),
       );
     });
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR) {
@@ -144,6 +150,13 @@ export class TelegramBotRegistryService
       bot.action("create:edit-to", (ctx) => this.editToAmount(config, ctx));
       bot.on("text", (ctx) => this.onText(config, ctx));
     }
+    if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_BALANCES) {
+      bot.command("check", (ctx) => this.checkBalances(config, ctx));
+      bot.action("balances:check", async (ctx) => {
+        await ctx.answerCbQuery();
+        await this.checkBalances(config, ctx);
+      });
+    }
     bot.catch((error) =>
       console.error(`[telegram:${config.botUsername}]`, error),
     );
@@ -155,7 +168,12 @@ export class TelegramBotRegistryService
             { command: "create", description: "Создать QR для обмена" },
             { command: "cancel", description: "Отменить создание" },
           ]
-        : [{ command: "start", description: "Регистрация или авторизация" }],
+        : config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_BALANCES
+          ? [
+              { command: "start", description: "Регистрация или авторизация" },
+              { command: "check", description: "Проверить балансы" },
+            ]
+          : [{ command: "start", description: "Регистрация или авторизация" }],
     );
     void bot.launch().catch((error) => {
       this.bots.delete(config.id);
@@ -356,7 +374,9 @@ export class TelegramBotRegistryService
         },
       );
     } catch (error) {
-      await ctx.reply(`Не удалось рассчитать обмен: ${this.getSafeErrorMessage(error)}`);
+      await ctx.reply(
+        `Не удалось рассчитать обмен: ${this.getSafeErrorMessage(error)}`,
+      );
     }
   }
 
@@ -378,13 +398,17 @@ export class TelegramBotRegistryService
   }
 
   private async createQr(config: TelegramBot, ctx: Context, state: Wizard) {
-    if (!ctx.from || !state.fromAmount || !state.toAmount || !state.rate) return;
+    if (!ctx.from || !state.fromAmount || !state.toAmount || !state.rate)
+      return;
     const key = this.stateKey(config, ctx.from.id);
     state.step = "creating";
 
     let notificationRoute: { chatId: string; threadId: number } | undefined;
     try {
-      await this.checkForumAccess(config.botToken, config.adminChatId);
+      await this.checkForumAccess(
+        this.secretCrypto.decrypt(config.botToken)!,
+        config.adminChatId,
+      );
       const deliveryOptions = {
         suppressNotifications: true,
         telegramBotId: config.id,
@@ -491,7 +515,10 @@ export class TelegramBotRegistryService
         telegram.getMe(),
         telegram.getChat(chatId),
       ]);
-      if (chat.type !== "supergroup" || !(chat as { is_forum?: boolean }).is_forum) {
+      if (
+        chat.type !== "supergroup" ||
+        !(chat as { is_forum?: boolean }).is_forum
+      ) {
         throw new BadRequestException(
           "TELEGRAM_ADMIN_CHAT_ID должен указывать на супергруппу с включёнными темами",
         );
@@ -558,7 +585,9 @@ export class TelegramBotRegistryService
           typeof details.message === "string"
             ? details.message.trim()
             : Array.isArray(details.message)
-              ? details.message.filter((item) => typeof item === "string").join("; ")
+              ? details.message
+                  .filter((item) => typeof item === "string")
+                  .join("; ")
               : "";
         const providerMessage =
           typeof details.error === "string" ? details.error.trim() : "";
@@ -620,12 +649,10 @@ export class TelegramBotRegistryService
     return /^\d{10,}$/.test(normalized) ? `-100${normalized}` : normalized;
   }
 
-  private assertRequiredChannel(
-    config: {
-      functionality: TELEGRAM_BOT_FUNCTIONALITY;
-      adminChatId?: string | null;
-    },
-  ) {
+  private assertRequiredChannel(config: {
+    functionality: TELEGRAM_BOT_FUNCTIONALITY;
+    adminChatId?: string | null;
+  }) {
     if (
       config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR &&
       !config.adminChatId?.trim()
@@ -648,6 +675,30 @@ export class TelegramBotRegistryService
           [Markup.button.callback("Создать обмен", "create:begin")],
         ])
       : undefined;
+  }
+
+  private createBalancesKeyboard(config: TelegramBot) {
+    return config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_BALANCES
+      ? Markup.inlineKeyboard([
+          [Markup.button.callback("Проверить балансы", "balances:check")],
+        ])
+      : undefined;
+  }
+
+  private createMainKeyboard(config: TelegramBot) {
+    return (
+      this.createExchangeKeyboard(config) || this.createBalancesKeyboard(config)
+    );
+  }
+
+  private async checkBalances(config: TelegramBot, ctx: Context) {
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    await ctx.reply("Проверяю балансы...");
+    const reports = await this.exchangeApiAccounts.checkAllBalances();
+    await ctx.reply(this.exchangeApiAccounts.formatReports(reports), {
+      parse_mode: "HTML",
+      ...this.createBalancesKeyboard(config),
+    });
   }
 
   private async sendCreateExchangeMenu(config: TelegramBot, ctx: Context) {
@@ -675,6 +726,10 @@ export class TelegramBotRegistryService
   private clean<T extends Partial<CreateTelegramBotDto>>(dto: T) {
     return {
       ...dto,
+      ...(dto.botToken
+        ? { botToken: this.secretCrypto.encrypt(dto.botToken)! }
+        : {}),
+      appUrl: dto.appUrl ?? "",
       ...(dto.botUsername
         ? { botUsername: dto.botUsername.replace(/^@/, "") }
         : {}),

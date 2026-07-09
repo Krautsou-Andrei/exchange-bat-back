@@ -20,6 +20,9 @@ import { RatesModule } from "src/rates/rates.module";
 import { RubPaymentProviderService } from "src/exchange/rub-payment-provider.service";
 import { ReferralModule } from "src/referral/referral.module";
 import { TelegramBotRegistryService } from "./telegram-bot-registry.service";
+import { ExchangeApiAccountsModule } from "src/exchange-api-accounts/exchange-api-accounts.module";
+import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-api-accounts.service";
+import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 
 @Module({
   imports: [
@@ -29,6 +32,7 @@ import { TelegramBotRegistryService } from "./telegram-bot-registry.service";
     UploadModule,
     ExchangeModule,
     RatesModule,
+    ExchangeApiAccountsModule,
     forwardRef(() => SupportChatModule),
     TelegrafModule.forRootAsync({
       imports: [ConfigModule],
@@ -55,6 +59,8 @@ import { TelegramBotRegistryService } from "./telegram-bot-registry.service";
     TelegramMessageService,
     TelegramButtonService,
     TelegramBotRegistryService,
+    ExchangeApiAccountsService,
+    SecretCryptoService,
   ],
   exports: [TelegramService, TelegramBotRegistryService],
 })

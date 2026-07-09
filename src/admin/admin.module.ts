@@ -11,6 +11,9 @@ import { ExchangeModule } from "src/exchange/exchange.module";
 import { ReferralModule } from "src/referral/referral.module";
 import { SupportChatModule } from "src/support-chat/support-chat.module";
 import { TelegramModule } from "src/telegram/telegram.module";
+import { ExchangeApiAccountsModule } from "src/exchange-api-accounts/exchange-api-accounts.module";
+import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-api-accounts.service";
+import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 
 @Module({
   imports: [
@@ -19,6 +22,7 @@ import { TelegramModule } from "src/telegram/telegram.module";
     ReferralModule,
     SupportChatModule,
     TelegramModule,
+    ExchangeApiAccountsModule,
   ],
   controllers: [AdminController],
   providers: [
@@ -28,6 +32,8 @@ import { TelegramModule } from "src/telegram/telegram.module";
     TransactionService,
     TelegramMessageService,
     TelegramButtonService,
+    ExchangeApiAccountsService,
+    SecretCryptoService,
   ],
 })
 export class AdminModule {}

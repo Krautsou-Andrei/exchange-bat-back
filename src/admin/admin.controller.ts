@@ -55,6 +55,11 @@ import {
   CreateTelegramBotDto,
   UpdateTelegramBotDto,
 } from "src/telegram/dto/telegram-bot.dto";
+import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-api-accounts.service";
+import {
+  CreateExchangeApiAccountDto,
+  UpdateExchangeApiAccountDto,
+} from "src/exchange-api-accounts/dto/exchange-api-account.dto";
 
 @Controller("admin")
 export class AdminController {
@@ -65,7 +70,41 @@ export class AdminController {
     private readonly telegramButtonService: TelegramButtonService,
     private readonly transactionService: TransactionService,
     private readonly telegramBots: TelegramBotRegistryService,
+    private readonly exchangeApiAccounts: ExchangeApiAccountsService,
   ) {}
+
+  @Get("/exchange-api-accounts")
+  @Roles(ROLE.SUPER_ADMIN)
+  getExchangeApiAccounts() {
+    return this.exchangeApiAccounts.list();
+  }
+
+  @Get("/exchange-api-accounts/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  getExchangeApiAccount(@Param("id") id: string) {
+    return this.exchangeApiAccounts.get(id);
+  }
+
+  @Post("/exchange-api-accounts")
+  @Roles(ROLE.SUPER_ADMIN)
+  createExchangeApiAccount(@Body() dto: CreateExchangeApiAccountDto) {
+    return this.exchangeApiAccounts.create(dto);
+  }
+
+  @Put("/exchange-api-accounts/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  updateExchangeApiAccount(
+    @Param("id") id: string,
+    @Body() dto: UpdateExchangeApiAccountDto,
+  ) {
+    return this.exchangeApiAccounts.update(id, dto);
+  }
+
+  @Delete("/exchange-api-accounts/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  deleteExchangeApiAccount(@Param("id") id: string) {
+    return this.exchangeApiAccounts.remove(id);
+  }
 
   @Get("/telegram-bots")
   @Roles(ROLE.SUPER_ADMIN)

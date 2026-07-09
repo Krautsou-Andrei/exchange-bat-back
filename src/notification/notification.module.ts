@@ -4,6 +4,7 @@ import { TelegramService } from "src/telegram/telegram.service";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 import { SupportChatModule } from "src/support-chat/support-chat.module";
+import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 
 @Global()
 @Module({
@@ -13,6 +14,7 @@ import { SupportChatModule } from "src/support-chat/support-chat.module";
     TelegramService,
     TelegramMessageService,
     TelegramButtonService,
+    SecretCryptoService,
   ],
   exports: [NotificationService],
 })

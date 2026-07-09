@@ -18,6 +18,7 @@ import { SupportChatGateway } from "src/support-chat/support-chat.gateway";
 import { SUPPORT_MESSAGE_SOURCE } from "src/support-chat/support-chat.constants";
 import { Markup, Telegraf } from "telegraf";
 import type { InlineKeyboardButton } from "telegraf/types";
+import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 
 @Injectable()
 export class NotificationService {
@@ -28,6 +29,7 @@ export class NotificationService {
     private readonly telegramMessageService: TelegramMessageService,
     private readonly telegramButtonService: TelegramButtonService,
     private readonly supportChatGateway: SupportChatGateway,
+    private readonly secretCrypto: SecretCryptoService,
   ) {}
 
   async errorApp(errorText: string) {
@@ -72,14 +74,18 @@ export class NotificationService {
     const user = await this.prisma.user.findUnique({
       where: { id: payment.userId },
     });
-    let messageAdmin = await this.telegramMessageService.updateAdminMessagePayment(
-      amount,
-      status,
-      user,
-    );
+    let messageAdmin =
+      await this.telegramMessageService.updateAdminMessagePayment(
+        amount,
+        status,
+        user,
+      );
 
     if (status === STATUS_EXCHANGE.OK && payment.exchange && user) {
-      const orderNumber = await this.buildShortOrderNumber(payment.exchange, user);
+      const orderNumber = await this.buildShortOrderNumber(
+        payment.exchange,
+        user,
+      );
       const orderLine = await this.telegramMessageService.renderTemplate(
         "PAYMENT_RECEIVED_ADMIN_ORDER",
         { orderNumber },
@@ -92,11 +98,12 @@ export class NotificationService {
       : null;
 
     if (exchangeRoute) {
-      const userMessage = await this.telegramMessageService.updateUserMessagePayment(
-        amount,
-        status,
-        user?.telegramLanguage,
-      );
+      const userMessage =
+        await this.telegramMessageService.updateUserMessagePayment(
+          amount,
+          status,
+          user?.telegramLanguage,
+        );
       if (user?.telegramId) {
         await exchangeRoute.bot.telegram
           .sendMessage(user.telegramId, userMessage, {
@@ -136,20 +143,16 @@ export class NotificationService {
               payment.userId,
               "exchange",
             );
-      await this.sendBotExchangeTopic(
-        exchangeRoute,
-        messageAdmin,
-        keyboard,
-      );
+      await this.sendBotExchangeTopic(exchangeRoute, messageAdmin, keyboard);
     } else if (user) {
-      const keyboard = status === STATUS_EXCHANGE.OK ||
-        status === STATUS_EXCHANGE.CANCELED
-        ? undefined
-        : await this.telegramButtonService.adminExchangeActions(
-            undefined,
-            user.id,
-            "exchange",
-          );
+      const keyboard =
+        status === STATUS_EXCHANGE.OK || status === STATUS_EXCHANGE.CANCELED
+          ? undefined
+          : await this.telegramButtonService.adminExchangeActions(
+              undefined,
+              user.id,
+              "exchange",
+            );
       await this.createUserSupportTopic(user, messageAdmin, keyboard);
     }
   }
@@ -174,7 +177,7 @@ export class NotificationService {
       return null;
     }
     return {
-      bot: new Telegraf(config.botToken),
+      bot: new Telegraf(this.secretCrypto.decrypt(config.botToken)!),
       botUsername: config.botUsername,
       chatId: exchange.notificationChatId,
       threadId: exchange.notificationThreadId,
@@ -246,8 +249,8 @@ export class NotificationService {
       workingHours.workEnd,
       workingHours.workTimeZone,
     );
-    const baseMessageAdmin = await this.telegramMessageService.exchangeCreatedAdmin(
-      {
+    const baseMessageAdmin =
+      await this.telegramMessageService.exchangeCreatedAdmin({
         exchangeId: exchange.id,
         externalId: exchange.externalId,
         fromAmount: exchange.fromAmount,
@@ -260,8 +263,7 @@ export class NotificationService {
         wallet: exchange.wallet,
         status: exchange.statusExchange,
         user,
-      },
-    );
+      });
     const messageAdmin =
       baseMessageAdmin +
       (isOffHours
@@ -276,7 +278,11 @@ export class NotificationService {
       "exchange",
     );
 
-    await this.sendExchangeCreatedMessageToUser(exchange, user, isOffHours ? workingHours : undefined);
+    await this.sendExchangeCreatedMessageToUser(
+      exchange,
+      user,
+      isOffHours ? workingHours : undefined,
+    );
 
     await this.createUserSupportTopic(user, messageAdmin, topicKeyboard).catch(
       (error) => {
@@ -729,11 +735,7 @@ export class NotificationService {
     });
   }
 
-  async sendQrImage(
-    userId: string,
-    qrUrl?: string | null,
-    qrCookie?: string,
-  ) {
+  async sendQrImage(userId: string, qrUrl?: string | null, qrCookie?: string) {
     if (!qrUrl) {
       throw new Error("QR URL is missing");
     }
@@ -856,7 +858,9 @@ export class NotificationService {
       messageThreadId,
       [
         messageAdmin,
-        await this.telegramMessageService.renderTemplate("SUPPORT_TOPIC_REPLY_HINT"),
+        await this.telegramMessageService.renderTemplate(
+          "SUPPORT_TOPIC_REPLY_HINT",
+        ),
       ].join("\n\n"),
       keyboard,
     );
@@ -864,11 +868,13 @@ export class NotificationService {
 
   private async buildShortOrderNumber(exchange: Exchange, user: User) {
     const createdAt = exchange.createdAt;
-    const startOfDay = new Date(Date.UTC(
-      createdAt.getUTCFullYear(),
-      createdAt.getUTCMonth(),
-      createdAt.getUTCDate(),
-    ));
+    const startOfDay = new Date(
+      Date.UTC(
+        createdAt.getUTCFullYear(),
+        createdAt.getUTCMonth(),
+        createdAt.getUTCDate(),
+      ),
+    );
     const endOfDay = new Date(startOfDay);
     endOfDay.setUTCDate(endOfDay.getUTCDate() + 1);
     const sequence = await this.prisma.exchange.count({

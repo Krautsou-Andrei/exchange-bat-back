@@ -42,6 +42,7 @@ import {
   DEFAULT_TELEGRAM_CHANNEL_URL,
 } from "src/shared/constants/project-config";
 import { NotificationService } from "src/notification/notification.service";
+import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 
 type QuickReplyAction =
   | "HELLO"
@@ -69,6 +70,8 @@ export class AdminService {
     private readonly telegramButtonService?: TelegramButtonService,
     @Optional()
     private readonly notificationService?: NotificationService,
+    @Optional()
+    private readonly secretCrypto?: SecretCryptoService,
   ) {}
 
   async getAllAdmins() {
@@ -784,8 +787,10 @@ export class AdminService {
       where: { id: "default" },
       create: {
         id: "default",
-        apiKey: process.env.DIDIT_API_KEY || process.env.DIDIT_API_KEY_SECRET,
-        webhookSecret: process.env.DIDIT_WEBHOOK_SECRET,
+        apiKey: this.encryptSecret(
+          process.env.DIDIT_API_KEY || process.env.DIDIT_API_KEY_SECRET,
+        ),
+        webhookSecret: this.encryptSecret(process.env.DIDIT_WEBHOOK_SECRET),
         workflowId:
           process.env.DIDIT_WORKFLOW_ID || process.env.DIDIT_KYC_WORKFLOW_ID,
         telegramChannelUrl: this.getDefaultTelegramChannelUrl(),
@@ -807,13 +812,14 @@ export class AdminService {
     );
 
     if (normalizedTimeZone !== config.exchangeWorkTimeZone) {
-      return this.prisma.diditConfig.update({
+      const updated = await this.prisma.diditConfig.update({
         where: { id: "default" },
         data: { exchangeWorkTimeZone: normalizedTimeZone },
       });
+      return this.maskDiditConfig(updated);
     }
 
-    return config;
+    return this.maskDiditConfig(config);
   }
 
   async updateDiditConfig(dto: {
@@ -865,12 +871,19 @@ export class AdminService {
         )
       : this.getDefaultExchangeWorkEndTime();
 
-    return this.prisma.diditConfig.upsert({
+    const encryptedApiKey = dto.apiKey?.trim()
+      ? this.encryptSecret(dto.apiKey.trim())
+      : undefined;
+    const encryptedWebhookSecret = dto.webhookSecret?.trim()
+      ? this.encryptSecret(dto.webhookSecret.trim())
+      : undefined;
+
+    const updatedConfig = await this.prisma.diditConfig.upsert({
       where: { id: "default" },
       create: {
         id: "default",
-        apiKey: dto.apiKey || null,
-        webhookSecret: dto.webhookSecret || null,
+        apiKey: encryptedApiKey || null,
+        webhookSecret: encryptedWebhookSecret || null,
         workflowId: dto.workflowId || null,
         telegramChannelUrl:
           dto.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
@@ -888,8 +901,10 @@ export class AdminService {
         exchangeWorkTimeZone,
       },
       update: {
-        apiKey: dto.apiKey || null,
-        webhookSecret: dto.webhookSecret || null,
+        ...(encryptedApiKey ? { apiKey: encryptedApiKey } : {}),
+        ...(encryptedWebhookSecret
+          ? { webhookSecret: encryptedWebhookSecret }
+          : {}),
         workflowId: dto.workflowId || null,
         ...(hasTelegramChannelUrl
           ? {
@@ -924,6 +939,24 @@ export class AdminService {
         ...(hasExchangeWorkTimeZone ? { exchangeWorkTimeZone } : {}),
       },
     });
+
+    return this.maskDiditConfig(updatedConfig);
+  }
+
+  private encryptSecret(value?: string | null) {
+    return value ? this.secretCrypto?.encrypt(value) || value : value || null;
+  }
+
+  private maskDiditConfig<
+    T extends { apiKey?: string | null; webhookSecret?: string | null },
+  >(config: T) {
+    return {
+      ...config,
+      apiKey: config.apiKey ? "" : null,
+      webhookSecret: config.webhookSecret ? "" : null,
+      hasApiKey: Boolean(config.apiKey),
+      hasWebhookSecret: Boolean(config.webhookSecret),
+    };
   }
 
   async getPublicConfig() {
