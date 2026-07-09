@@ -65,37 +65,6 @@ export class ExchangeApiAccountsService {
     return { id };
   }
 
-  async checkAllBalances() {
-    const accounts = await this.prisma.exchangeApiAccount.findMany({
-      where: { isActive: true },
-      orderBy: { title: "asc" },
-    });
-
-    const reports = await Promise.all(
-      accounts.map((account) => this.checkAccountBalanceSafe(account)),
-    );
-
-    console.info(
-      "[exchange-api] balance reports " +
-        JSON.stringify(
-          reports.map((report) => ({
-            title: report.title,
-            exchangeId: report.exchangeId,
-            totalUsd: report.totalUsd,
-            error: report.error,
-            wallets: report.wallets.map((wallet) => ({
-              wallet: wallet.wallet,
-              totalUsd: wallet.totalUsd,
-              rawTotal: wallet.rawTotal,
-              error: wallet.error,
-            })),
-          })),
-        ),
-    );
-
-    return reports;
-  }
-
   private async checkAccountBalanceSafe(
     account: ExchangeApiAccount,
   ): Promise<AccountBalanceReport> {
@@ -445,7 +414,7 @@ export class ExchangeApiAccountsService {
         },
       },
     );
-    this.logRawExchangeApiResponse(account, path, response.data, "OKX");
+
     if (response.data.code !== "0") {
       throw new BadRequestException(response.data.msg || "OKX balance error");
     }
@@ -515,6 +484,8 @@ export class ExchangeApiAccountsService {
       {},
     );
 
+    console.log("balance htx", balance);
+
     return this.walletFromCoins(
       walletLabel,
       this.extractCoins(balance.data?.list || []),
@@ -547,7 +518,7 @@ export class ExchangeApiAccountsService {
         },
       },
     );
-    this.logRawExchangeApiResponse(account, path, response.data);
+
     if (response.data.code && ![0, "0"].includes(response.data.code)) {
       throw new BadRequestException(
         response.data.msg || response.data.message || "Exchange balance error",
@@ -589,12 +560,6 @@ export class ExchangeApiAccountsService {
         "Content-Type": "application/json",
       },
     });
-    this.logRawExchangeApiResponse(
-      account,
-      path,
-      response.data,
-      "MEXC_FUTURES",
-    );
 
     if (response.data.success === false || response.data.code !== 0) {
       throw new BadRequestException(
@@ -637,7 +602,7 @@ export class ExchangeApiAccountsService {
       baseUrl + path + "?" + query,
       { timeout: 15000 },
     );
-    this.logRawExchangeApiResponse(account, path, response.data, "HTX");
+
     if (response.data.status && response.data.status !== "ok") {
       throw new BadRequestException(
         response.data["err-msg"] || "HTX balance error",
@@ -679,7 +644,6 @@ export class ExchangeApiAccountsService {
         headers: { "Content-Type": "application/json" },
       },
     );
-    this.logRawExchangeApiResponse(account, path, response.data, "HTX");
 
     if (response.data.status && response.data.status !== "ok") {
       throw new BadRequestException(
@@ -846,7 +810,6 @@ export class ExchangeApiAccountsService {
         },
       },
     );
-    this.logRawExchangeApiResponse(account, path, response.data, "BYBIT");
 
     if (response.data.retCode !== 0) {
       throw new BadRequestException(
@@ -928,30 +891,6 @@ export class ExchangeApiAccountsService {
 
   private getApiSecret(account: ExchangeApiAccount) {
     return this.secretCrypto.decrypt(account.apiSecret)!.trim();
-  }
-
-  private getHtxFuturesBaseUrl(account: ExchangeApiAccount) {
-    const baseUrl = this.getBaseUrl(account);
-    if (baseUrl.includes("hbdm.com")) return baseUrl;
-    return "https://api.hbdm.com";
-  }
-
-  private logRawExchangeApiResponse(
-    account: ExchangeApiAccount,
-    path: string,
-    data: unknown,
-    provider: string = account.exchangeId,
-  ) {
-    console.info(
-      "[exchange-api:raw] " +
-        JSON.stringify({
-          title: account.title,
-          exchangeId: account.exchangeId,
-          provider,
-          path,
-          data,
-        }),
-    );
   }
 
   private logExchangeApiError(
