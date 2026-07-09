@@ -24,4 +24,4 @@ jobs:
           yarn prisma generate
           yarn prisma db push
           yarn build # Установка только продакшн-зависимостей
-          pm2 restart exchange-app-back # Перезапуск процесса tg-bot с помощью PM2
+          /root/.nvm/versions/node/v22.23.1/bin/pm2 restart exchange-app-back # Перезапуск процесса tg-bot с помощью PM2
