@@ -476,7 +476,18 @@ export class ExchangeApiAccountsService {
   }
 
   private async htxFiatBalance(account: ExchangeApiAccount) {
-    return this.htxAccountBalanceByType(account, "otc", "FIAT");
+    const valuation = await this.htxSignedGet(
+      account,
+      "/v2/account/asset-valuation",
+      { accountType: "otc", valuationCurrency: "USD" },
+    );
+    const total = this.toNumber(valuation.data?.balance);
+
+    return {
+      wallet: "FIAT",
+      totalUsd: total,
+      rawTotal: String(valuation.data?.balance || total),
+    };
   }
 
   private async htxAccountBalanceByType(
@@ -508,7 +519,7 @@ export class ExchangeApiAccountsService {
 
     return this.walletFromCoins(
       walletLabel,
-      this.extractCoins(balance.data?.list || []),
+      this.positiveCoins(this.extractCoins(balance.data?.list || [])),
     );
   }
 
@@ -650,6 +661,16 @@ export class ExchangeApiAccountsService {
     if (response.data.status && response.data.status !== "ok") {
       throw new BadRequestException(
         response.data["err-msg"] || "HTX balance error",
+      );
+    }
+    if (
+      response.data.code &&
+      ![200, "200"].includes(response.data.code as number | string)
+    ) {
+      throw new BadRequestException(
+        response.data.message ||
+          response.data["err-msg"] ||
+          "HTX balance error",
       );
     }
     return response.data;
@@ -802,6 +823,10 @@ export class ExchangeApiAccountsService {
         ["USDT", "USDC", "USD"].includes(coin.coin.toUpperCase()),
       )
       .reduce((sum, coin) => sum + coin.amount, 0);
+  }
+
+  private positiveCoins(coins: CoinAmount[]) {
+    return coins.filter((coin) => coin.amount > 0);
   }
 
   private extractCoins(source: unknown): CoinAmount[] {
