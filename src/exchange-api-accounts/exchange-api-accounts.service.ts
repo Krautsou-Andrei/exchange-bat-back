@@ -445,6 +445,7 @@ export class ExchangeApiAccountsService {
         },
       },
     );
+    this.logRawExchangeApiResponse(account, path, response.data, "OKX");
     if (response.data.code !== "0") {
       throw new BadRequestException(response.data.msg || "OKX balance error");
     }
@@ -546,6 +547,7 @@ export class ExchangeApiAccountsService {
         },
       },
     );
+    this.logRawExchangeApiResponse(account, path, response.data);
     if (response.data.code && ![0, "0"].includes(response.data.code)) {
       throw new BadRequestException(
         response.data.msg || response.data.message || "Exchange balance error",
@@ -587,6 +589,12 @@ export class ExchangeApiAccountsService {
         "Content-Type": "application/json",
       },
     });
+    this.logRawExchangeApiResponse(
+      account,
+      path,
+      response.data,
+      "MEXC_FUTURES",
+    );
 
     if (response.data.success === false || response.data.code !== 0) {
       throw new BadRequestException(
@@ -629,6 +637,7 @@ export class ExchangeApiAccountsService {
       baseUrl + path + "?" + query,
       { timeout: 15000 },
     );
+    this.logRawExchangeApiResponse(account, path, response.data, "HTX");
     if (response.data.status && response.data.status !== "ok") {
       throw new BadRequestException(
         response.data["err-msg"] || "HTX balance error",
@@ -670,6 +679,7 @@ export class ExchangeApiAccountsService {
         headers: { "Content-Type": "application/json" },
       },
     );
+    this.logRawExchangeApiResponse(account, path, response.data, "HTX");
 
     if (response.data.status && response.data.status !== "ok") {
       throw new BadRequestException(
@@ -836,6 +846,7 @@ export class ExchangeApiAccountsService {
         },
       },
     );
+    this.logRawExchangeApiResponse(account, path, response.data, "BYBIT");
 
     if (response.data.retCode !== 0) {
       throw new BadRequestException(
@@ -925,6 +936,24 @@ export class ExchangeApiAccountsService {
     return "https://api.hbdm.com";
   }
 
+  private logRawExchangeApiResponse(
+    account: ExchangeApiAccount,
+    path: string,
+    data: unknown,
+    provider: string = account.exchangeId,
+  ) {
+    console.info(
+      "[exchange-api:raw] " +
+        JSON.stringify({
+          title: account.title,
+          exchangeId: account.exchangeId,
+          provider,
+          path,
+          data,
+        }),
+    );
+  }
+
   private logExchangeApiError(
     account: ExchangeApiAccount,
     error: unknown,
@@ -939,6 +968,17 @@ export class ExchangeApiAccountsService {
     };
 
     if (axios.isAxiosError(error)) {
+      if (error.response?.data) {
+        console.info(
+          "[exchange-api:raw-error] " +
+            JSON.stringify({
+              ...context,
+              status: error.response.status,
+              url: this.sanitizeRequestUrl(error.config?.url),
+              data: error.response.data,
+            }),
+        );
+      }
       console.error("[exchange-api] balance check failed", {
         ...context,
         status: error.response?.status,
