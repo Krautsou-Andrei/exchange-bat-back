@@ -215,13 +215,13 @@ export class ExchangeApiAccountsService {
     if (!("__error" in swap)) {
       wallets.push(
         this.walletFromCoins(
-          "SWAP",
+          "FUTURES",
           this.extractCoins(swap.data?.balance || swap.data || swap.balance),
         ),
       );
     } else {
       errors.push(swap.__error);
-      wallets.push(this.walletError("SWAP", swap.__error));
+      wallets.push(this.walletError("FUTURES", swap.__error));
       this.logExchangeApiError(account, swap.__error, "BINGX_SWAP");
     }
 
@@ -431,27 +431,81 @@ export class ExchangeApiAccountsService {
   private async checkHtxBalance(
     account: ExchangeApiAccount,
   ): Promise<AccountBalanceReport> {
+    const wallets: WalletBalance[] = [];
+    const [spot, futures] = await Promise.all([
+      this.htxSpotBalance(account).catch((error) => ({ __error: error })),
+      this.htxLinearSwapBalance(account).catch((error) => ({
+        __error: error,
+      })),
+    ]);
+
+    if (!("__error" in spot)) {
+      wallets.push(spot);
+    } else {
+      wallets.push(this.walletError("SPOT", spot.__error));
+      this.logExchangeApiError(account, spot.__error, "HTX_SPOT");
+    }
+
+    if (!("__error" in futures)) {
+      wallets.push(futures);
+    } else {
+      wallets.push(this.walletError("FUTURES", futures.__error));
+      this.logExchangeApiError(account, futures.__error, "HTX_FUTURES");
+    }
+
+    return this.coinReport(account, wallets);
+  }
+
+  private async htxSpotBalance(account: ExchangeApiAccount) {
     const accounts = await this.htxSignedGet(
       account,
       "/v1/account/accounts",
       {},
     );
     const rows = Array.isArray(accounts.data) ? accounts.data : [];
-    const wallets: WalletBalance[] = [];
-    for (const row of rows.filter((item: any) => item.state === "working")) {
-      const balance = await this.htxSignedGet(
-        account,
-        "/v1/account/accounts/" + row.id + "/balance",
-        {},
-      );
-      wallets.push(
-        this.walletFromCoins(
-          String(row.type || row.id).toUpperCase(),
-          this.extractCoins(balance.data?.list || []),
-        ),
-      );
+    const spotAccount = rows.find(
+      (item: any) =>
+        item.state === "working" &&
+        String(item.type || "").toLowerCase() === "spot",
+    );
+
+    if (!spotAccount?.id) {
+      return { wallet: "SPOT", totalUsd: 0, rawTotal: "0" };
     }
-    return this.coinReport(account, wallets);
+
+    const balance = await this.htxSignedGet(
+      account,
+      "/v1/account/accounts/" + spotAccount.id + "/balance",
+      {},
+    );
+
+    return this.walletFromCoins(
+      "SPOT",
+      this.extractCoins(balance.data?.list || []),
+    );
+  }
+
+  private async htxLinearSwapBalance(account: ExchangeApiAccount) {
+    const data = await this.htxSignedPost(
+      account,
+      "/linear-swap-api/v1/swap_cross_account_info",
+      { margin_account: "USDT" },
+      this.getHtxFuturesBaseUrl(account),
+    );
+    const rows = Array.isArray(data.data) ? data.data : [data.data];
+    const total = rows.reduce(
+      (sum: number, row: any) =>
+        sum +
+        this.toNumber(
+          row?.margin_balance ||
+            row?.margin_static ||
+            row?.account_value ||
+            row?.balance,
+        ),
+      0,
+    );
+
+    return { wallet: "FUTURES", totalUsd: total, rawTotal: String(total) };
   }
 
   private async signedQuery(
@@ -538,7 +592,8 @@ export class ExchangeApiAccountsService {
     path: string,
     params: Record<string, string>,
   ) {
-    const host = new URL(this.getBaseUrl(account)).host;
+    const baseUrl = this.getBaseUrl(account);
+    const host = new URL(baseUrl).host;
     const authParams: Record<string, string> = {
       AccessKeyId: this.getApiKey(account),
       SignatureMethod: "HmacSHA256",
@@ -559,7 +614,7 @@ export class ExchangeApiAccountsService {
       .digest("base64");
     const query = canonical + "&Signature=" + encodeURIComponent(signature);
     const response = await axios.get<Record<string, any>>(
-      this.getBaseUrl(account) + path + "?" + query,
+      baseUrl + path + "?" + query,
       { timeout: 15000 },
     );
     if (response.data.status && response.data.status !== "ok") {
@@ -567,6 +622,51 @@ export class ExchangeApiAccountsService {
         response.data["err-msg"] || "HTX balance error",
       );
     }
+    return response.data;
+  }
+
+  private async htxSignedPost(
+    account: ExchangeApiAccount,
+    path: string,
+    body: Record<string, unknown>,
+    baseUrl = this.getBaseUrl(account),
+  ) {
+    const host = new URL(baseUrl).host;
+    const authParams: Record<string, string> = {
+      AccessKeyId: this.getApiKey(account),
+      SignatureMethod: "HmacSHA256",
+      SignatureVersion: "2",
+      Timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, ""),
+    };
+    const canonical = Object.keys(authParams)
+      .sort()
+      .map(
+        (key) =>
+          encodeURIComponent(key) + "=" + encodeURIComponent(authParams[key]),
+      )
+      .join("&");
+    const payload = ["POST", host, path, canonical].join("\n");
+    const signature = createHmac("sha256", this.getApiSecret(account))
+      .update(payload)
+      .digest("base64");
+    const query = canonical + "&Signature=" + encodeURIComponent(signature);
+    const response = await axios.post<Record<string, any>>(
+      baseUrl + path + "?" + query,
+      body,
+      {
+        timeout: 15000,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+
+    if (response.data.status && response.data.status !== "ok") {
+      throw new BadRequestException(
+        response.data["err-msg"] ||
+          response.data.err_msg ||
+          "HTX balance error",
+      );
+    }
+
     return response.data;
   }
 
@@ -785,6 +885,12 @@ export class ExchangeApiAccountsService {
 
   private getApiSecret(account: ExchangeApiAccount) {
     return this.secretCrypto.decrypt(account.apiSecret)!.trim();
+  }
+
+  private getHtxFuturesBaseUrl(account: ExchangeApiAccount) {
+    const baseUrl = this.getBaseUrl(account);
+    if (baseUrl.includes("hbdm.com")) return baseUrl;
+    return "https://api.hbdm.com";
   }
 
   private logExchangeApiError(
