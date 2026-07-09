@@ -3,6 +3,7 @@ import { EXCHANGE_API_PROVIDER, ExchangeApiAccount } from "@prisma/client";
 import axios, { AxiosError } from "axios";
 import { createHmac } from "crypto";
 import { PrismaService } from "src/prisma/prisma.service";
+import { ExchangeApiRawLogger } from "src/shared/lib/exchange-api-raw-logger";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import {
   CreateExchangeApiAccountDto,
@@ -427,6 +428,14 @@ export class ExchangeApiAccountsService {
         },
       },
     );
+    this.logRawExchangeApiResponse(
+      account,
+      path,
+      response.data,
+      "OKX",
+      response.status,
+      this.getBaseUrl(account) + path,
+    );
 
     if (response.data.code !== "0") {
       throw new BadRequestException(response.data.msg || "OKX balance error");
@@ -497,8 +506,6 @@ export class ExchangeApiAccountsService {
       {},
     );
 
-    console.log(balance.data.list, { depth: null });
-
     return this.walletFromCoins(
       walletLabel,
       this.extractCoins(balance.data?.list || []),
@@ -530,6 +537,14 @@ export class ExchangeApiAccountsService {
           "Content-Type": "application/json",
         },
       },
+    );
+    this.logRawExchangeApiResponse(
+      account,
+      path,
+      response.data,
+      account.exchangeId,
+      response.status,
+      this.getBaseUrl(account) + path + "?" + query.toString(),
     );
 
     if (response.data.code && ![0, "0"].includes(response.data.code)) {
@@ -573,6 +588,14 @@ export class ExchangeApiAccountsService {
         "Content-Type": "application/json",
       },
     });
+    this.logRawExchangeApiResponse(
+      account,
+      path,
+      response.data,
+      "MEXC_FUTURES",
+      response.status,
+      url,
+    );
 
     if (response.data.success === false || response.data.code !== 0) {
       throw new BadRequestException(
@@ -615,6 +638,14 @@ export class ExchangeApiAccountsService {
       baseUrl + path + "?" + query,
       { timeout: 15000 },
     );
+    this.logRawExchangeApiResponse(
+      account,
+      path,
+      response.data,
+      "HTX",
+      response.status,
+      baseUrl + path + "?" + query,
+    );
 
     if (response.data.status && response.data.status !== "ok") {
       throw new BadRequestException(
@@ -656,6 +687,14 @@ export class ExchangeApiAccountsService {
         timeout: 15000,
         headers: { "Content-Type": "application/json" },
       },
+    );
+    this.logRawExchangeApiResponse(
+      account,
+      path,
+      response.data,
+      "HTX",
+      response.status,
+      baseUrl + path + "?" + query,
     );
 
     if (response.data.status && response.data.status !== "ok") {
@@ -823,6 +862,14 @@ export class ExchangeApiAccountsService {
         },
       },
     );
+    this.logRawExchangeApiResponse(
+      account,
+      path,
+      response.data,
+      "BYBIT",
+      response.status,
+      `${this.getBaseUrl(account)}${path}?${query}`,
+    );
 
     if (response.data.retCode !== 0) {
       throw new BadRequestException(
@@ -921,15 +968,20 @@ export class ExchangeApiAccountsService {
 
     if (axios.isAxiosError(error)) {
       if (error.response?.data) {
+        const rawPayload = {
+          title: account.title,
+          exchangeId: account.exchangeId,
+          provider: account.exchangeId,
+          path: wallet || error.config?.url,
+          status: error.response.status,
+          url: this.sanitizeRequestUrl(error.config?.url),
+          data: error.response.data,
+        };
         console.info(
-          "[exchange-api:raw-error] " +
-            JSON.stringify({
-              ...context,
-              status: error.response.status,
-              url: this.sanitizeRequestUrl(error.config?.url),
-              data: error.response.data,
-            }),
+          `[exchange-api:raw-error] ${account.title} / ${account.exchangeId} / ${wallet || error.config?.url || ""}`,
         );
+        console.dir(error.response.data, { depth: null });
+        ExchangeApiRawLogger.write(rawPayload);
       }
       console.error("[exchange-api] balance check failed", {
         ...context,
@@ -947,6 +999,27 @@ export class ExchangeApiAccountsService {
       ...context,
       message: error instanceof Error ? error.message : String(error),
     });
+  }
+
+  private logRawExchangeApiResponse(
+    account: ExchangeApiAccount,
+    path: string,
+    data: unknown,
+    provider: string = account.exchangeId,
+    status?: number,
+    url?: string,
+  ) {
+    const payload = {
+      title: account.title,
+      exchangeId: account.exchangeId,
+      provider,
+      path,
+      status,
+      url: this.sanitizeRequestUrl(url),
+      data,
+    };
+
+    ExchangeApiRawLogger.write(payload);
   }
 
   private sanitizeRequestUrl(url?: string) {
