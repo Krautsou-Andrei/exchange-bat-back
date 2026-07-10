@@ -651,7 +651,7 @@ For large amounts, we can meet at our office in Bangkok 🟦
 
 Business hours: {{workStart}} – {{workEnd}} ({{workTimeZone}}) 🌴
 
-Current exchange rates are always available on our official channel <a href="https://t.me/ex88ru/3">@ex88ru</a> — subscribe now 🌴
+Current exchange rates are always available on our official channel <a href="https://t.me/ex88ru/4">@ex88ru</a> — subscribe now 🌴
 
 Need Baht? Message @usdbkk`,
   },
