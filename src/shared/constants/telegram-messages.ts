@@ -634,7 +634,7 @@ Pending: {{transactionPending}}`,
 
 Режим работы с {{workStart}} до {{workEnd}} ({{workTimeZone}})🌴
 
-Актуальные курсы обмена всегда в нашем официальном канале <a href="https://t.me/ex88ru/3">@ex88ru</a>, подпишитесь🌴
+Актуальные курсы обмена всегда в нашем официальном канале <a href="https://t.me/ex88ru/4">@ex88ru</a>, подпишитесь🌴
 
 Нужны баты? Пиши @usdbkk
 `,
