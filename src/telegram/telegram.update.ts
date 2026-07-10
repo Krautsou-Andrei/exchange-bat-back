@@ -534,33 +534,18 @@ export class TelegramUpdate implements OnModuleInit {
     );
 
     if (quickReplyAction === "CANCEL") {
-      const exchangeId = this.extractExchangeId(message?.text || "");
-
-      if (exchangeId) {
-        await this.exchangeService.cancelExchange(exchangeId);
-      } else {
-        await this.exchangeService.cancelLatestExchangeForUser(topic.userId);
-      }
+      await this.exchangeService.cancelLatestExchangeForUser(topic.userId);
       await this.removeActionButtons(ctx);
       await ctx.answerCbQuery?.("Обмен отменён");
       return;
     }
 
     if (quickReplyAction === "QR") {
-      const callbackMessage = ctx.callbackQuery?.message;
-      const exchangeId =
-        callbackMessage && "text" in callbackMessage
-          ? this.extractExchangeId(callbackMessage.text)
-          : undefined;
-
-      if (!exchangeId) {
-        const error = "ID обмена не найден в сообщении";
-        await this.sendQrAdminNotice(topic.userId, false, error);
-        await ctx.answerCbQuery?.("Не удалось определить обмен");
-        return;
-      }
-
       try {
+        const exchangeId =
+          await this.exchangeService.findLatestRubQrExchangeIdForUser(
+            topic.userId,
+          );
         await this.exchangeService.sendRubQr(exchangeId);
         await this.sendQrAdminNotice(topic.userId, true);
       } catch (error) {
@@ -601,15 +586,6 @@ export class TelegramUpdate implements OnModuleInit {
       await this.removeQrButton(ctx);
     }
     await ctx.answerCbQuery?.("Отправлено");
-  }
-
-  private extractExchangeId(text: string) {
-    const htmlId = text.match(
-      new RegExp("ID:\\s*<code>([^<]+)</code>", "i"),
-    )?.[1];
-    const plainId = text.match(new RegExp("ID:\\s*([^\\n]+)", "i"))?.[1];
-
-    return (htmlId || plainId)?.replace(/<[^>]+>/g, "").trim();
   }
 
   private async sendQrAdminNotice(

@@ -746,14 +746,23 @@ export class TelegramMessageService {
   ): TemplateVariables {
     const normalized = { ...variables };
 
-    for (const key of ["exchangeId", "transactionId"]) {
+    for (const key of ["exchangeId", "externalId", "transactionId"]) {
       if (typeof normalized[key] === "string") {
         normalized[key] = normalized[key].slice(0, 8);
       }
     }
 
-    for (const key of ["status", "statusExchange", "statusPayment", "statusPayout"]) {
-      normalized[key] = getStatusLabel(normalized[key], language) as string | number | undefined | null;
+    for (const key of [
+      "status",
+      "statusExchange",
+      "statusPayment",
+      "statusPayout",
+    ]) {
+      normalized[key] = getStatusLabel(normalized[key], language) as
+        | string
+        | number
+        | undefined
+        | null;
     }
 
     return normalized;

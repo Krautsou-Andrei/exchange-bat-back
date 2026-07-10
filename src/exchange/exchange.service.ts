@@ -353,6 +353,26 @@ export class ExchangeService {
     return this.cancelExchange(exchange.id);
   }
 
+  async findLatestRubQrExchangeIdForUser(userId: string) {
+    const exchange = await this.prisma.exchange.findFirst({
+      where: {
+        userId,
+        fromCurrency: { equals: CURRENCIES.RUB, mode: "insensitive" },
+        statusExchange: {
+          notIn: [STATUS_EXCHANGE.OK, STATUS_EXCHANGE.CANCELED],
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+
+    if (!exchange) {
+      throw new NotFoundException("Active RUB exchange was not found");
+    }
+
+    return exchange.id;
+  }
+
   async cancelExchange(exchangeId: string) {
     const exchange = await this.prisma.exchange.findUnique({
       where: { id: exchangeId },

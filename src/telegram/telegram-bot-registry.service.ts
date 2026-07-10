@@ -505,7 +505,7 @@ export class TelegramBotRegistryService
     payment?: { paymentUrl?: string | null; qrUrl?: string | null } | null;
   }) {
     return [
-      `QR обмена #${exchange.id}`,
+      `QR обмена #${this.shortId(exchange.id)}`,
       `${exchange.fromAmount} ${exchange.fromCurrency} → ${exchange.toAmount} ${exchange.toCurrency}`,
       exchange.payment?.paymentUrl
         ? `Ссылка на оплату: ${exchange.payment.paymentUrl}`
@@ -513,6 +513,10 @@ export class TelegramBotRegistryService
     ]
       .filter(Boolean)
       .join("\n");
+  }
+
+  private shortId(id?: string | null) {
+    return id ? id.slice(0, 8) : "";
   }
 
   private async cancel(config: TelegramBot, ctx: Context) {
@@ -648,7 +652,7 @@ export class TelegramBotRegistryService
     const chatId = this.normalizeGroupChatId(config.adminChatId);
     const topic = await ctx.telegram.createForumTopic(
       chatId,
-      `Обмен #${exchangeId}`.slice(0, 128),
+      `Обмен #${this.shortId(exchangeId)}`.slice(0, 128),
     );
     const threadId = topic.message_thread_id;
     await this.prisma.exchange.update({
@@ -661,7 +665,7 @@ export class TelegramBotRegistryService
     await ctx.telegram.sendMessage(
       chatId,
       [
-        `<b>Создан обмен #${exchangeId}</b>`,
+        `<b>Создан обмен #${this.shortId(exchangeId)}</b>`,
         `Telegram ID: <code>${state.userTelegramId}</code>`,
         `${state.fromAmount} ${state.fromCurrency} → ${toAmount} ${state.toCurrency}`,
       ].join("\n"),
