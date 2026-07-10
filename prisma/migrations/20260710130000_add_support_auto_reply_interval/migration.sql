@@ -1,0 +1,2 @@
+ALTER TABLE "DiditConfig"
+ADD COLUMN IF NOT EXISTS "supportAutoReplyIntervalMinutes" INTEGER NOT NULL DEFAULT 15;

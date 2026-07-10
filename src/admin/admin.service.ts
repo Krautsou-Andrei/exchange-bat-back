@@ -802,6 +802,8 @@ export class AdminService {
         exchangeWorkStartTime: this.getDefaultExchangeWorkStartTime(),
         exchangeWorkEndTime: this.getDefaultExchangeWorkEndTime(),
         exchangeWorkTimeZone: this.getDefaultExchangeWorkTimeZone(),
+        supportAutoReplyIntervalMinutes:
+          this.getDefaultSupportAutoReplyIntervalMinutes(),
       },
       update: {},
     });
@@ -835,6 +837,7 @@ export class AdminService {
     exchangeWorkStartTime?: string | null;
     exchangeWorkEndTime?: string | null;
     exchangeWorkTimeZone?: string | null;
+    supportAutoReplyIntervalMinutes?: number | string | null;
   }) {
     const hasTelegramChannelUrl = dto.telegramChannelUrl !== undefined;
     const hasSupportContactUsername = dto.supportContactUsername !== undefined;
@@ -870,6 +873,14 @@ export class AdminService {
           this.getDefaultExchangeWorkEndTime(),
         )
       : this.getDefaultExchangeWorkEndTime();
+    const hasSupportAutoReplyIntervalMinutes =
+      dto.supportAutoReplyIntervalMinutes !== undefined;
+    const supportAutoReplyIntervalMinutes = hasSupportAutoReplyIntervalMinutes
+      ? this.normalizePositiveInteger(
+          dto.supportAutoReplyIntervalMinutes,
+          this.getDefaultSupportAutoReplyIntervalMinutes(),
+        )
+      : this.getDefaultSupportAutoReplyIntervalMinutes();
 
     const encryptedApiKey = dto.apiKey?.trim()
       ? this.encryptSecret(dto.apiKey.trim())
@@ -885,11 +896,9 @@ export class AdminService {
         apiKey: encryptedApiKey || null,
         webhookSecret: encryptedWebhookSecret || null,
         workflowId: dto.workflowId || null,
-        telegramChannelUrl:
-          dto.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
-        supportContactUsername:
-          dto.supportContactUsername || this.getDefaultSupportContactUsername(),
-        aboutUrl: dto.aboutUrl || this.getDefaultAboutUrl(),
+        telegramChannelUrl: dto.telegramChannelUrl || null,
+        supportContactUsername: dto.supportContactUsername || null,
+        aboutUrl: dto.aboutUrl || null,
         aboutLabel: this.normalizeLabel(
           dto.aboutLabel,
           this.getDefaultAboutLabel(),
@@ -899,6 +908,7 @@ export class AdminService {
         exchangeWorkStartTime,
         exchangeWorkEndTime,
         exchangeWorkTimeZone,
+        supportAutoReplyIntervalMinutes,
       },
       update: {
         ...(encryptedApiKey ? { apiKey: encryptedApiKey } : {}),
@@ -908,20 +918,17 @@ export class AdminService {
         workflowId: dto.workflowId || null,
         ...(hasTelegramChannelUrl
           ? {
-              telegramChannelUrl:
-                dto.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
+              telegramChannelUrl: dto.telegramChannelUrl || null,
             }
           : {}),
         ...(hasSupportContactUsername
           ? {
-              supportContactUsername:
-                dto.supportContactUsername ||
-                this.getDefaultSupportContactUsername(),
+              supportContactUsername: dto.supportContactUsername || null,
             }
           : {}),
         ...(hasAboutUrl
           ? {
-              aboutUrl: dto.aboutUrl || this.getDefaultAboutUrl(),
+              aboutUrl: dto.aboutUrl || null,
             }
           : {}),
         ...(hasAboutLabel
@@ -937,6 +944,9 @@ export class AdminService {
         ...(hasExchangeWorkStartTime ? { exchangeWorkStartTime } : {}),
         ...(hasExchangeWorkEndTime ? { exchangeWorkEndTime } : {}),
         ...(hasExchangeWorkTimeZone ? { exchangeWorkTimeZone } : {}),
+        ...(hasSupportAutoReplyIntervalMinutes
+          ? { supportAutoReplyIntervalMinutes }
+          : {}),
       },
     });
 
@@ -978,6 +988,9 @@ export class AdminService {
         config.exchangeWorkEndTime || this.getDefaultExchangeWorkEndTime(),
       exchangeWorkTimeZone:
         config.exchangeWorkTimeZone || this.getDefaultExchangeWorkTimeZone(),
+      supportAutoReplyIntervalMinutes:
+        config.supportAutoReplyIntervalMinutes ||
+        this.getDefaultSupportAutoReplyIntervalMinutes(),
     };
   }
 
@@ -1116,6 +1129,26 @@ export class AdminService {
 
     if (!Number.isFinite(numericValue) || numericValue < 0) {
       return 0;
+    }
+
+    return numericValue;
+  }
+
+  private getDefaultSupportAutoReplyIntervalMinutes() {
+    return this.normalizePositiveInteger(
+      process.env.SUPPORT_AUTO_REPLY_INTERVAL_MINUTES,
+      15,
+    );
+  }
+
+  private normalizePositiveInteger(
+    value: number | string | null | undefined,
+    fallback: number,
+  ) {
+    const numericValue = Number(value);
+
+    if (!Number.isInteger(numericValue) || numericValue < 1) {
+      return fallback;
     }
 
     return numericValue;

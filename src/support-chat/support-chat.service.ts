@@ -121,6 +121,7 @@ export class SupportChatService {
       throw new BadRequestException(SUPPORT_CHAT_TEXT.ERRORS.EMPTY_MESSAGE);
     }
 
+    const shouldSendAutoReply = await this.shouldSendSupportAutoReply(user.id);
     const transactionId = text ? dto.transactionId : undefined;
     const [messageTitle, transactionLabel] = await Promise.all([
       this.telegramMessageService.renderTemplate(
@@ -177,11 +178,13 @@ export class SupportChatService {
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
 
-    const autoReply = await this.getWorkingHoursAutoReply(user.telegramLanguage);
+    const autoReply = shouldSendAutoReply
+      ? await this.getSupportAutoReply(user.telegramLanguage)
+      : "";
 
     if (autoReply) {
       await this.sendAdminQuickReply(user.id, autoReply).catch((error) => {
-        console.error("Failed to send working-hours auto reply", error);
+        console.error("Failed to send support auto reply", error);
       });
     }
 
@@ -297,7 +300,11 @@ export class SupportChatService {
     const { sentMessage: sentThreadMessage, topic: freshTopic } =
       await this.sendMessageToTopic(user, topic, topicText, topicKeyboard);
 
-    await this.telegramService.sendMessageUser(user.telegramId, userText, userKeyboard);
+    await this.telegramService.sendMessageUser(
+      user.telegramId,
+      userText,
+      userKeyboard,
+    );
 
     const message = await this.prisma.supportMessage.create({
       data: {
@@ -327,6 +334,7 @@ export class SupportChatService {
     }
 
     const topic = await this.getOrCreateTopic(user);
+    const shouldSendAutoReply = await this.shouldSendSupportAutoReply(user.id);
     const { sentMessage, topic: freshTopic } = await this.copyMessageToTopic(
       user,
       topic,
@@ -354,11 +362,13 @@ export class SupportChatService {
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
 
-    const autoReply = await this.getWorkingHoursAutoReply(user.telegramLanguage);
+    const autoReply = shouldSendAutoReply
+      ? await this.getSupportAutoReply(user.telegramLanguage)
+      : "";
 
     if (autoReply) {
       await this.sendAdminQuickReply(user.id, autoReply).catch((error) => {
-        console.error("Failed to send working-hours bot auto reply", error);
+        console.error("Failed to send support bot auto reply", error);
       });
     }
 
@@ -453,7 +463,7 @@ export class SupportChatService {
   }
 
   async getOperatorAutoReply(language?: string) {
-    const autoReply = await this.getWorkingHoursAutoReply(language);
+    const autoReply = await this.getSupportAutoReply(language);
 
     if (autoReply) {
       return autoReply;
@@ -462,7 +472,56 @@ export class SupportChatService {
     return this.telegramMessageService.supportQuickReply("HELLO", language);
   }
 
-  private async getWorkingHoursAutoReply(language?: string) {
+  private async getSupportAutoReply(language?: string) {
+    const workingHours = await this.getSupportWorkingHoursConfig();
+
+    if (
+      this.isBusinessTime(
+        workingHours.start,
+        workingHours.end,
+        workingHours.timeZone,
+      )
+    ) {
+      return this.telegramMessageService.renderTemplate(
+        "SUPPORT_OPERATOR_ON_WAY",
+        {},
+        language,
+      );
+    }
+
+    return this.telegramMessageService.renderTemplate(
+      "SUPPORT_WORKING_HOURS_OFFLINE",
+      {
+        workStart: workingHours.start,
+        workEnd: workingHours.end,
+        workTimeZone: workingHours.timeZone,
+      },
+      language,
+    );
+  }
+
+  private async shouldSendSupportAutoReply(userId: string) {
+    const intervalMinutes = await this.getSupportAutoReplyIntervalMinutes();
+    const previousUserMessage = await this.prisma.supportMessage.findFirst({
+      where: {
+        userId,
+        source: SUPPORT_MESSAGE_SOURCE.USER,
+      },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+
+    if (!previousUserMessage) {
+      return true;
+    }
+
+    return (
+      Date.now() - previousUserMessage.createdAt.getTime() >=
+      intervalMinutes * 60 * 1000
+    );
+  }
+
+  private async getSupportWorkingHoursConfig() {
     const config = await this.prisma.diditConfig.findUnique({
       where: { id: "default" },
       select: {
@@ -471,19 +530,22 @@ export class SupportChatService {
         exchangeWorkTimeZone: true,
       },
     });
-    const start = config?.exchangeWorkStartTime || "10:00";
-    const end = config?.exchangeWorkEndTime || "23:30";
-    const timeZone = config?.exchangeWorkTimeZone || "UTC+7";
 
-    if (this.isBusinessTime(start, end, timeZone)) {
-      return "";
-    }
+    return {
+      start: config?.exchangeWorkStartTime || "10:00",
+      end: config?.exchangeWorkEndTime || "23:30",
+      timeZone: config?.exchangeWorkTimeZone || "UTC+7",
+    };
+  }
 
-    return this.telegramMessageService.renderTemplate(
-      "SUPPORT_WORKING_HOURS_OFFLINE",
-      { workStart: start, workEnd: end, workTimeZone: timeZone },
-      language,
-    );
+  private async getSupportAutoReplyIntervalMinutes() {
+    const config = await this.prisma.diditConfig.findUnique({
+      where: { id: "default" },
+      select: { supportAutoReplyIntervalMinutes: true },
+    });
+    const value = Number(config?.supportAutoReplyIntervalMinutes || 15);
+
+    return Number.isInteger(value) && value > 0 ? value : 15;
   }
 
   private isBusinessTime(start: string, end: string, timeZone: string) {

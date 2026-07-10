@@ -19,31 +19,31 @@ model Admin {
 }
 
 model TelegramBot {
-  id                 String   @id @default(cuid())
+  id                 String                     @id @default(cuid())
   title              String
-  botToken           String   @unique
-  botUsername        String   @unique
+  botToken           String                     @unique
+  botUsername        String                     @unique
   adminChatId        String?
-  appUrl              String
+  appUrl             String
   telegramChannelApp String?
   functionality      TELEGRAM_BOT_FUNCTIONALITY @default(EXCHANGE_QR)
-  allowedAdminIds    String[] @default([])
-  isActive            Boolean  @default(true)
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  allowedAdminIds    String[]                   @default([])
+  isActive           Boolean                    @default(true)
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
 }
 
 model ExchangeApiAccount {
-  id           String              @id @default(cuid())
-  title        String
-  exchangeId   EXCHANGE_API_PROVIDER
-  apiBaseUrl   String              @default("https://api.bybit.com")
-  apiKey       String
-  apiSecret    String
+  id            String                @id @default(cuid())
+  title         String
+  exchangeId    EXCHANGE_API_PROVIDER
+  apiBaseUrl    String                @default("https://api.bybit.com")
+  apiKey        String
+  apiSecret     String
   apiPassphrase String?
-  isActive     Boolean             @default(true)
-  createdAt    DateTime            @default(now())
-  updatedAt    DateTime            @updatedAt
+  isActive      Boolean               @default(true)
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
 
   @@index([exchangeId, isActive])
 }
@@ -122,21 +122,22 @@ model User {
 }
 
 model DiditConfig {
-  id                       String   @id @default("default")
-  apiKey                   String?
-  webhookSecret            String?
-  workflowId               String?
-  telegramChannelUrl       String?
-  supportContactUsername   String?
-  aboutUrl                 String?
-  aboutLabel               String?
-  transactionMinCommission Float    @default(0)
-  amlCheckCost             Float    @default(0)
-  exchangeWorkStartTime    String   @default("10:00")
-  exchangeWorkEndTime      String   @default("23:30")
-  exchangeWorkTimeZone     String   @default("UTC+7")
-  createdAt                DateTime @default(now())
-  updatedAt                DateTime @updatedAt
+  id                              String   @id @default("default")
+  apiKey                          String?
+  webhookSecret                   String?
+  workflowId                      String?
+  telegramChannelUrl              String?
+  supportContactUsername          String?
+  aboutUrl                        String?
+  aboutLabel                      String?
+  transactionMinCommission        Float    @default(0)
+  amlCheckCost                    Float    @default(0)
+  exchangeWorkStartTime           String   @default("10:00")
+  exchangeWorkEndTime             String   @default("23:30")
+  exchangeWorkTimeZone            String   @default("UTC+7")
+  supportAutoReplyIntervalMinutes Int      @default(15)
+  createdAt                       DateTime @default(now())
+  updatedAt                       DateTime @updatedAt
 }
 
 model Office {
@@ -161,50 +162,50 @@ model Office {
 }
 
 model CurrencyRate {
-  id           String   @id
-  fromCountry  String
-  fromCurrency String
-  toCountry    String
-  toCurrency   String
-  fromRate     String
-  toRate       String
-  rateFromAmount String @default("1")
-  rateToAmount   String @default("1")
-  order        Int      @default(0)
-  paymentMethodIds String[] @default([])
-  receiveMethodIds String[] @default([])
-  exchangeMinAmount Float @default(0)
-  minAmount    Float    @default(0)
-  maxAmount    Float?
-  rounded      Boolean  @default(false)
-  roundingStep Float    @default(100)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                String   @id
+  fromCountry       String
+  fromCurrency      String
+  toCountry         String
+  toCurrency        String
+  fromRate          String
+  toRate            String
+  rateFromAmount    String   @default("1")
+  rateToAmount      String   @default("1")
+  order             Int      @default(0)
+  paymentMethodIds  String[] @default([])
+  receiveMethodIds  String[] @default([])
+  exchangeMinAmount Float    @default(0)
+  minAmount         Float    @default(0)
+  maxAmount         Float?
+  rounded           Boolean  @default(false)
+  roundingStep      Float    @default(100)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   @@index([order, fromCurrency, toCurrency, minAmount])
   @@index([fromCurrency, toCurrency, minAmount])
 }
 
 model ExchangeMethod {
-  id          String              @id
-  type        EXCHANGE_METHOD_TYPE
-  title       String
-  titleEn     String?
-  titleTh     String?
-  titleZh     String?
-  description String              @default("")
+  id            String               @id
+  type          EXCHANGE_METHOD_TYPE
+  title         String
+  titleEn       String?
+  titleTh       String?
+  titleZh       String?
+  description   String               @default("")
   descriptionEn String?
   descriptionTh String?
   descriptionZh String?
-  time        String?
-  timeEn      String?
-  timeTh      String?
-  timeZh      String?
-  icon        String
-  order       Int                 @default(0)
-  isActive    Boolean             @default(true)
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
+  time          String?
+  timeEn        String?
+  timeTh        String?
+  timeZh        String?
+  icon          String
+  order         Int                  @default(0)
+  isActive      Boolean              @default(true)
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
 
   @@index([type, order])
 }
@@ -293,7 +294,7 @@ model Exchange {
   commission           String?
   commissionBlockChein String?
   telegramBotId        String?
-  notificationChatId  String?
+  notificationChatId   String?
   notificationThreadId Int?
 
   createdAt        DateTime           @default(now())
@@ -370,7 +371,7 @@ model Payout {
 }
 
 model Referral_Payment {
-  id            String @id @default(cuid())
+  id            String  @id @default(cuid())
   exchangeId    String?
   transactionId String?
   amount        Float
@@ -419,7 +420,7 @@ model Transaction {
   status        STATUS_EXCHANGE   @default(IN_PROGRESS)
   txHash        String?
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   referralPayments Referral_Payment[]
 
   createdAt DateTime @default(now())
@@ -443,7 +444,7 @@ model UserSupportTopic {
 }
 
 model SupportMessage {
-  id                String   @id @default(cuid())
+  id                String    @id @default(cuid())
   userId            String
   telegramId        String
   text              String
@@ -453,7 +454,7 @@ model SupportMessage {
   adminChatId       String?
   messageThreadId   Int?
   readAt            DateTime?
-  createdAt         DateTime @default(now())
+  createdAt         DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

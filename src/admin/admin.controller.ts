@@ -710,6 +710,7 @@ export class AdminController {
       exchangeWorkStartTime?: string | null;
       exchangeWorkEndTime?: string | null;
       exchangeWorkTimeZone?: string | null;
+      supportAutoReplyIntervalMinutes?: number | string | null;
     },
   ) {
     try {
