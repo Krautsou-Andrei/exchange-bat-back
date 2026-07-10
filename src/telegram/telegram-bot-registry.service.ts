@@ -12,6 +12,7 @@ import {
 } from "@prisma/client";
 import { Context, Markup, Telegraf } from "telegraf";
 import axios from "axios";
+import { randomUUID } from "crypto";
 import { AuthService } from "src/auth/auth.service";
 import { ExchangeService } from "src/exchange/exchange.service";
 import { PrismaService } from "src/prisma/prisma.service";
@@ -24,9 +25,17 @@ import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-a
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
+import { ThaiNameGenerator } from "src/shared/lib/thai-name-generator";
 
 type Wizard = {
-  step: "user" | "pair" | "from" | "confirm" | "editTo" | "creating";
+  step:
+    | "user"
+    | "pair"
+    | "from"
+    | "confirm"
+    | "editTo"
+    | "creating"
+    | "thai_count";
   userId?: string;
   rateId?: string;
   fromCurrency?: string;
@@ -44,6 +53,11 @@ export class TelegramBotRegistryService
 {
   private readonly bots = new Map<string, Telegraf<Context>>();
   private readonly states = new Map<string, Wizard>();
+  private readonly thaiNameGenerator = new ThaiNameGenerator();
+  private readonly thaiNameFiles = new Map<
+    string,
+    { buffer: Buffer; filename: string; expiresAt: number }
+  >();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -143,7 +157,12 @@ export class TelegramBotRegistryService
               "EXCHANGE_BALANCES_WELCOME",
               { titleApp: config.title },
             )
-          : `Добро пожаловать в ${config.title}`;
+          : config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES
+            ? await this.telegramMessageService.renderTemplate(
+                "THAI_NAMES_WELCOME",
+                { titleApp: config.title },
+              )
+            : `Добро пожаловать в ${config.title}`;
       await ctx.reply(message, keyboard);
     });
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR) {
@@ -166,6 +185,18 @@ export class TelegramBotRegistryService
         await this.checkBalances(config, ctx);
       });
     }
+    if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES) {
+      bot.command("generate", (ctx) => this.beginThaiNames(config, ctx));
+      bot.command("cancel", (ctx) => this.cancel(config, ctx));
+      bot.action("thai_names:begin", async (ctx) => {
+        await ctx.answerCbQuery();
+        await this.beginThaiNames(config, ctx);
+      });
+      bot.action(/^thai_names:download:(.+)$/, (ctx) =>
+        this.downloadThaiNames(config, ctx),
+      );
+      bot.on("text", (ctx) => this.onText(config, ctx));
+    }
     bot.catch((error) =>
       console.error(`[telegram:${config.botUsername}]`, error),
     );
@@ -182,7 +213,24 @@ export class TelegramBotRegistryService
               { command: "start", description: "Регистрация или авторизация" },
               { command: "check", description: "Проверить балансы" },
             ]
-          : [{ command: "start", description: "Регистрация или авторизация" }],
+          : config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES
+            ? [
+                {
+                  command: "start",
+                  description: "Регистрация или авторизация",
+                },
+                {
+                  command: "generate",
+                  description: "Сгенерировать список имен",
+                },
+                { command: "cancel", description: "Отменить генерацию" },
+              ]
+            : [
+                {
+                  command: "start",
+                  description: "Регистрация или авторизация",
+                },
+              ],
     );
     void bot.launch().catch((error) => {
       this.bots.delete(config.id);
@@ -291,6 +339,14 @@ export class TelegramBotRegistryService
     if (!ctx.from || !(await this.allowed(config, ctx))) return;
     const key = this.stateKey(config, ctx.from.id);
     const state = this.states.get(key);
+    const value = (ctx.message as { text: string }).text.trim();
+    if (value.startsWith("/")) return;
+
+    if (state?.step === "thai_count") {
+      await this.generateThaiNames(config, ctx, key, value);
+      return;
+    }
+
     if (
       !state ||
       state.step === "pair" ||
@@ -298,8 +354,6 @@ export class TelegramBotRegistryService
       state.step === "creating"
     )
       return;
-    const value = (ctx.message as { text: string }).text.trim();
-    if (value.startsWith("/")) return;
 
     if (state.step === "user") {
       const telegramId = value.replace(/^@/, "").trim();
@@ -519,9 +573,89 @@ export class TelegramBotRegistryService
     return id ? id.slice(0, 8) : "";
   }
 
+  private async beginThaiNames(config: TelegramBot, ctx: Context) {
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    this.states.set(this.stateKey(config, ctx.from.id), {
+      step: "thai_count",
+    });
+    await ctx.reply(
+      await this.telegramMessageService.renderTemplate(
+        "THAI_NAMES_ENTER_COUNT",
+      ),
+    );
+  }
+
+  private async generateThaiNames(
+    config: TelegramBot,
+    ctx: Context,
+    stateKey: string,
+    value: string,
+  ) {
+    const count = Number(value.replace(",", "."));
+    if (!Number.isInteger(count) || count < 1 || count > 1000) {
+      await ctx.reply(
+        await this.telegramMessageService.renderTemplate(
+          "THAI_NAMES_INVALID_COUNT",
+        ),
+      );
+      return;
+    }
+
+    const rows = this.thaiNameGenerator.generate(count);
+    const buffer = this.thaiNameGenerator.toExcelBuffer(rows);
+    const token = randomUUID();
+    this.thaiNameFiles.set(token, {
+      buffer,
+      filename: `thai-names-${new Date().toISOString().slice(0, 10)}-${count}.xls`,
+      expiresAt: Date.now() + 15 * 60 * 1000,
+    });
+    this.states.delete(stateKey);
+
+    await ctx.reply(
+      await this.telegramMessageService.renderTemplate("THAI_NAMES_READY", {
+        count,
+      }),
+      Markup.inlineKeyboard(
+        await this.telegramButtonService.thaiNamesDownload(token),
+      ),
+    );
+    await this.sendThaiNamesMenu(config, ctx);
+  }
+
+  private async downloadThaiNames(config: TelegramBot, ctx: Context) {
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const token = data.replace("thai_names:download:", "");
+    const file = this.thaiNameFiles.get(token);
+
+    if (!file || file.expiresAt < Date.now()) {
+      this.thaiNameFiles.delete(token);
+      await ctx.answerCbQuery(
+        await this.telegramMessageService.renderTemplate(
+          "THAI_NAMES_FILE_EXPIRED",
+        ),
+        { show_alert: true },
+      );
+      return;
+    }
+
+    await ctx.answerCbQuery();
+    await ctx.replyWithDocument({
+      source: file.buffer,
+      filename: file.filename,
+    });
+  }
+
   private async cancel(config: TelegramBot, ctx: Context) {
     if (!ctx.from) return;
     this.states.delete(this.stateKey(config, ctx.from.id));
+    if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES) {
+      await ctx.reply(
+        await this.telegramMessageService.renderTemplate("THAI_NAMES_CANCELED"),
+      );
+      await this.sendThaiNamesMenu(config, ctx);
+      return;
+    }
     await ctx.reply("Создание обмена отменено.");
     await this.sendCreateExchangeMenu(config, ctx);
   }
@@ -718,10 +852,19 @@ export class TelegramBotRegistryService
       : undefined;
   }
 
+  private async createThaiNamesKeyboard(config: TelegramBot) {
+    return config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES
+      ? Markup.inlineKeyboard(
+          await this.telegramButtonService.thaiNamesGenerate(),
+        )
+      : undefined;
+  }
+
   private async createMainKeyboard(config: TelegramBot) {
     return (
       this.createExchangeKeyboard(config) ||
-      (await this.createBalancesKeyboard(config))
+      (await this.createBalancesKeyboard(config)) ||
+      (await this.createThaiNamesKeyboard(config))
     );
   }
 
@@ -813,6 +956,13 @@ export class TelegramBotRegistryService
 
   private async sendCreateExchangeMenu(config: TelegramBot, ctx: Context) {
     const keyboard = this.createExchangeKeyboard(config);
+    if (keyboard) {
+      await ctx.reply("Выберите действие:", keyboard);
+    }
+  }
+
+  private async sendThaiNamesMenu(config: TelegramBot, ctx: Context) {
+    const keyboard = await this.createThaiNamesKeyboard(config);
     if (keyboard) {
       await ctx.reply("Выберите действие:", keyboard);
     }

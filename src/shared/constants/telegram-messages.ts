@@ -95,6 +95,38 @@ Choose the section you need in the menu below.`,
     text: "Итого: <b>{{total}}</b>",
     textEn: "Total: <b>{{total}}</b>",
   },
+  THAI_NAMES_WELCOME: {
+    label: "Бот тайских имен: приветствие",
+    text: "Добро пожаловать в {{titleApp}}.\n\nНажмите кнопку ниже, чтобы сгенерировать Excel со списком тайских имен.",
+    textEn:
+      "Welcome to {{titleApp}}.\n\nPress the button below to generate an Excel file with Thai names.",
+  },
+  THAI_NAMES_ENTER_COUNT: {
+    label: "Бот тайских имен: запрос количества",
+    text: "Введите количество имен для генерации. Можно указать от 1 до 1000.\n/cancel — отмена",
+    textEn:
+      "Enter the number of names to generate. You can enter from 1 to 1000.\n/cancel — cancel",
+  },
+  THAI_NAMES_INVALID_COUNT: {
+    label: "Бот тайских имен: неверное количество",
+    text: "Введите целое число от 1 до 1000.",
+    textEn: "Enter an integer from 1 to 1000.",
+  },
+  THAI_NAMES_READY: {
+    label: "Бот тайских имен: файл готов",
+    text: "Готово: {{count}} имен. Нажмите кнопку, чтобы скачать Excel.",
+    textEn: "Done: {{count}} names. Press the button to download Excel.",
+  },
+  THAI_NAMES_FILE_EXPIRED: {
+    label: "Бот тайских имен: файл устарел",
+    text: "Файл больше недоступен. Сгенерируйте список заново.",
+    textEn: "The file is no longer available. Generate a new list.",
+  },
+  THAI_NAMES_CANCELED: {
+    label: "Бот тайских имен: отмена",
+    text: "Генерация отменена.",
+    textEn: "Generation canceled.",
+  },
   AUTH_MOBILE_REQUEST_CONTACT: {
     label: "Запрос телефона для входа",
     text: "Чтобы войти, нажмите кнопку ниже и поделитесь номером телефона.",

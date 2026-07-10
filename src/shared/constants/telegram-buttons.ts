@@ -206,4 +206,16 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     textEn: "Check balances",
     url: "",
   },
+  THAI_NAMES_GENERATE: {
+    label: "Бот тайских имен: сгенерировать список",
+    text: "Сгенерировать список имён",
+    textEn: "Generate names list",
+    url: "",
+  },
+  THAI_NAMES_DOWNLOAD: {
+    label: "Бот тайских имен: скачать Excel",
+    text: "Скачать Excel",
+    textEn: "Download Excel",
+    url: "",
+  },
 };

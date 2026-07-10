@@ -275,6 +275,30 @@ export class TelegramButtonService {
     ];
   }
 
+  async thaiNamesGenerate(language?: string) {
+    return [
+      [
+        await this.getCallbackButton(
+          "THAI_NAMES_GENERATE",
+          "thai_names:begin",
+          language,
+        ),
+      ],
+    ];
+  }
+
+  async thaiNamesDownload(token: string, language?: string) {
+    return [
+      [
+        await this.getCallbackButton(
+          "THAI_NAMES_DOWNLOAD",
+          `thai_names:download:${token}`,
+          language,
+        ),
+      ],
+    ];
+  }
+
   async contactRequestKeyboard(language?: string) {
     const button = await this.getCallbackButton(
       "AUTH_SHARE_CONTACT",
