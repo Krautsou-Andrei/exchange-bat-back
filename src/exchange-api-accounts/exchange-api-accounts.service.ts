@@ -315,22 +315,13 @@ export class ExchangeApiAccountsService {
   private async checkMexcBalance(
     account: ExchangeApiAccount,
   ): Promise<AccountBalanceReport> {
-    const [spot, futures] = await Promise.all([
-      this.signedQuery(
-        account,
-        "/api/v3/account",
-        { accountType: "SPOT" },
-        "X-MEXC-APIKEY",
-        "signature",
-      ).catch((error) => ({ __error: error })),
-      this.signedQuery(
-        account,
-        "/api/v3/account",
-        { accountType: "FIAT" },
-        "X-MEXC-APIKEY",
-        "signature",
-      ).catch((error) => ({ __error: error })),
-    ]);
+    const spot = await this.signedQuery(
+      account,
+      "/api/v3/account",
+      {},
+      "X-MEXC-APIKEY",
+      "signature",
+    ).catch((error) => ({ __error: error }));
     const wallets: WalletBalance[] = [];
     const errors: unknown[] = [];
 
@@ -344,15 +335,14 @@ export class ExchangeApiAccountsService {
       this.logExchangeApiError(account, spot.__error, "MEXC_SPOT");
     }
 
-    if (!("__error" in futures)) {
-      wallets.push(
-        this.walletFromCoins("FIAT", this.extractCoins(futures.balances || [])),
-      );
-    } else {
-      errors.push(futures.__error);
-      wallets.push(this.walletError("FIAT", futures.__error));
-      this.logExchangeApiError(account, futures.__error, "MEXC_FIAT");
-    }
+    wallets.push(
+      this.walletError(
+        "FIAT",
+        new BadRequestException(
+          "В публичной MEXC Spot/P2P API-документации нет метода баланса fiat-кошелька",
+        ),
+      ),
+    );
 
     if (!wallets.length && errors.length) {
       throw errors[0];

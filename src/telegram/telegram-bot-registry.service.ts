@@ -453,12 +453,13 @@ export class TelegramBotRegistryService
         saved.payment.qrUrl,
         saved.payment.providerPayload,
       );
+      const qrCaption = this.buildQrCaption(saved);
       await ctx.replyWithPhoto(qrFile, {
-        caption: `QR обмена #${saved.id}\n${saved.fromAmount} ${saved.fromCurrency} → ${saved.toAmount} ${saved.toCurrency}`,
+        caption: qrCaption,
       });
       await ctx.telegram.sendPhoto(notificationRoute.chatId, qrFile, {
         message_thread_id: notificationRoute.threadId,
-        caption: `QR обмена #${saved.id}`,
+        caption: qrCaption,
       });
       if (
         state.userTelegramId &&
@@ -466,7 +467,7 @@ export class TelegramBotRegistryService
       ) {
         await ctx.telegram
           .sendPhoto(state.userTelegramId, qrFile, {
-            caption: `QR обмена #${saved.id}`,
+            caption: qrCaption,
           })
           .catch((notificationError) =>
             console.error(
@@ -493,6 +494,25 @@ export class TelegramBotRegistryService
       );
       await this.sendCreateExchangeMenu(config, ctx);
     }
+  }
+
+  private buildQrCaption(exchange: {
+    id: string;
+    fromAmount: number;
+    fromCurrency: string;
+    toAmount: number;
+    toCurrency: string;
+    payment?: { paymentUrl?: string | null; qrUrl?: string | null } | null;
+  }) {
+    return [
+      `QR обмена #${exchange.id}`,
+      `${exchange.fromAmount} ${exchange.fromCurrency} → ${exchange.toAmount} ${exchange.toCurrency}`,
+      exchange.payment?.paymentUrl
+        ? `Ссылка на оплату: ${exchange.payment.paymentUrl}`
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join("\n");
   }
 
   private async cancel(config: TelegramBot, ctx: Context) {
