@@ -758,6 +758,13 @@ Write in the chat, and an operator will join and calculate it for you.`,
     textTh: "ข้อความจาก mini app",
     textZh: "来自 mini app 的消息",
   },
+  SUPPORT_MINI_APP_USER_ECHO_TITLE: {
+    label: "Поддержка: подпись личного эхо сообщения из mini app",
+    text: "Ваше сообщение из мини-аппа",
+    textEn: "Your message from the mini app",
+    textTh: "ข้อความของคุณจาก mini app",
+    textZh: "您来自 mini app 的消息",
+  },
   SUPPORT_TRANSACTION_LABEL: {
     label: "Поддержка: метка транзакции",
     text: "Транзакция",

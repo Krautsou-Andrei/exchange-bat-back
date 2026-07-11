@@ -112,20 +112,14 @@ export class SupportChatService {
 
     const text = dto.text?.trim() || "";
     const topic = await this.getOrCreateTopic(user);
-    const attachmentUrl = file
-      ? await this.sendAttachmentToTelegram(user.telegramId, topic, file)
-      : "";
-    const messageText = [text, attachmentUrl].filter(Boolean).join("\n");
-
-    if (!messageText) {
-      throw new BadRequestException(SUPPORT_CHAT_TEXT.ERRORS.EMPTY_MESSAGE);
-    }
-
-    const shouldSendAutoReply = await this.shouldSendSupportAutoReply(user.id);
-    const transactionId = text ? dto.transactionId : undefined;
-    const [messageTitle, transactionLabel] = await Promise.all([
+    const [messageTitle, userEchoTitle, transactionLabel] = await Promise.all([
       this.telegramMessageService.renderTemplate(
         "SUPPORT_MINI_APP_MESSAGE_TITLE",
+        {},
+        user.telegramLanguage,
+      ),
+      this.telegramMessageService.renderTemplate(
+        "SUPPORT_MINI_APP_USER_ECHO_TITLE",
         {},
         user.telegramLanguage,
       ),
@@ -135,6 +129,22 @@ export class SupportChatService {
         user.telegramLanguage,
       ),
     ]);
+    const attachmentUrl = file
+      ? await this.sendAttachmentToTelegram(
+          user.telegramId,
+          topic,
+          file,
+          userEchoTitle,
+        )
+      : "";
+    const messageText = [text, attachmentUrl].filter(Boolean).join("\n");
+
+    if (!messageText) {
+      throw new BadRequestException(SUPPORT_CHAT_TEXT.ERRORS.EMPTY_MESSAGE);
+    }
+
+    const shouldSendAutoReply = await this.shouldSendSupportAutoReply(user.id);
+    const transactionId = text ? dto.transactionId : undefined;
     const messageToTelegram = [
       "<b>" + escapeHtml(messageTitle) + "</b>",
       transactionId
@@ -156,8 +166,14 @@ export class SupportChatService {
       messageToTelegram,
     );
     if (text) {
+      const userEchoText = [
+        "<b>" + escapeHtml(userEchoTitle) + "</b>",
+        "",
+        escapeHtml(text),
+      ].join("\n");
+
       await this.telegramService
-        .sendMessageUser(user.telegramId, `<b>${escapeHtml(text)}</b>`)
+        .sendMessageUser(user.telegramId, userEchoText)
         .catch((error) => {
           console.error("Failed to send support message echo to user", error);
         });
@@ -667,6 +683,7 @@ export class SupportChatService {
     telegramId: string,
     topic: { adminChatId: string; messageThreadId: number },
     file: Express.Multer.File,
+    userEchoTitle: string,
   ) {
     this.assertImageAttachment(file);
 
@@ -678,7 +695,11 @@ export class SupportChatService {
     );
 
     await this.telegramService
-      .sendPhotoBufferUser(telegramId, { buffer: file.buffer, filename })
+      .sendPhotoBufferUser(
+        telegramId,
+        { buffer: file.buffer, filename },
+        "<b>" + escapeHtml(userEchoTitle) + "</b>",
+      )
       .catch((error) => {
         console.error("Failed to send support attachment echo to user", error);
       });
