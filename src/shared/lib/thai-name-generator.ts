@@ -8,11 +8,21 @@ export type ThaiNameProfile = {
   address: string;
 };
 
+type ThaiAddressRegion = {
+  province: string;
+  district: string;
+  subdistrict: string;
+  postcode: string;
+  areaCode: string;
+  roads: string[];
+  soi?: string[];
+};
+
 const MALE_NAMES = [
   ["สมชาย", "Somchai"],
   ["ชัยวัฒน์", "Chaiwat"],
   ["กิตติพงษ์", "Kittipong"],
-  ["ธนกร", "Thanakorn"],
+  ["ธนากร", "Thanakorn"],
   ["วรพล", "Worapol"],
   ["ภาคิน", "Phakin"],
   ["ณัฐพล", "Nattapol"],
@@ -47,30 +57,120 @@ const SURNAMES = [
   ["รุ่งเรือง", "Rungrueang"],
 ];
 
-const PROVINCES = [
-  "Bangkok",
-  "Chiang Mai",
-  "Phuket",
-  "Chonburi",
-  "Nonthaburi",
-  "Pathum Thani",
-  "Samut Prakan",
-  "Khon Kaen",
-  "Nakhon Ratchasima",
-  "Surat Thani",
-];
-
-const DISTRICTS = [
-  "Mueang",
-  "Bang Kapi",
-  "Lat Phrao",
-  "Kathu",
-  "Si Racha",
-  "Pak Kret",
-  "Hang Dong",
-  "Bang Lamung",
-  "Phra Pradaeng",
-  "Ban Chang",
+const THAI_ADDRESS_REGIONS: ThaiAddressRegion[] = [
+  {
+    province: "Bangkok",
+    district: "Khlong Toei",
+    subdistrict: "Khlong Toei",
+    postcode: "10110",
+    areaCode: "02",
+    roads: ["Sukhumvit Rd.", "Rama IV Rd.", "Ratchadaphisek Rd."],
+    soi: ["Soi Sukhumvit 16", "Soi Sukhumvit 22", "Soi Phai Singto"],
+  },
+  {
+    province: "Nonthaburi",
+    district: "Pak Kret",
+    subdistrict: "Bang Phut",
+    postcode: "11120",
+    areaCode: "02",
+    roads: ["Chaeng Watthana Rd.", "Tiwanon Rd.", "Bond Street Rd."],
+  },
+  {
+    province: "Ayutthaya",
+    district: "Phra Nakhon Si Ayutthaya",
+    subdistrict: "Pratu Chai",
+    postcode: "13000",
+    areaCode: "035",
+    roads: ["Rojana Rd.", "U Thong Rd.", "Pa Thon Rd."],
+  },
+  {
+    province: "Chonburi",
+    district: "Si Racha",
+    subdistrict: "Si Racha",
+    postcode: "20110",
+    areaCode: "038",
+    roads: ["Sukhumvit Rd.", "Jerm Jom Phon Rd.", "Si Racha-Nong Kho Rd."],
+  },
+  {
+    province: "Rayong",
+    district: "Mueang Rayong",
+    subdistrict: "Tha Pradu",
+    postcode: "21000",
+    areaCode: "038",
+    roads: ["Sukhumvit Rd.", "Taksin Maharat Rd.", "Rat Bamrung Rd."],
+  },
+  {
+    province: "Khon Kaen",
+    district: "Mueang Khon Kaen",
+    subdistrict: "Nai Mueang",
+    postcode: "40000",
+    areaCode: "043",
+    roads: ["Mittraphap Rd.", "Klang Mueang Rd.", "Srichan Rd."],
+  },
+  {
+    province: "Nakhon Ratchasima",
+    district: "Mueang Nakhon Ratchasima",
+    subdistrict: "Nai Mueang",
+    postcode: "30000",
+    areaCode: "044",
+    roads: ["Mittraphap Rd.", "Chomphon Rd.", "Ratchadamnoen Rd."],
+  },
+  {
+    province: "Udon Thani",
+    district: "Mueang Udon Thani",
+    subdistrict: "Mak Khaeng",
+    postcode: "41000",
+    areaCode: "042",
+    roads: ["Pho Si Rd.", "Mak Khaeng Rd.", "Prajak Sillapakhom Rd."],
+  },
+  {
+    province: "Chiang Mai",
+    district: "Mueang Chiang Mai",
+    subdistrict: "Suthep",
+    postcode: "50200",
+    areaCode: "053",
+    roads: ["Huay Kaew Rd.", "Nimmanhaemin Rd.", "Suthep Rd."],
+  },
+  {
+    province: "Phitsanulok",
+    district: "Mueang Phitsanulok",
+    subdistrict: "Nai Mueang",
+    postcode: "65000",
+    areaCode: "055",
+    roads: ["Borom Trailokkanat Rd.", "Phra Ong Dam Rd.", "Wang Chan Rd."],
+  },
+  {
+    province: "Phuket",
+    district: "Mueang Phuket",
+    subdistrict: "Talat Yai",
+    postcode: "83000",
+    areaCode: "076",
+    roads: ["Dibuk Rd.", "Yaowarat Rd.", "Thepkrasattri Rd."],
+  },
+  {
+    province: "Surat Thani",
+    district: "Mueang Surat Thani",
+    subdistrict: "Talat",
+    postcode: "84000",
+    areaCode: "077",
+    roads: ["Talad Mai Rd.", "Don Nok Rd.", "Si Wichai Rd."],
+  },
+  {
+    province: "Songkhla",
+    district: "Hat Yai",
+    subdistrict: "Hat Yai",
+    postcode: "90110",
+    areaCode: "074",
+    roads: ["Nipat Uthit 1 Rd.", "Phetkasem Rd.", "Thammanoonvithi Rd."],
+  },
+  {
+    province: "Krabi",
+    district: "Mueang Krabi",
+    subdistrict: "Pak Nam",
+    postcode: "81000",
+    areaCode: "075",
+    roads: ["Maharaj Rd.", "Utarakit Rd.", "Chao Fah Rd."],
+  },
 ];
 
 export class ThaiNameGenerator {
@@ -128,6 +228,7 @@ export class ThaiNameGenerator {
     const names = gender === "M" ? MALE_NAMES : FEMALE_NAMES;
     const [firstTh, firstEn] = this.pick(names);
     const [lastTh, lastEn] = this.pick(SURNAMES);
+    const region = this.pick(THAI_ADDRESS_REGIONS);
 
     return {
       thaiId: this.thaiId(),
@@ -135,8 +236,8 @@ export class ThaiNameGenerator {
       nameEn: `${firstEn} ${lastEn}`,
       gender,
       birthDate: this.birthDate(),
-      phone: this.phone(),
-      address: this.address(),
+      phone: this.phone(region),
+      address: this.address(region),
     };
   }
 
@@ -163,21 +264,41 @@ export class ThaiNameGenerator {
     return `${year}-${month}-${day}`;
   }
 
-  private phone() {
-    const prefix = this.pick(["06", "08", "09"]);
-    const rest = Array.from({ length: 8 }, () => this.randomInt(0, 9)).join("");
+  private phone(region: ThaiAddressRegion) {
+    if (region.areaCode === "02") {
+      return `${region.areaCode}-${this.randomDigits(3)}-${this.randomDigits(
+        4,
+      )}`;
+    }
 
-    return `${prefix}${rest}`;
+    return `${region.areaCode}-${this.randomDigits(3)}-${this.randomDigits(3)}`;
   }
 
-  private address() {
-    return [
-      `${this.randomInt(1, 299)}/${this.randomInt(1, 99)}`,
+  private address(region: ThaiAddressRegion) {
+    const parts = [
+      this.houseNumber(),
       `Moo ${this.randomInt(1, 12)}`,
-      this.pick(DISTRICTS),
-      this.pick(PROVINCES),
-      String(this.randomInt(10100, 96220)),
-    ].join(", ");
+      region.soi?.length && Math.random() < 0.45
+        ? this.pick(region.soi)
+        : undefined,
+      this.pick(region.roads),
+      region.subdistrict,
+      region.district,
+      region.province,
+      region.postcode,
+    ].filter(Boolean);
+
+    return parts.join(", ");
+  }
+
+  private houseNumber() {
+    return Math.random() < 0.55
+      ? `${this.randomInt(1, 299)}/${this.randomInt(1, 99)}`
+      : String(this.randomInt(1, 399));
+  }
+
+  private randomDigits(length: number) {
+    return Array.from({ length }, () => this.randomInt(0, 9)).join("");
   }
 
   private pick<T>(items: T[]): T {
