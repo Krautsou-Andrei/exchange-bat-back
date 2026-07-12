@@ -40,6 +40,8 @@ export class TelegramMessageService {
   async ensureDefaultMessages() {
     const defaults = TELEGRAM_MESSAGE_CATALOG;
     const catalogVersionKey = "__BACKEND_CATALOG_VERSION_20260703_1__";
+    const languageTemplateVersionKey =
+      "__LANGUAGE_TEMPLATES_VERSION_20260712_1__";
 
     await this.prisma.telegramMessage.createMany({
       data: defaults.map((value) => ({
@@ -186,6 +188,55 @@ export class TelegramMessageService {
         }),
       ]),
     );
+
+    await this.seedLanguageTemplatesOnce(defaults, languageTemplateVersionKey);
+  }
+
+  private async seedLanguageTemplatesOnce(
+    defaults: typeof TELEGRAM_MESSAGE_CATALOG,
+    versionKey: string,
+  ) {
+    const version = await this.prisma.telegramMessage.findUnique({
+      where: { key: versionKey },
+      select: { key: true },
+    });
+
+    if (version) {
+      return;
+    }
+
+    const languageTemplateKeys = [
+      "LANGUAGE_SELECT",
+      "LANGUAGE_CHANGED_RU",
+      "LANGUAGE_CHANGED_EN",
+      "LANGUAGE_CHANGED_TH",
+      "MENU_BUTTON_LANGUAGE",
+    ];
+    const templatesToSeed = defaults.filter((value) =>
+      languageTemplateKeys.includes(value.key),
+    );
+
+    await this.prisma.$transaction([
+      ...templatesToSeed.map((value) =>
+        this.prisma.telegramMessage.update({
+          where: { key: value.key },
+          data: {
+            label: value.label,
+            text: value.text,
+            textEn: value.textEn || value.text,
+            textTh: value.textTh || value.text,
+            textZh: value.textZh || value.text,
+          },
+        }),
+      ),
+      this.prisma.telegramMessage.create({
+        data: {
+          key: versionKey,
+          label: "Language templates version",
+          text: "2026-07-12.1",
+        },
+      }),
+    ]);
   }
 
   async getMessagesList(page = 1, limit = 10, params?: { key?: string }) {
@@ -202,6 +253,8 @@ export class TelegramMessageService {
                   "__BACKEND_CATALOG_VERSION_20260703_1__",
                   "__WORK_TIME_TEMPLATES_VERSION_20260704_1__",
                   "__STATISTICS_TEMPLATE_VERSION_20260704_1__",
+                  "__LANGUAGE_BUTTONS_VERSION_20260712_1__",
+                  "__LANGUAGE_TEMPLATES_VERSION_20260712_1__",
                 ],
               },
             },
@@ -214,6 +267,8 @@ export class TelegramMessageService {
               "__BACKEND_CATALOG_VERSION_20260703_1__",
               "__WORK_TIME_TEMPLATES_VERSION_20260704_1__",
               "__STATISTICS_TEMPLATE_VERSION_20260704_1__",
+              "__LANGUAGE_BUTTONS_VERSION_20260712_1__",
+              "__LANGUAGE_TEMPLATES_VERSION_20260712_1__",
             ],
           },
         };
@@ -692,10 +747,18 @@ export class TelegramMessageService {
   }
 
   async languageChanged(language: string) {
+    const normalizedLanguage = this.normalizeLanguage(language);
+    const templateKeyByLanguage: Record<TelegramLanguage, string> = {
+      ru: "LANGUAGE_CHANGED_RU",
+      en: "LANGUAGE_CHANGED_EN",
+      th: "LANGUAGE_CHANGED_TH",
+      zh: "LANGUAGE_CHANGED_EN",
+    };
+
     return this.render(
-      language === "en" ? "LANGUAGE_CHANGED_EN" : "LANGUAGE_CHANGED_RU",
+      templateKeyByLanguage[normalizedLanguage],
       {},
-      language,
+      normalizedLanguage,
     );
   }
 

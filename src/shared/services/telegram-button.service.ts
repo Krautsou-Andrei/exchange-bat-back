@@ -82,6 +82,53 @@ export class TelegramButtonService {
           : []),
       ]),
     );
+
+    await this.seedLanguageButtonsOnce();
+  }
+
+  private async seedLanguageButtonsOnce() {
+    const versionKey = "__LANGUAGE_BUTTONS_VERSION_20260712_1__";
+    const version = await this.prisma.telegramMessage.findUnique({
+      where: { key: versionKey },
+      select: { key: true },
+    });
+
+    if (version) {
+      return;
+    }
+
+    const languageButtonKeys = [
+      "MENU_LANGUAGE",
+      "LANGUAGE_RU",
+      "LANGUAGE_EN",
+      "LANGUAGE_TH",
+    ];
+    const buttonsToSeed = TELEGRAM_BUTTON_CATALOG.filter((value) =>
+      languageButtonKeys.includes(value.key),
+    );
+
+    await this.prisma.$transaction([
+      ...buttonsToSeed.map((value) =>
+        this.prisma.telegramButton.update({
+          where: { key: value.key },
+          data: {
+            label: value.label,
+            text: value.text,
+            textEn: value.textEn || value.text,
+            textTh: value.textTh || value.text,
+            textZh: value.textZh || value.text,
+            url: value.url,
+          },
+        }),
+      ),
+      this.prisma.telegramMessage.create({
+        data: {
+          key: versionKey,
+          label: "Language buttons version",
+          text: "2026-07-12.1",
+        },
+      }),
+    ]);
   }
 
   async getButtonsList(page = 1, limit = 10, params?: { key?: string }) {
@@ -257,6 +304,28 @@ export class TelegramButtonService {
         await this.getCallbackButton(
           "ADMIN_STATS_YEAR",
           "admin_stats_range_year",
+          language,
+        ),
+      ],
+    ];
+  }
+
+  async languageMenu(language?: string) {
+    return [
+      [
+        await this.getCallbackButton(
+          "LANGUAGE_RU",
+          "menu_language:ru",
+          language,
+        ),
+        await this.getCallbackButton(
+          "LANGUAGE_EN",
+          "menu_language:en",
+          language,
+        ),
+        await this.getCallbackButton(
+          "LANGUAGE_TH",
+          "menu_language:th",
           language,
         ),
       ],

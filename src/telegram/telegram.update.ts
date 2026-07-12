@@ -393,7 +393,12 @@ export class TelegramUpdate implements OnModuleInit {
     return this.telegramMessageService.renderTemplate(
       "ABOUT_MESSAGE",
       {
-        greeting: language === "en" ? "Sawasdee krub🙏" : "Саватди кап🙏",
+        greeting:
+          this.telegramMessageService.normalizeLanguage(language) === "th"
+            ? "สวัสดีครับ🙏"
+            : this.telegramMessageService.normalizeLanguage(language) === "en"
+              ? "Sawasdee krub🙏"
+              : "Саватди кап🙏",
         workStart: config?.exchangeWorkStartTime || "10:00",
         workEnd: config?.exchangeWorkEndTime || "23:30",
         workTimeZone: config?.exchangeWorkTimeZone || "UTC+7",
@@ -425,17 +430,40 @@ export class TelegramUpdate implements OnModuleInit {
     const currentLanguage = await this.getTelegramLanguage(
       ctx.from.id.toString(),
     );
-    const nextLanguage = currentLanguage === "en" ? "ru" : "en";
+
+    await ctx.answerCbQuery?.();
+    await ctx.reply(
+      await this.telegramMessageService.renderTemplate(
+        "LANGUAGE_SELECT",
+        {},
+        currentLanguage,
+      ),
+      {
+        reply_markup: {
+          inline_keyboard:
+            await this.telegramButtonService.languageMenu(currentLanguage),
+        },
+      },
+    );
+  }
+
+  @Action(/^menu_language:(ru|en|th)$/)
+  async onSelectLanguage(@Ctx() ctx: Context) {
+    if (!ctx.from) {
+      return;
+    }
+
+    const data = (ctx.callbackQuery as { data?: string })?.data || "";
+    const nextLanguage = data.replace("menu_language:", "");
+
     await this.prisma.user.updateMany({
       where: { telegramId: ctx.from.id.toString() },
       data: { telegramLanguage: nextLanguage },
     });
 
-    if ("answerCbQuery" in ctx) {
-      await ctx.answerCbQuery(
-        await this.telegramMessageService.languageChanged(nextLanguage),
-      );
-    }
+    await ctx.answerCbQuery?.(
+      await this.telegramMessageService.languageChanged(nextLanguage),
+    );
 
     await this.sendMainMenu(ctx, ctx.from.id, this.getAppUrl(), nextLanguage);
   }
