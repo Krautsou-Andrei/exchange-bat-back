@@ -315,16 +315,13 @@ export class ExchangeApiAccountsService {
   private async checkMexcBalance(
     account: ExchangeApiAccount,
   ): Promise<AccountBalanceReport> {
-    const [spot, fiat] = await Promise.all([
-      this.signedQuery(
-        account,
-        "/api/v3/account",
-        {},
-        "X-MEXC-APIKEY",
-        "signature",
-      ).catch((error) => ({ __error: error })),
-      this.mexcP2pBalance(account).catch((error) => ({ __error: error })),
-    ]);
+    const spot = await this.signedQuery(
+      account,
+      "/api/v3/account",
+      {},
+      "X-MEXC-APIKEY",
+      "signature",
+    ).catch((error) => ({ __error: error }));
     const wallets: WalletBalance[] = [];
     const errors: unknown[] = [];
 
@@ -338,65 +335,11 @@ export class ExchangeApiAccountsService {
       this.logExchangeApiError(account, spot.__error, "MEXC_SPOT");
     }
 
-    if (!("__error" in fiat)) {
-      wallets.push(fiat);
-    } else {
-      errors.push(fiat.__error);
-      wallets.push(this.walletError("FIAT", fiat.__error));
-      this.logExchangeApiError(account, fiat.__error, "MEXC_FIAT");
-    }
-
     if (!wallets.length && errors.length) {
       throw errors[0];
     }
 
     return this.coinReport(account, wallets);
-  }
-
-  private async mexcP2pBalance(account: ExchangeApiAccount) {
-    const rows: any[] = [];
-    let page = 1;
-    let totalPage = 1;
-
-    do {
-      const response = await this.signedQuery(
-        account,
-        "/api/v3/fiat/merchant/ads/pagination",
-        { page: String(page), limit: "10" },
-        "X-MEXC-APIKEY",
-        "signature",
-      );
-
-      rows.push(...(Array.isArray(response.data) ? response.data : []));
-      totalPage = Math.max(1, this.toNumber(response.page?.totalPage) || 1);
-      page += 1;
-    } while (page <= totalPage);
-
-    const totalUsd = rows
-      .filter((row) =>
-        ["OPEN", "LOW_STOCK"].includes(
-          String(row.advStatus || "").toUpperCase(),
-        ),
-      )
-      .filter((row) => String(row.side || "").toUpperCase() === "SELL")
-      .filter((row) =>
-        ["USDT", "USDC", "USD"].includes(
-          String(row.coinName || row.coinId || "").toUpperCase(),
-        ),
-      )
-      .reduce(
-        (sum, row) =>
-          sum +
-          this.toNumber(row.availableQuantity) +
-          this.toNumber(row.frozenQuantity),
-        0,
-      );
-
-    return {
-      wallet: "FIAT",
-      totalUsd,
-      rawTotal: String(totalUsd),
-    };
   }
 
   private async checkOkxBalance(
