@@ -96,6 +96,8 @@ export class ExchangeApiAccountsService {
           return await this.checkMexcBalance(account);
         case EXCHANGE_API_PROVIDER.HTX:
           return await this.checkHtxBalance(account);
+        case EXCHANGE_API_PROVIDER.BITGET:
+          return await this.checkBitgetBalance(account);
         default:
           throw new BadRequestException(
             `Unsupported exchange: ${account.exchangeId}`,
@@ -452,6 +454,32 @@ export class ExchangeApiAccountsService {
     return this.coinReport(account, wallets);
   }
 
+  private async checkBitgetBalance(
+    account: ExchangeApiAccount,
+  ): Promise<AccountBalanceReport> {
+    const spot = await this.bitgetGet(account, "/api/v2/spot/account/assets", {
+      assetType: "hold_only",
+    }).catch((error) => ({ __error: error }));
+    const wallets: WalletBalance[] = [];
+    const errors: unknown[] = [];
+
+    if (!("__error" in spot)) {
+      wallets.push(
+        this.walletFromCoins("SPOT", this.extractBitgetCoins(spot.data || [])),
+      );
+    } else {
+      errors.push(spot.__error);
+      wallets.push(this.walletError("SPOT", spot.__error));
+      this.logExchangeApiError(account, spot.__error, "BITGET_SPOT");
+    }
+
+    if (!wallets.length && errors.length) {
+      throw errors[0];
+    }
+
+    return this.coinReport(account, wallets);
+  }
+
   private async htxSpotBalance(account: ExchangeApiAccount) {
     return this.htxAccountBalanceByType(account, "spot", "SPOT");
   }
@@ -710,6 +738,60 @@ export class ExchangeApiAccountsService {
     return response.data;
   }
 
+  private async bitgetGet(
+    account: ExchangeApiAccount,
+    path: string,
+    params: Record<string, string>,
+  ) {
+    const query = new URLSearchParams(params).toString();
+    const requestPath = query ? `${path}?${query}` : path;
+    const timestamp = Date.now().toString();
+    const passphrase =
+      this.secretCrypto.decrypt(account.apiPassphrase) ||
+      account.apiPassphrase ||
+      "";
+
+    if (!passphrase) {
+      throw new BadRequestException("Bitget API passphrase is required");
+    }
+
+    const sign = createHmac("sha256", this.getApiSecret(account))
+      .update(timestamp + "GET" + requestPath)
+      .digest("base64");
+    const response = await axios.get<Record<string, any>>(
+      this.getBaseUrl(account) + requestPath,
+      {
+        timeout: 15000,
+        headers: {
+          "ACCESS-KEY": this.getApiKey(account),
+          "ACCESS-SIGN": sign,
+          "ACCESS-TIMESTAMP": timestamp,
+          "ACCESS-PASSPHRASE": passphrase,
+          locale: "en-US",
+          "Content-Type": "application/json",
+        },
+      },
+    );
+    this.logRawExchangeApiResponse(
+      account,
+      path,
+      response.data,
+      "BITGET",
+      response.status,
+      this.getBaseUrl(account) + requestPath,
+    );
+
+    if (response.data.code && response.data.code !== "00000") {
+      throw new BadRequestException(
+        response.data.msg ||
+          response.data.message ||
+          `Bitget error ${response.data.code}`,
+      );
+    }
+
+    return response.data;
+  }
+
   private coinReport(
     account: ExchangeApiAccount,
     wallets: WalletBalance[],
@@ -808,6 +890,22 @@ export class ExchangeApiAccountsService {
 
   private positiveCoins(coins: CoinAmount[]) {
     return coins.filter((coin) => coin.amount > 0);
+  }
+
+  private extractBitgetCoins(source: unknown): CoinAmount[] {
+    if (!Array.isArray(source)) {
+      return [];
+    }
+
+    return source
+      .map((item: any) => ({
+        coin: String(item.coin || item.currency || "USDT").toUpperCase(),
+        amount:
+          this.toNumber(item.available) +
+          this.toNumber(item.frozen) +
+          this.toNumber(item.locked),
+      }))
+      .filter((item) => item.coin);
   }
 
   private extractCoins(source: unknown): CoinAmount[] {
