@@ -48,6 +48,7 @@ type RatePairResponse = {
   maxAmount: number | null;
   rounded: boolean;
   roundingStep: number;
+  showInQrBot: boolean;
   rate: string;
 };
 
@@ -254,6 +255,7 @@ export class RatesService {
         maxAmount: range.maxAmount ?? null,
         rounded: dto.rounded ?? false,
         roundingStep: this.normalizeRoundingStep(dto.roundingStep),
+        showInQrBot: dto.showInQrBot ?? false,
       };
     });
   }
@@ -302,6 +304,7 @@ export class RatesService {
         order: first.order,
         rounded: first.rounded,
         roundingStep: first.roundingStep,
+        showInQrBot: first.showInQrBot,
         paymentMethodIds: first.paymentMethodIds,
         receiveMethodIds: first.receiveMethodIds,
         paymentMethods: this.resolveMethods(

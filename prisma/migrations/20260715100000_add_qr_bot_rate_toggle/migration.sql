@@ -1,0 +1,1 @@
+ALTER TABLE "CurrencyRate" ADD COLUMN "showInQrBot" BOOLEAN NOT NULL DEFAULT false;

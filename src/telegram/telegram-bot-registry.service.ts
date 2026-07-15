@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import {
   ADMIN_ROLES,
+  CurrencyRate,
   TELEGRAM_BOT_FUNCTIONALITY,
   TelegramBot,
 } from "@prisma/client";
@@ -33,6 +34,7 @@ type Wizard = {
     | "pair"
     | "from"
     | "confirm"
+    | "editFrom"
     | "editTo"
     | "creating"
     | "thai_count";
@@ -45,6 +47,7 @@ type Wizard = {
   userTelegramId?: string;
   toAmount?: number;
   rate?: string;
+  amountMode?: "from" | "to";
 };
 
 @Injectable()
@@ -168,20 +171,21 @@ export class TelegramBotRegistryService
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR) {
       bot.command("create", (ctx) => this.begin(config, ctx));
       bot.action("create:begin", async (ctx) => {
-        await ctx.answerCbQuery();
+        await this.answerCallbackQuerySafe(ctx);
         await this.begin(config, ctx);
       });
       bot.command("cancel", (ctx) => this.cancel(config, ctx));
       bot.action("create:skip", (ctx) => this.useOwnUser(config, ctx));
       bot.action(/^create:pair:(.+)$/, (ctx) => this.choosePair(config, ctx));
       bot.action("create:confirm", (ctx) => this.confirmCreate(config, ctx));
+      bot.action("create:edit-from", (ctx) => this.editFromAmount(config, ctx));
       bot.action("create:edit-to", (ctx) => this.editToAmount(config, ctx));
       bot.on("text", (ctx) => this.onText(config, ctx));
     }
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_BALANCES) {
       bot.command("check", (ctx) => this.checkBalances(config, ctx));
       bot.action("balances:check", async (ctx) => {
-        await ctx.answerCbQuery();
+        await this.answerCallbackQuerySafe(ctx);
         await this.checkBalances(config, ctx);
       });
     }
@@ -189,7 +193,7 @@ export class TelegramBotRegistryService
       bot.command("generate", (ctx) => this.beginThaiNames(config, ctx));
       bot.command("cancel", (ctx) => this.cancel(config, ctx));
       bot.action("thai_names:begin", async (ctx) => {
-        await ctx.answerCbQuery();
+        await this.answerCallbackQuerySafe(ctx);
         await this.beginThaiNames(config, ctx);
       });
       bot.action(/^thai_names:download:(.+)$/, (ctx) =>
@@ -276,8 +280,8 @@ export class TelegramBotRegistryService
   }
 
   private async useOwnUser(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
     if (!ctx.from || !(await this.allowed(config, ctx))) return;
-    await ctx.answerCbQuery();
     const state = this.states.get(this.stateKey(config, ctx.from.id));
     if (!state) return;
     const user = await this.users.findOrCreateUser(
@@ -295,12 +299,12 @@ export class TelegramBotRegistryService
 
   private async showPairs(ctx: Context, state: Wizard) {
     const rates = await this.prisma.currencyRate.findMany({
-      where: { fromCurrency: { equals: "RUB", mode: "insensitive" } },
+      where: { showInQrBot: true },
       distinct: ["fromCurrency", "toCurrency"],
       orderBy: [{ order: "asc" }, { toCurrency: "asc" }],
     });
     if (!rates.length) {
-      await ctx.reply("Нет пар, у которых первой валютой является RUB.");
+      await ctx.reply("Нет валютных пар, включенных для QR-бота.");
       return;
     }
     state.step = "pair";
@@ -312,27 +316,39 @@ export class TelegramBotRegistryService
             `${rate.fromCurrency} → ${rate.toCurrency}`,
             `create:pair:${rate.id}`,
           ),
+          Markup.button.callback(
+            "Обратный обмен",
+            `create:pair:${rate.id}:reverse`,
+          ),
         ]),
       ),
     );
   }
 
   private async choosePair(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
     if (!ctx.from || !(await this.allowed(config, ctx))) return;
     const state = this.states.get(this.stateKey(config, ctx.from.id));
     const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const pairPayload = data.replace("create:pair:", "");
+    const reverse = pairPayload.endsWith(":reverse");
+    const rateId = reverse ? pairPayload.replace(/:reverse$/, "") : pairPayload;
     const rate = await this.prisma.currencyRate.findUnique({
-      where: { id: data.replace("create:pair:", "") },
+      where: { id: rateId },
     });
-    if (!state || !rate || rate.fromCurrency.toUpperCase() !== "RUB") return;
+    if (!state || !rate || !rate.showInQrBot) return;
     Object.assign(state, {
       step: "from",
       rateId: rate.id,
       fromCurrency: rate.fromCurrency,
       toCurrency: rate.toCurrency,
+      amountMode: reverse ? "to" : "from",
     });
-    await ctx.answerCbQuery();
-    await ctx.reply(`Введите сумму отдачи в ${rate.fromCurrency}:`);
+    await ctx.reply(
+      reverse
+        ? `Введите сумму, которую хотите получить в ${rate.toCurrency}:`
+        : `Введите сумму в ${rate.fromCurrency}:`,
+    );
   }
 
   private async onText(config: TelegramBot, ctx: Context) {
@@ -383,13 +399,22 @@ export class TelegramBotRegistryService
       return;
     }
     if (state.step === "from") {
-      await this.calculateAndConfirm(ctx, state, amount);
+      if (state.amountMode === "to") {
+        await this.calculateReverseAndConfirm(ctx, state, amount);
+      } else {
+        await this.calculateAndConfirm(ctx, state, amount);
+      }
       return;
     }
 
-    state.toAmount = amount;
-    state.rate = `${state.fromAmount}/${amount}`;
-    await this.createQr(config, ctx, state);
+    if (state.step === "editTo") {
+      await this.updateManualToAmount(ctx, state, amount);
+      return;
+    }
+
+    if (state.step === "editFrom") {
+      await this.updateManualFromAmount(ctx, state, amount);
+    }
   }
 
   private async calculateAndConfirm(
@@ -425,15 +450,71 @@ export class TelegramBotRegistryService
         ].join("\n"),
         {
           parse_mode: "HTML",
-          ...Markup.inlineKeyboard([
-            [Markup.button.callback("Создать QR", "create:confirm")],
-            [
-              Markup.button.callback(
-                "Изменить сумму получения",
-                "create:edit-to",
-              ),
-            ],
-          ]),
+          ...this.createConfirmKeyboard(),
+        },
+      );
+    } catch (error) {
+      await ctx.reply(
+        `Не удалось рассчитать обмен: ${this.getSafeErrorMessage(error)}`,
+      );
+    }
+  }
+
+  private async calculateReverseAndConfirm(
+    ctx: Context,
+    state: Wizard,
+    toAmount: number,
+  ) {
+    try {
+      const ranges = await this.prisma.currencyRate.findMany({
+        where: {
+          fromCurrency: state.fromCurrency!,
+          toCurrency: state.toCurrency!,
+          showInQrBot: true,
+        },
+        orderBy: { minAmount: "asc" },
+      });
+      const range = this.findRangeByToAmount(ranges, toAmount);
+
+      if (!range) {
+        throw new BadRequestException(
+          "Для указанной суммы не задан диапазон курса",
+        );
+      }
+
+      const exchangeRate = this.getExchangeRate(range);
+
+      if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
+        throw new BadRequestException(
+          "Для выбранного диапазона задан некорректный курс",
+        );
+      }
+
+      const fromAmount = toAmount / exchangeRate;
+
+      if (range.exchangeMinAmount > 0 && fromAmount < range.exchangeMinAmount) {
+        throw new BadRequestException(
+          `Minimum exchange amount is ${range.exchangeMinAmount} ${range.fromCurrency}`,
+        );
+      }
+
+      state.fromAmount = fromAmount;
+      state.toAmount = toAmount;
+      state.rate = `${range.fromRate}/${range.toRate}`;
+      state.rateId = range.id;
+      state.step = "confirm";
+      state.amountMode = "to";
+
+      await ctx.reply(
+        [
+          "<b>Расчёт обмена</b>",
+          `Отдаёте: <b>${this.formatAmount(fromAmount)} ${range.fromCurrency}</b>`,
+          `Курс: <b>${range.fromRate} ${range.fromCurrency} = ${range.toRate} ${range.toCurrency}</b>`,
+          `Получаете: <b>${this.formatAmount(toAmount)} ${range.toCurrency}</b>`,
+        ].join("\n"),
+        {
+          parse_mode: "HTML",
+          ...this.createConfirmKeyboard(),
         },
       );
     } catch (error) {
@@ -444,20 +525,97 @@ export class TelegramBotRegistryService
   }
 
   private async confirmCreate(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
     if (!ctx.from || !(await this.allowed(config, ctx))) return;
-    await ctx.answerCbQuery();
     const state = this.states.get(this.stateKey(config, ctx.from.id));
     if (!state || state.step !== "confirm") return;
     await this.createQr(config, ctx, state);
   }
 
-  private async editToAmount(config: TelegramBot, ctx: Context) {
+  private async editFromAmount(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
     if (!ctx.from || !(await this.allowed(config, ctx))) return;
-    await ctx.answerCbQuery();
+    const state = this.states.get(this.stateKey(config, ctx.from.id));
+    if (!state || state.step !== "confirm") return;
+    state.step = "editFrom";
+    await ctx.reply(`Введите новую сумму отдачи в ${state.fromCurrency}:`);
+  }
+
+  private async editToAmount(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
     const state = this.states.get(this.stateKey(config, ctx.from.id));
     if (!state || state.step !== "confirm") return;
     state.step = "editTo";
     await ctx.reply(`Введите новую сумму получения в ${state.toCurrency}:`);
+  }
+
+  private async updateManualFromAmount(
+    ctx: Context,
+    state: Wizard,
+    fromAmount: number,
+  ) {
+    if (!state.toAmount || !state.fromCurrency || !state.toCurrency) {
+      await ctx.reply("Сначала рассчитайте обмен.");
+      return;
+    }
+
+    state.fromAmount = fromAmount;
+    state.rate = this.buildManualRate(fromAmount, state.toAmount);
+    state.step = "confirm";
+    await this.replyManualCalculation(ctx, state);
+  }
+
+  private async updateManualToAmount(
+    ctx: Context,
+    state: Wizard,
+    toAmount: number,
+  ) {
+    if (!state.fromAmount || !state.fromCurrency || !state.toCurrency) {
+      await ctx.reply("Сначала рассчитайте обмен.");
+      return;
+    }
+
+    state.toAmount = toAmount;
+    state.rate = this.buildManualRate(state.fromAmount, toAmount);
+    state.step = "confirm";
+    await this.replyManualCalculation(ctx, state);
+  }
+
+  private async replyManualCalculation(ctx: Context, state: Wizard) {
+    await ctx.reply(
+      [
+        "<b>Расчёт обмена</b>",
+        `Отдаёте: <b>${this.formatAmount(state.fromAmount!)} ${state.fromCurrency}</b>`,
+        `Курс: <b>${this.formatManualRate(state.fromAmount!, state.toAmount!)} ${state.fromCurrency} = 1 ${state.toCurrency}</b>`,
+        `Получаете: <b>${this.formatAmount(state.toAmount!)} ${state.toCurrency}</b>`,
+      ].join("\n"),
+      {
+        parse_mode: "HTML",
+        ...this.createConfirmKeyboard(),
+      },
+    );
+  }
+
+  private buildManualRate(fromAmount: number, toAmount: number) {
+    return `${this.trimRateNumber(fromAmount)}/${this.trimRateNumber(toAmount)}`;
+  }
+
+  private formatManualRate(fromAmount: number, toAmount: number) {
+    return new Intl.NumberFormat("ru-RU", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(fromAmount / toAmount);
+  }
+
+  private createConfirmKeyboard() {
+    return Markup.inlineKeyboard([
+      [Markup.button.callback("Создать QR", "create:confirm")],
+      [
+        Markup.button.callback("Изменить сумму отдачи", "create:edit-from"),
+        Markup.button.callback("Изменить сумму получения", "create:edit-to"),
+      ],
+    ]);
   }
 
   private async createQr(config: TelegramBot, ctx: Context, state: Wizard) {
@@ -630,7 +788,8 @@ export class TelegramBotRegistryService
 
     if (!file || file.expiresAt < Date.now()) {
       this.thaiNameFiles.delete(token);
-      await ctx.answerCbQuery(
+      await this.answerCallbackQuerySafe(
+        ctx,
         await this.telegramMessageService.renderTemplate(
           "THAI_NAMES_FILE_EXPIRED",
         ),
@@ -639,7 +798,7 @@ export class TelegramBotRegistryService
       return;
     }
 
-    await ctx.answerCbQuery();
+    await this.answerCallbackQuerySafe(ctx);
     await ctx.replyWithDocument({
       source: file.buffer,
       filename: file.filename,
@@ -670,6 +829,30 @@ export class TelegramBotRegistryService
       throw new BadRequestException(
         `BOT_USERNAME не совпадает: Telegram вернул @${me.username}`,
       );
+    }
+  }
+
+  private async answerCallbackQuerySafe(
+    ctx: Context,
+    text?: string,
+    extra?: Parameters<Context["answerCbQuery"]>[1],
+  ) {
+    if (!ctx.callbackQuery) return;
+
+    try {
+      await ctx.answerCbQuery(text, extra);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+
+      if (
+        message.includes("query is too old") ||
+        message.includes("query ID is invalid") ||
+        message.includes("response timeout expired")
+      ) {
+        return;
+      }
+
+      console.error("[telegram] answer callback query failed", error);
     }
   }
 
@@ -834,6 +1017,82 @@ export class TelegramBotRegistryService
     return new Intl.NumberFormat("ru-RU", {
       maximumFractionDigits: 8,
     }).format(value);
+  }
+
+  private trimRateNumber(value: number) {
+    return Number(value.toFixed(8)).toString();
+  }
+
+  private findRangeByToAmount(ranges: CurrencyRate[], toAmount: number) {
+    const rangeDistances = ranges
+      .map((range) => {
+        const exchangeRate = this.getExchangeRate(range);
+
+        if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
+          return undefined;
+        }
+
+        const fromAmount = toAmount / exchangeRate;
+
+        return {
+          range,
+          distance: this.getDistanceToRange(fromAmount, range),
+        };
+      })
+      .filter(
+        (item): item is { range: CurrencyRate; distance: number } => !!item,
+      );
+    const matchedRange = rangeDistances.find((item) => item.distance === 0);
+
+    if (matchedRange) {
+      return matchedRange.range;
+    }
+
+    return rangeDistances.sort((first, second) => {
+      if (first.distance !== second.distance) {
+        return first.distance - second.distance;
+      }
+
+      return first.range.minAmount - second.range.minAmount;
+    })[0]?.range;
+  }
+
+  private getExchangeRate(range: Pick<CurrencyRate, "fromRate" | "toRate">) {
+    const fromRateAmount = Number(range.fromRate);
+    const toRateAmount = Number(range.toRate);
+
+    if (
+      !Number.isFinite(fromRateAmount) ||
+      !Number.isFinite(toRateAmount) ||
+      fromRateAmount <= 0 ||
+      toRateAmount <= 0
+    ) {
+      return 0;
+    }
+
+    return toRateAmount / fromRateAmount;
+  }
+
+  private getDistanceToRange(
+    amount: number,
+    range: Pick<CurrencyRate, "minAmount" | "maxAmount">,
+  ) {
+    if (
+      (range.minAmount === null || range.minAmount <= amount) &&
+      (range.maxAmount === null || range.maxAmount >= amount)
+    ) {
+      return 0;
+    }
+
+    if (range.minAmount !== null && amount < range.minAmount) {
+      return range.minAmount - amount;
+    }
+
+    if (range.maxAmount !== null && amount > range.maxAmount) {
+      return amount - range.maxAmount;
+    }
+
+    return Number.MAX_SAFE_INTEGER;
   }
 
   private createExchangeKeyboard(config: TelegramBot) {

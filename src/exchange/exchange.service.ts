@@ -447,8 +447,12 @@ export class ExchangeService {
       throw new NotFoundException("Exchange was not found");
     }
 
-    if (exchange.fromCurrency.toUpperCase() !== CURRENCIES.RUB) {
-      throw new BadRequestException("QR can be sent only for RUB exchanges");
+    const rubPaymentAmount = this.getRubPaymentAmount(exchange);
+
+    if (rubPaymentAmount === undefined) {
+      throw new BadRequestException(
+        "QR can be sent only for exchanges with RUB",
+      );
     }
 
     const qrBlockedStatuses: STATUS_EXCHANGE[] = [
@@ -491,8 +495,26 @@ export class ExchangeService {
     return this.createRubPayment(
       exchange.id,
       exchange.payment.id,
+      rubPaymentAmount,
       deliveryOptions,
     );
+  }
+
+  private getRubPaymentAmount(exchange: {
+    fromCurrency: string;
+    toCurrency: string;
+    fromAmount: number;
+    toAmount: number;
+  }) {
+    if (exchange.fromCurrency.toUpperCase() === CURRENCIES.RUB) {
+      return exchange.fromAmount;
+    }
+
+    if (exchange.toCurrency.toUpperCase() === CURRENCIES.RUB) {
+      return exchange.toAmount;
+    }
+
+    return undefined;
   }
 
   private getStoredQrCookie(payment: {
@@ -854,6 +876,7 @@ export class ExchangeService {
   private async createRubPayment(
     exchangeId: string,
     paymentId: string,
+    amount: number,
     deliveryOptions?: ExchangeDeliveryOptions,
   ) {
     const exchange = await this.prisma.exchange.findUniqueOrThrow({
@@ -869,7 +892,7 @@ export class ExchangeService {
     try {
       providerPayment = await this.rubPaymentProvider.createPayment({
         externalId: exchange.externalId,
-        amount: exchange.fromAmount,
+        amount,
         callbackUrl,
       });
     } catch (error) {
@@ -906,7 +929,7 @@ export class ExchangeService {
         updatedExchange,
         updatedPayment,
         {
-          paymentCurrency: exchange.fromCurrency,
+          paymentCurrency: CURRENCIES.RUB,
           paymentUrl: providerPayment.paymentUrl,
           qrUrl: providerPayment.qrUrl,
           qrCookie: providerPayment.qrCookie,

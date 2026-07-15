@@ -108,6 +108,11 @@ export class UpsertRateDto {
   rounded?: boolean;
 
   @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  showInQrBot?: boolean;
+
+  @IsOptional()
   @Type(() => Number)
   @IsNumber()
   roundingStep?: number;

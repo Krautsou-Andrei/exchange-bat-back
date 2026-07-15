@@ -180,6 +180,7 @@ model CurrencyRate {
   maxAmount         Float?
   rounded           Boolean  @default(false)
   roundingStep      Float    @default(100)
+  showInQrBot       Boolean  @default(false)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
