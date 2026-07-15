@@ -326,47 +326,179 @@ export class TelegramUpdate implements OnModuleInit {
     );
 
     await ctx.answerCbQuery?.();
+    const text = await this.buildExchangeRatesText(user.telegramLanguage);
+    const userKeyboard = await this.telegramButtonService.exchangeRatesActions(
+      this.getAppUrl(),
+      user.telegramLanguage,
+    );
+
     await this.supportChatService.sendAdminQuickReply(
       user.id,
-      await this.buildExchangeRatesText(user.telegramLanguage),
+      text,
+      undefined,
+      {
+        userKeyboard,
+      },
     );
   }
 
   private async buildExchangeRatesText(language?: string) {
     const rates = await this.ratesService.getRates();
+    const usdtThb = this.getRatePair(rates, "USD ONLINE", "THB");
+    const rubThb = this.getRatePair(rates, "RUB", "THB");
+    const usdtAmount = 100;
+    const rubAmount = 10000;
+    const thbAmount = usdtThb ? this.calculateToAmount(usdtAmount, usdtThb) : 0;
+    const rubThbAmount = rubThb ? this.calculateToAmount(rubAmount, rubThb) : 0;
+    const updatedAt = this.formatRatesUpdatedAt([rubThb, usdtThb]);
 
     return this.telegramMessageService.renderTemplate(
       "EXCHANGE_RATES_MESSAGE",
       {
-        rubThb: this.findRatePair(rates, "RUB", "THB"),
-        usdThb: this.findRatePair(rates, "USD", "THB"),
+        updatedAt,
+        rubThbRate: rubThb ? this.formatRatePerOneToCurrency(rubThb) : "",
+        rubThbAmount:
+          rubThb && rubThbAmount > 0
+            ? `${this.formatRoundAmount(rubAmount)} ${rubThb.fromCurrency} = ${this.formatRoundAmount(rubThbAmount)} ${rubThb.toCurrency}`
+            : "",
+        usdtThbRate: usdtThb ? this.formatRatePerOneFromCurrency(usdtThb) : "",
+        usdtThbAmount:
+          usdtThb && thbAmount > 0
+            ? `${this.formatRoundAmount(usdtAmount)} ${usdtThb.fromCurrency} = ${this.formatRoundAmount(thbAmount)} ${usdtThb.toCurrency}`
+            : "",
       },
       language,
     );
   }
 
-  private findRatePair(rates: any[], fromCurrency: string, toCurrency: string) {
-    const rate = rates.find(
+  private getRatePair(rates: any[], fromCurrency: string, toCurrency: string) {
+    return rates.find(
       (item) =>
-        this.normalizeCurrency(item.fromCurrency).startsWith(fromCurrency) &&
-        this.normalizeCurrency(item.toCurrency).startsWith(toCurrency),
+        this.normalizeCurrencyCode(item.fromCurrency) ===
+          this.normalizeCurrencyCode(fromCurrency) &&
+        this.normalizeCurrencyCode(item.toCurrency) ===
+          this.normalizeCurrencyCode(toCurrency),
     );
+  }
 
-    if (!rate) return "";
+  private calculateToAmount(fromAmount: number, rate: any) {
+    const range = this.selectRangeByFromAmount(rate, fromAmount);
+    const fromRate = Number(range.rateFromAmount || range.fromRate || 1);
+    const toRate = Number(range.rateToAmount || range.toRate || 1);
 
-    const fromAmount = "1";
-    const toAmount =
-      fromCurrency === "RUB"
-        ? rate.rateFromAmount || rate.fromRate || "1"
-        : rate.rateToAmount || rate.toRate || "1";
-    const fromLabel = fromCurrency === "RUB" ? "RUB" : fromCurrency;
-    const toLabel = toCurrency === "THB" ? "THB" : toCurrency;
+    if (
+      !Number.isFinite(fromRate) ||
+      !Number.isFinite(toRate) ||
+      fromRate <= 0
+    ) {
+      return 0;
+    }
 
-    return fromAmount + " " + fromLabel + " = " + toAmount + " " + toLabel;
+    return (fromAmount * toRate) / fromRate;
+  }
+
+  private formatRatePerOneToCurrency(rate: any) {
+    const range = this.selectRangeByFromAmount(rate);
+    const fromRate = Number(range.rateFromAmount || range.fromRate || 1);
+    const toRate = Number(range.rateToAmount || range.toRate || 1);
+
+    if (!Number.isFinite(fromRate) || !Number.isFinite(toRate) || toRate <= 0) {
+      return "";
+    }
+
+    return this.formatRateNumber(fromRate / toRate);
+  }
+
+  private formatRatePerOneFromCurrency(rate: any) {
+    const range = this.selectRangeByFromAmount(rate);
+    const fromRate = Number(range.rateFromAmount || range.fromRate || 1);
+    const toRate = Number(range.rateToAmount || range.toRate || 1);
+
+    if (
+      !Number.isFinite(fromRate) ||
+      !Number.isFinite(toRate) ||
+      fromRate <= 0
+    ) {
+      return "";
+    }
+
+    return this.formatRateNumber(toRate / fromRate);
+  }
+
+  private selectRangeByFromAmount(rate: any, amount?: number) {
+    const ranges = Array.isArray(rate.ranges) ? rate.ranges : [];
+
+    if (amount !== undefined) {
+      const matched = ranges.find((range: any) => {
+        const minAmount =
+          range.minAmount === null || range.minAmount === undefined
+            ? undefined
+            : Number(range.minAmount);
+        const maxAmount =
+          range.maxAmount === null || range.maxAmount === undefined
+            ? undefined
+            : Number(range.maxAmount);
+
+        return (
+          (minAmount === undefined || amount >= minAmount) &&
+          (maxAmount === undefined || amount <= maxAmount)
+        );
+      });
+
+      if (matched) {
+        return matched;
+      }
+    }
+
+    return ranges[0] || rate;
+  }
+
+  private formatRatesUpdatedAt(rates: Array<any | undefined>) {
+    const updatedAt = rates
+      .map((rate) => (rate?.updatedAt ? new Date(rate.updatedAt) : undefined))
+      .filter((date): date is Date => Boolean(date))
+      .sort((first, second) => second.getTime() - first.getTime())[0];
+    const date = updatedAt || new Date();
+
+    return new Intl.DateTimeFormat("ru-RU", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      timeZone: "Asia/Bangkok",
+    })
+      .format(date)
+      .split(".")
+      .reverse()
+      .join("-");
+  }
+
+  private formatRateAmount(value: number) {
+    return new Intl.NumberFormat("ru-RU", {
+      maximumFractionDigits: 2,
+      useGrouping: false,
+    }).format(value);
+  }
+
+  private formatRoundAmount(value: number) {
+    return new Intl.NumberFormat("ru-RU", {
+      maximumFractionDigits: 0,
+      useGrouping: false,
+    }).format(value);
+  }
+
+  private formatRateNumber(value: number) {
+    return new Intl.NumberFormat("ru-RU", {
+      maximumFractionDigits: 3,
+      useGrouping: false,
+    }).format(value);
   }
 
   private normalizeCurrency(value?: string) {
     return (value || "").trim().toUpperCase();
+  }
+
+  private normalizeCurrencyCode(value?: string) {
+    return this.normalizeCurrency(value).split(/\s+/)[0] || "";
   }
 
   private async buildAboutText(language?: string) {

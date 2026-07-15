@@ -42,6 +42,8 @@ export class TelegramMessageService {
     const catalogVersionKey = "__BACKEND_CATALOG_VERSION_20260703_1__";
     const languageTemplateVersionKey =
       "__LANGUAGE_TEMPLATES_VERSION_20260712_1__";
+    const exchangeRatesTemplateVersionKey =
+      "__EXCHANGE_RATES_TEMPLATE_VERSION_20260715_1__";
 
     await this.prisma.telegramMessage.createMany({
       data: defaults.map((value) => ({
@@ -190,6 +192,10 @@ export class TelegramMessageService {
     );
 
     await this.seedLanguageTemplatesOnce(defaults, languageTemplateVersionKey);
+    await this.seedExchangeRatesTemplateOnce(
+      defaults,
+      exchangeRatesTemplateVersionKey,
+    );
   }
 
   private async seedLanguageTemplatesOnce(
@@ -239,6 +245,48 @@ export class TelegramMessageService {
     ]);
   }
 
+  private async seedExchangeRatesTemplateOnce(
+    defaults: typeof TELEGRAM_MESSAGE_CATALOG,
+    versionKey: string,
+  ) {
+    const version = await this.prisma.telegramMessage.findUnique({
+      where: { key: versionKey },
+      select: { key: true },
+    });
+
+    if (version) {
+      return;
+    }
+
+    const template = defaults.find(
+      (value) => value.key === "EXCHANGE_RATES_MESSAGE",
+    );
+
+    if (!template) {
+      return;
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.telegramMessage.update({
+        where: { key: template.key },
+        data: {
+          label: template.label,
+          text: template.text,
+          textEn: template.textEn || template.text,
+          textTh: template.textTh || template.text,
+          textZh: template.textZh || template.text,
+        },
+      }),
+      this.prisma.telegramMessage.create({
+        data: {
+          key: versionKey,
+          label: "Exchange rates template version",
+          text: "2026-07-15.1",
+        },
+      }),
+    ]);
+  }
+
   async getMessagesList(page = 1, limit = 10, params?: { key?: string }) {
     await this.ensureDefaultMessages();
 
@@ -255,6 +303,7 @@ export class TelegramMessageService {
                   "__STATISTICS_TEMPLATE_VERSION_20260704_1__",
                   "__LANGUAGE_BUTTONS_VERSION_20260712_1__",
                   "__LANGUAGE_TEMPLATES_VERSION_20260712_1__",
+                  "__EXCHANGE_RATES_TEMPLATE_VERSION_20260715_1__",
                 ],
               },
             },
@@ -269,6 +318,7 @@ export class TelegramMessageService {
               "__STATISTICS_TEMPLATE_VERSION_20260704_1__",
               "__LANGUAGE_BUTTONS_VERSION_20260712_1__",
               "__LANGUAGE_TEMPLATES_VERSION_20260712_1__",
+              "__EXCHANGE_RATES_TEMPLATE_VERSION_20260715_1__",
             ],
           },
         };

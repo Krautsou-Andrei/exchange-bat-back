@@ -675,92 +675,13 @@ Need Baht? Message @usdbkk`,
   },
   EXCHANGE_RATES_MESSAGE: {
     label: "Меню: текст курсов валют",
-    text: `Курсы Ex88 в Таиланде:
-
-🇷🇺 {{rubThb}}
-🇺🇸 {{usdThb}}
-
-🌴 Чем больше сумма обмена, тем выгоднее курс
-
-Для какой суммы Вам сделать расчет?
-
-Напишите в чат и оператор подключится и рассчитает для Вас.`,
-    textEn: `Ex88 exchange rates in Thailand:
-
-🇷🇺 {{rubThb}}
-🇺🇸 {{usdThb}}
-
-🌴 The larger the exchange amount, the better the rate
-
-What amount should we calculate for you?
-
-Write in the chat, and an operator will join and calculate it for you.`,
-    textTh: `อัตราแลกเปลี่ยน Ex88 ในประเทศไทย:
-
-🇷🇺 {{rubThb}}
-🇺🇸 {{usdThb}}
-
-🌴 ยิ่งแลกจำนวนมาก อัตรายิ่งดี
-
-ต้องการให้คำนวณยอดเท่าไร?`,
-    textZh: `Ex88 泰国汇率：
-
-🇷🇺 {{rubThb}}
-🇺🇸 {{usdThb}}
-
-🌴 兑换金额越大，汇率越优惠
-
-您想计算多少金额？`,
-  },
-  SUPPORT_WORKING_HOURS_OFFLINE: {
-    label: "Поддержка: сообщение вне рабочего времени",
-    text: "Сейчас мы оффлайн.🙏 Наши часы работы с {{workStart}} до {{workEnd}} ({{workTimeZone}}).",
+    text: "Актуальный курс на ближайший час\n\nВремя последнего обновления: {{updatedAt}} (UTC +7 Бангкок)\n\n<b>RUB - THB:</b> {{rubThbRate}}\n{{rubThbAmount}}\n\n<b>USDT - THB:</b> {{usdtThbRate}}\n{{usdtThbAmount}}\n\n🌴 Чем больше сумма обмена, тем выгоднее курс\n\nДля какой суммы Вам сделать расчет?\n\nНапишите в чат и оператор подключится и рассчитает для Вас.",
     textEn:
-      "Hello🙏 We are offline now. Our business hours are {{workStart}} -> {{workEnd}} ({{workTimeZone}}).",
+      "Current rate for the next hour\n\nLast update time: {{updatedAt}} (UTC +7 Bangkok)\n\n<b>RUB - THB:</b> {{rubThbRate}}\n{{rubThbAmount}}\n\n<b>USDT - THB:</b> {{usdtThbRate}}\n{{usdtThbAmount}}\n\n🌴 The larger the exchange amount, the better the rate\n\nWhat amount should we calculate for you?\n\nWrite in the chat, and an operator will join and calculate it for you.",
     textTh:
-      "ตอนนี้เราออฟไลน์อยู่🙏 เวลาทำการของเราคือ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})",
+      "อัตราปัจจุบันสำหรับชั่วโมงถัดไป\n\nเวลาอัปเดตล่าสุด: {{updatedAt}} (UTC +7 Bangkok)\n\n<b>RUB - THB:</b> {{rubThbRate}}\n{{rubThbAmount}}\n\n<b>USDT - THB:</b> {{usdtThbRate}}\n{{usdtThbAmount}}\n\n🌴 ยิ่งแลกจำนวนมาก อัตรายิ่งดี\n\nต้องการให้คำนวณยอดเท่าไร?\n\nเขียนในแชต แล้วโอเปอเรเตอร์จะเข้ามาคำนวณให้คุณ.",
     textZh:
-      "我们现在不在线🙏 工作时间为 {{workStart}} 至 {{workEnd}} ({{workTimeZone}})。",
-  },
-  EXCHANGE_CREATED_USER_OFF_HOURS: {
-    label: "Пользователю: обмен создан вне рабочего времени",
-    text: "Сейчас мы оффлайн.🙏 Наши часы работы с {{workStart}} до {{workEnd}} ({{workTimeZone}}).",
-    textEn:
-      "Hello🙏 We are offline now. Our business hours are {{workStart}} -> {{workEnd}} ({{workTimeZone}}).",
-    textTh:
-      "ตอนนี้เราออฟไลน์อยู่🙏 เวลาทำการของเราคือ {{workStart}} ถึง {{workEnd}} ({{workTimeZone}})",
-    textZh:
-      "我们现在不在线🙏 工作时间为 {{workStart}} 至 {{workEnd}} ({{workTimeZone}})。",
-  },
-  SUPPORT_ADMIN_OFFHOURS_EXCHANGE_NOTICE: {
-    label: "Админу: обмен создан вне рабочего времени",
-    text: `
-
-⚠️ Обмен хотели совершить в нерабочее время. Рабочее время: {{workStart}}-{{workEnd}} ({{workTimeZone}}).`,
-    textEn: `
-
-⚠️ The exchange was requested outside working hours. Working hours: {{workStart}}-{{workEnd}} ({{workTimeZone}}).`,
-    textTh: `
-
-⚠️ มีการขอแลกเปลี่ยนนอกเวลาทำการ เวลาทำการ: {{workStart}}-{{workEnd}} ({{workTimeZone}}).`,
-    textZh: `
-
-⚠️ 用户在非工作时间提交了兑换申请。工作时间：{{workStart}}-{{workEnd}} ({{workTimeZone}})。`,
-  },
-  SUPPORT_ADMIN_OFFHOURS_TRANSACTION_NOTICE: {
-    label: "Админу: перевод создан вне рабочего времени",
-    text: `
-
-⚠️ Перевод хотели совершить в нерабочее время. Рабочее время: {{workStart}}-{{workEnd}} ({{workTimeZone}}).`,
-    textEn: `
-
-⚠️ The transfer was requested outside working hours. Working hours: {{workStart}}-{{workEnd}} ({{workTimeZone}}).`,
-    textTh: `
-
-⚠️ มีการขอโอนนอกเวลาทำการ เวลาทำการ: {{workStart}}-{{workEnd}} ({{workTimeZone}}).`,
-    textZh: `
-
-⚠️ 用户在非工作时间提交了转账申请。工作时间：{{workStart}}-{{workEnd}} ({{workTimeZone}})。`,
+      "未来一小时的当前汇率\n\n最后更新时间：{{updatedAt}} (UTC +7 Bangkok)\n\n<b>RUB - THB:</b> {{rubThbRate}}\n{{rubThbAmount}}\n\n<b>USDT - THB:</b> {{usdtThbRate}}\n{{usdtThbAmount}}\n\n🌴 兑换金额越大，汇率越优惠\n\n您想计算多少金额？\n\n请在聊天中发送消息，客服会接入并为您计算。",
   },
   SUPPORT_OPERATOR_ON_WAY: {
     label: "Поддержка: оператор уже в пути",

@@ -344,6 +344,19 @@ export class TelegramButtonService {
     ];
   }
 
+  async exchangeRatesActions(appUrl?: string, language?: string) {
+    return [
+      [
+        await this.getCallbackButton(
+          "MENU_REQUESTS",
+          "menu_requests",
+          language,
+        ),
+      ],
+      [await this.getInlineWebAppButton("OPEN_MINI_APP", appUrl, language)],
+    ];
+  }
+
   async thaiNamesGenerate(language?: string) {
     return [
       [
