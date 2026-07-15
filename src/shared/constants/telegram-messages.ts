@@ -675,9 +675,9 @@ Need Baht? Message @usdbkk`,
   },
   EXCHANGE_RATES_MESSAGE: {
     label: "Меню: текст курсов валют",
-    text: "Актуальный курс на ближайший час\n\nВремя последнего обновления: {{updatedAt}} (UTC +7 Бангкок)\n\n<b>RUB - THB:</b> {{rubThbRate}}\n{{rubThbAmount}}\n\n<b>USDT - THB:</b> {{usdtThbRate}}\n{{usdtThbAmount}}\n\n🌴 Чем больше сумма обмена, тем выгоднее курс\n\nДля какой суммы Вам сделать расчет?\n\nНапишите в чат и оператор подключится и рассчитает для Вас.",
+    text: "Актуальный курс на ближайший час\n\nВремя последнего обновления: {{updatedAt}} (UTC +7 Бангкок)\n\n<b>RUB - THB:</b> {{rubThbRate}}\n{{rubThbAmount}}\n\n<b>USDT - THB:</b> {{usdtThbRate}}\n{{usdtThbAmount}}\n\n🌴 Чем больше сумма обмена, тем выгоднее курс\n\nНапишите в чат и оператор подключится и рассчитает для Вас.",
     textEn:
-      "Current rate for the next hour\n\nLast update time: {{updatedAt}} (UTC +7 Bangkok)\n\n<b>RUB - THB:</b> {{rubThbRate}}\n{{rubThbAmount}}\n\n<b>USDT - THB:</b> {{usdtThbRate}}\n{{usdtThbAmount}}\n\n🌴 The larger the exchange amount, the better the rate\n\nWhat amount should we calculate for you?\n\nWrite in the chat, and an operator will join and calculate it for you.",
+      "Current rate for the next hour\n\nLast update time: {{updatedAt}} (UTC +7 Bangkok)\n\n<b>RUB - THB:</b> {{rubThbRate}}\n{{rubThbAmount}}\n\n<b>USDT - THB:</b> {{usdtThbRate}}\n{{usdtThbAmount}}\n\n🌴 The larger the exchange amount, the better the rate\n\nWrite in the chat, and an operator will join and calculate it for you.",
     textTh:
       "อัตราปัจจุบันสำหรับชั่วโมงถัดไป\n\nเวลาอัปเดตล่าสุด: {{updatedAt}} (UTC +7 Bangkok)\n\n<b>RUB - THB:</b> {{rubThbRate}}\n{{rubThbAmount}}\n\n<b>USDT - THB:</b> {{usdtThbRate}}\n{{usdtThbAmount}}\n\n🌴 ยิ่งแลกจำนวนมาก อัตรายิ่งดี\n\nต้องการให้คำนวณยอดเท่าไร?\n\nเขียนในแชต แล้วโอเปอเรเตอร์จะเข้ามาคำนวณให้คุณ.",
     textZh:
