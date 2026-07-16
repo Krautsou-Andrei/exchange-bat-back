@@ -350,7 +350,7 @@ export class TelegramUpdate implements OnModuleInit {
 
   private async buildExchangeRatesText(language?: string) {
     const rates = await this.ratesService.getRates();
-    const usdtThb = this.getRatePair(rates, "USDT ONLINE", "THB");
+    const usdtThb = this.getRatePair(rates, "USD ONLINE", "THB");
     const rubThb = this.getRatePair(rates, "RUB", "THB");
     const usdtAmount = 100;
     const rubAmount = 10000;
