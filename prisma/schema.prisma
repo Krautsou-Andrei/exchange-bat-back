@@ -175,6 +175,7 @@ model CurrencyRate {
   order             Int      @default(0)
   paymentMethodIds  String[] @default([])
   receiveMethodIds  String[] @default([])
+  receiveMethodId   String?
   exchangeMinAmount Float    @default(0)
   minAmount         Float    @default(0)
   maxAmount         Float?

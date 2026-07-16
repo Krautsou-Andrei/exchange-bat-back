@@ -35,6 +35,10 @@ export class CalculateExchangeDto {
   @IsOptional()
   @IsString()
   calculationToCurrency?: string;
+
+  @IsOptional()
+  @IsString()
+  receiveMethodId?: string;
 }
 
 export class CreateExchangeDto {

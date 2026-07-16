@@ -38,6 +38,7 @@ type CalculationRateRange = {
   toRate: string;
   rateFromAmount?: string;
   rateToAmount?: string;
+  receiveMethodId?: string | null;
 };
 
 @Injectable()
@@ -61,6 +62,7 @@ export class ExchangeService {
     const [ratePair] = await this.ratesService.getRates({
       fromCurrency: dto.fromCurrency,
       toCurrency: dto.toCurrency,
+      receiveMethodId: dto.receiveMethodId,
     });
 
     if (!ratePair) {
@@ -642,9 +644,13 @@ export class ExchangeService {
       return undefined;
     }
 
+    const scopedRanges = this.scopeRangesByReceiveMethod(
+      ratePair.ranges,
+      dto.receiveMethodId,
+    );
     const selectedRange = isFallbackDirect
-      ? this.findRangeByFromAmount(ratePair.ranges, amount)
-      : this.findRangeByToAmount(ratePair.ranges, amount);
+      ? this.findRangeByFromAmount(scopedRanges, amount)
+      : this.findRangeByToAmount(scopedRanges, amount);
 
     if (!selectedRange) {
       return undefined;
@@ -702,6 +708,50 @@ export class ExchangeService {
       rateFromAmount: range.fromRate,
       rateToAmount: range.toRate,
     };
+  }
+
+  private scopeRangesByReceiveMethod<T extends CalculationRateRange>(
+    ranges: T[],
+    receiveMethodId?: string,
+  ) {
+    const normalizedReceiveMethodId = receiveMethodId?.trim();
+
+    if (!normalizedReceiveMethodId || ranges.length <= 1) {
+      return ranges;
+    }
+
+    const specificRanges = ranges.filter(
+      (range) => range.receiveMethodId === normalizedReceiveMethodId,
+    );
+
+    if (specificRanges.length) {
+      return specificRanges;
+    }
+
+    const globalRanges = ranges.filter((range) => !range.receiveMethodId);
+
+    if (globalRanges.length) {
+      return globalRanges;
+    }
+
+    if (ranges.length === 1) {
+      return ranges;
+    }
+
+    return [this.getBankFavorableRange(ranges)];
+  }
+
+  private getBankFavorableRange<T extends CalculationRateRange>(ranges: T[]) {
+    return [...ranges].sort((first, second) => {
+      const firstRate = this.getExchangeRate(first);
+      const secondRate = this.getExchangeRate(second);
+
+      if (firstRate !== secondRate) {
+        return firstRate - secondRate;
+      }
+
+      return (first.minAmount ?? 0) - (second.minAmount ?? 0);
+    })[0];
   }
 
   private getExchangeRate(range: CalculationRateRange) {

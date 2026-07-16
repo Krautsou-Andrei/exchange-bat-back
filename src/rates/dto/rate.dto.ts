@@ -31,6 +31,10 @@ export class GetRatesDto {
   @IsOptional()
   @IsNumberString()
   amount?: string;
+
+  @IsOptional()
+  @IsString()
+  receiveMethodId?: string;
 }
 
 export class RateRangeDto {
@@ -59,6 +63,10 @@ export class RateRangeDto {
   @IsOptional()
   @IsString()
   rateToAmount?: string;
+
+  @IsOptional()
+  @IsString()
+  receiveMethodId?: string;
 }
 
 export class UpsertRateDto {

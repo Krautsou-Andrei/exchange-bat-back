@@ -14,6 +14,7 @@ type RateQuery = {
   fromCurrency?: string;
   toCurrency?: string;
   amount?: string;
+  receiveMethodId?: string;
 };
 
 type RateRange = {
@@ -24,6 +25,7 @@ type RateRange = {
   toRate: string;
   rateFromAmount: string;
   rateToAmount: string;
+  receiveMethodId: string | null;
 };
 
 type RatePairResponse = {
@@ -78,6 +80,7 @@ export class RatesService {
 
   async getRates(params?: RateQuery): Promise<RatePairResponse[]> {
     const amount = this.parseOptionalAmount(params?.amount);
+    const receiveMethodId = this.normalizeOptionalId(params?.receiveMethodId);
     const [rates, methods] = await Promise.all([
       this.prisma.currencyRate.findMany({
         where: this.buildRatesWhere(params),
@@ -91,7 +94,7 @@ export class RatesService {
       this.getExchangeMethods(),
     ]);
 
-    return this.toRatePairs(rates, amount, methods);
+    return this.toRatePairs(rates, amount, methods, receiveMethodId);
   }
 
   async getRatesList(
@@ -111,7 +114,12 @@ export class RatesService {
       }),
       this.getExchangeMethods(),
     ]);
-    const pairs = this.toRatePairs(rates, undefined, methods);
+    const pairs = this.toRatePairs(
+      rates,
+      undefined,
+      methods,
+      this.normalizeOptionalId(params?.receiveMethodId),
+    );
     const safePage = Math.max(page || 1, 1);
     const safeLimit = limit ? Math.max(limit, 1) : undefined;
     const start = safeLimit ? (safePage - 1) * safeLimit : 0;
@@ -250,6 +258,7 @@ export class RatesService {
         order: dto.order ?? 0,
         paymentMethodIds: dto.paymentMethodIds ?? [],
         receiveMethodIds: dto.receiveMethodIds ?? [],
+        receiveMethodId: this.normalizeOptionalId(range.receiveMethodId),
         exchangeMinAmount: dto.exchangeMinAmount ?? 0,
         minAmount: range.minAmount ?? 0,
         maxAmount: range.maxAmount ?? null,
@@ -277,6 +286,7 @@ export class RatesService {
     rates: CurrencyRate[],
     amount?: number,
     methods: ExchangeMethod[] = [],
+    receiveMethodId?: string,
   ): RatePairResponse[] {
     const pairs = new Map<string, CurrencyRate[]>();
 
@@ -290,7 +300,7 @@ export class RatesService {
       const ranges = pairRates.map(this.toRange);
       const selectedRange =
         amount !== undefined
-          ? this.findRangeByAmount(ranges, amount)
+          ? this.findRangeByAmount(ranges, amount, receiveMethodId)
           : ranges[0];
       const displayRange = selectedRange || ranges[0];
 
@@ -342,6 +352,7 @@ export class RatesService {
       toRate: rateToAmount,
       rateFromAmount,
       rateToAmount,
+      receiveMethodId: rate.receiveMethodId,
     };
   }
 
@@ -457,12 +468,20 @@ export class RatesService {
     }
   }
 
-  private findRangeByAmount(ranges: RateRange[], amount: number) {
+  private findRangeByAmount(
+    ranges: RateRange[],
+    amount: number,
+    receiveMethodId?: string,
+  ) {
     if (ranges.length === 1) {
       return ranges[0];
     }
 
-    const sortedRanges = [...ranges].sort(
+    const scopedRanges = this.scopeRangesByReceiveMethod(
+      ranges,
+      receiveMethodId,
+    );
+    const sortedRanges = [...scopedRanges].sort(
       (first, second) => (first.minAmount ?? 0) - (second.minAmount ?? 0),
     );
     const matchedRange = sortedRanges.find(
@@ -543,10 +562,69 @@ export class RatesService {
     return parsedAmount;
   }
 
+  private normalizeOptionalId(value?: string | null) {
+    const normalized = value?.trim();
+
+    return normalized || undefined;
+  }
+
+  private scopeRangesByReceiveMethod(
+    ranges: RateRange[],
+    receiveMethodId?: string,
+  ) {
+    if (!receiveMethodId || ranges.length <= 1) {
+      return ranges;
+    }
+
+    const specificRanges = ranges.filter(
+      (range) => range.receiveMethodId === receiveMethodId,
+    );
+
+    if (specificRanges.length) {
+      return specificRanges;
+    }
+
+    const globalRanges = ranges.filter((range) => !range.receiveMethodId);
+
+    if (globalRanges.length) {
+      return globalRanges;
+    }
+
+    if (ranges.length === 1) {
+      return ranges;
+    }
+
+    return [this.getBankFavorableRange(ranges)];
+  }
+
+  private getBankFavorableRange(ranges: RateRange[]) {
+    return [...ranges].sort((first, second) => {
+      const firstRate = this.getExchangeRate(first);
+      const secondRate = this.getExchangeRate(second);
+
+      if (firstRate !== secondRate) {
+        return firstRate - secondRate;
+      }
+
+      return (first.minAmount ?? 0) - (second.minAmount ?? 0);
+    })[0];
+  }
+
+  private getExchangeRate(range: RateRange) {
+    const fromRate = Number(range.fromRate);
+    const toRate = Number(range.toRate);
+    const exchangeRate = toRate / fromRate;
+
+    return Number.isFinite(exchangeRate) && exchangeRate > 0
+      ? exchangeRate
+      : Number.POSITIVE_INFINITY;
+  }
+
   private assertValidRanges(ranges: RateRangeDto[]) {
     const normalizedRanges = ranges.map((range, index) => {
       const minAmount = range.minAmount ?? null;
       const maxAmount = range.maxAmount ?? null;
+      const receiveMethodId = this.normalizeOptionalId(range.receiveMethodId);
 
       if (minAmount !== null && maxAmount !== null && minAmount > maxAmount) {
         throw new BadRequestException(
@@ -554,29 +632,18 @@ export class RatesService {
         );
       }
 
-      return { index, minAmount, maxAmount };
+      return { index, minAmount, maxAmount, receiveMethodId };
     });
-
-    const unboundedRanges = normalizedRanges.filter(
-      (range) => range.minAmount === null && range.maxAmount === null,
-    );
-
-    if (unboundedRanges.length > 1) {
-      throw new BadRequestException(
-        "Можно добавить только один диапазон без минимальной и максимальной суммы",
-      );
-    }
-
-    if (unboundedRanges.length > 0 && normalizedRanges.length > 1) {
-      throw new BadRequestException(
-        "Диапазон без минимальной и максимальной суммы нельзя совмещать с другими диапазонами",
-      );
-    }
 
     for (let i = 0; i < normalizedRanges.length; i += 1) {
       for (let j = i + 1; j < normalizedRanges.length; j += 1) {
         const first = normalizedRanges[i];
         const second = normalizedRanges[j];
+
+        if (!this.hasConflictingReceiveScope(first, second)) {
+          continue;
+        }
+
         const firstMin = first.minAmount ?? Number.NEGATIVE_INFINITY;
         const firstMax = first.maxAmount ?? Number.POSITIVE_INFINITY;
         const secondMin = second.minAmount ?? Number.NEGATIVE_INFINITY;
@@ -590,6 +657,20 @@ export class RatesService {
         }
       }
     }
+  }
+
+  private hasConflictingReceiveScope(
+    first: { receiveMethodId?: string },
+    second: { receiveMethodId?: string },
+  ) {
+    if (!first.receiveMethodId && !second.receiveMethodId) {
+      return true;
+    }
+
+    return (
+      Boolean(first.receiveMethodId) &&
+      first.receiveMethodId === second.receiveMethodId
+    );
   }
 
   private buildPairId(fromCurrency: string, toCurrency: string) {
