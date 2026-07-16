@@ -327,6 +327,11 @@ export class TelegramUpdate implements OnModuleInit {
 
     await ctx.answerCbQuery?.();
     const text = await this.buildExchangeRatesText(user.telegramLanguage);
+    const topicText = await this.buildExchangeRatesTopicText(
+      user.id,
+      text,
+      ctx.from,
+    );
     const userKeyboard = await this.telegramButtonService.exchangeRatesActions(
       this.getAppUrl(),
       user.telegramLanguage,
@@ -337,6 +342,7 @@ export class TelegramUpdate implements OnModuleInit {
       text,
       undefined,
       {
+        topicText,
         userKeyboard,
       },
     );
@@ -344,7 +350,7 @@ export class TelegramUpdate implements OnModuleInit {
 
   private async buildExchangeRatesText(language?: string) {
     const rates = await this.ratesService.getRates();
-    const usdtThb = this.getRatePair(rates, "USD ONLINE", "THB");
+    const usdtThb = this.getRatePair(rates, "USDT ONLINE", "THB");
     const rubThb = this.getRatePair(rates, "RUB", "THB");
     const usdtAmount = 100;
     const rubAmount = 10000;
@@ -361,14 +367,61 @@ export class TelegramUpdate implements OnModuleInit {
           rubThb && rubThbAmount > 0
             ? `${this.formatRoundAmount(rubAmount)} ${rubThb.fromCurrency} = ${this.formatRoundAmount(rubThbAmount)} ${rubThb.toCurrency}`
             : "",
+        rubThbMethodRates: rubThb
+          ? this.buildReceiveMethodRateRows(
+              rubThb,
+              rubAmount,
+              "toCurrency",
+              language,
+            )
+          : "",
         usdtThbRate: usdtThb ? this.formatRatePerOneFromCurrency(usdtThb) : "",
         usdtThbAmount:
           usdtThb && thbAmount > 0
             ? `${this.formatRoundAmount(usdtAmount)} ${usdtThb.fromCurrency} = ${this.formatRoundAmount(thbAmount)} ${usdtThb.toCurrency}`
             : "",
+        usdtThbMethodRates: usdtThb
+          ? this.buildReceiveMethodRateRows(
+              usdtThb,
+              usdtAmount,
+              "fromCurrency",
+              language,
+            )
+          : "",
       },
       language,
     );
+  }
+
+  private async buildExchangeRatesTopicText(
+    userId: string,
+    ratesText: string,
+    telegramUser?: unknown,
+  ) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+
+    if (!user) {
+      return ratesText;
+    }
+
+    const userInfoValues: Array<[string, unknown]> = [
+      ["Telegram ID", user.telegramId],
+      ["Username", user.username ? `@${user.username}` : ""],
+      ["First name", user.firstName],
+      ["Last name", user.lastName],
+      ["Language", user.telegramLanguage],
+      ["Phone", user.phone],
+    ];
+    const userInfoRows = userInfoValues
+      .map(([label, value]) => this.formatAdminUserInfoRow(label, value))
+      .filter(Boolean);
+
+    return [
+      ratesText,
+      "",
+      "<b>Запрос курса от пользователя</b>",
+      ...userInfoRows,
+    ].join("\n");
   }
 
   private getRatePair(rates: any[], fromCurrency: string, toCurrency: string) {
@@ -381,8 +434,98 @@ export class TelegramUpdate implements OnModuleInit {
     );
   }
 
+  private buildReceiveMethodRateRows(
+    rate: any,
+    amount: number,
+    displayMode: "toCurrency" | "fromCurrency",
+    language?: string,
+  ) {
+    const ranges = Array.isArray(rate.ranges) ? rate.ranges : [];
+    const receiveMethods = Array.isArray(rate.receiveMethods)
+      ? rate.receiveMethods
+      : [];
+    const methodIds = Array.from(
+      new Set<string>(
+        ranges
+          .map((range: any) => range.receiveMethodId)
+          .filter(
+            (id: unknown): id is string => typeof id === "string" && !!id,
+          ),
+      ),
+    );
+
+    if (!methodIds.length) {
+      return "";
+    }
+
+    return methodIds
+      .map((methodId) => {
+        const methodRanges = ranges.filter(
+          (range: any) => range.receiveMethodId === methodId,
+        );
+        const range = this.selectRangeByFromAmount(
+          { ...rate, ranges: methodRanges },
+          amount,
+        );
+        const toAmount = this.calculateToAmountByRange(amount, range);
+        const methodTitle = this.getReceiveMethodTitle(
+          receiveMethods.find((method: any) => method.id === methodId),
+          methodId,
+          language,
+        );
+        const rateText =
+          displayMode === "toCurrency"
+            ? this.formatRatePerOneToCurrencyByRange(range)
+            : this.formatRatePerOneFromCurrencyByRange(range);
+
+        if (!rateText || toAmount <= 0) {
+          return "";
+        }
+
+        return [
+          `<b>${this.escapeTelegramHtml(methodTitle)}:</b> ${rateText}`,
+          `${this.formatRoundAmount(amount)} ${rate.fromCurrency} = ${this.formatRoundAmount(toAmount)} ${rate.toCurrency}`,
+        ].join("\n");
+      })
+      .filter(Boolean)
+      .map((row) => "\n" + row)
+      .join("");
+  }
+
+  private getReceiveMethodTitle(
+    method: any | undefined,
+    fallback: string,
+    language?: string,
+  ) {
+    const normalizedLanguage =
+      this.telegramMessageService.normalizeLanguage(language);
+
+    if (!method) {
+      return fallback;
+    }
+
+    if (normalizedLanguage === "en") {
+      return method.titleEn || method.title || fallback;
+    }
+
+    if (normalizedLanguage === "th") {
+      return method.titleTh || method.title || fallback;
+    }
+
+    if (normalizedLanguage === "zh") {
+      return method.titleZh || method.title || fallback;
+    }
+
+    return method.title || fallback;
+  }
+
   private calculateToAmount(fromAmount: number, rate: any) {
     const range = this.selectRangeByFromAmount(rate, fromAmount);
+
+    return this.calculateToAmountByRange(fromAmount, range);
+  }
+
+  private calculateToAmountByRange(fromAmount: number, range: any) {
     const fromRate = Number(range.rateFromAmount || range.fromRate || 1);
     const toRate = Number(range.rateToAmount || range.toRate || 1);
 
@@ -399,6 +542,11 @@ export class TelegramUpdate implements OnModuleInit {
 
   private formatRatePerOneToCurrency(rate: any) {
     const range = this.selectRangeByFromAmount(rate);
+
+    return this.formatRatePerOneToCurrencyByRange(range);
+  }
+
+  private formatRatePerOneToCurrencyByRange(range: any) {
     const fromRate = Number(range.rateFromAmount || range.fromRate || 1);
     const toRate = Number(range.rateToAmount || range.toRate || 1);
 
@@ -411,6 +559,11 @@ export class TelegramUpdate implements OnModuleInit {
 
   private formatRatePerOneFromCurrency(rate: any) {
     const range = this.selectRangeByFromAmount(rate);
+
+    return this.formatRatePerOneFromCurrencyByRange(range);
+  }
+
+  private formatRatePerOneFromCurrencyByRange(range: any) {
     const fromRate = Number(range.rateFromAmount || range.fromRate || 1);
     const toRate = Number(range.rateToAmount || range.toRate || 1);
 
@@ -427,9 +580,11 @@ export class TelegramUpdate implements OnModuleInit {
 
   private selectRangeByFromAmount(rate: any, amount?: number) {
     const ranges = Array.isArray(rate.ranges) ? rate.ranges : [];
+    const globalRanges = ranges.filter((range: any) => !range.receiveMethodId);
+    const availableRanges = globalRanges.length ? globalRanges : ranges;
 
     if (amount !== undefined) {
-      const matched = ranges.find((range: any) => {
+      const matched = availableRanges.find((range: any) => {
         const minAmount =
           range.minAmount === null || range.minAmount === undefined
             ? undefined
@@ -450,7 +605,7 @@ export class TelegramUpdate implements OnModuleInit {
       }
     }
 
-    return ranges[0] || rate;
+    return availableRanges[0] || rate;
   }
 
   private formatRatesUpdatedAt(rates: Array<any | undefined>) {
@@ -488,9 +643,48 @@ export class TelegramUpdate implements OnModuleInit {
 
   private formatRateNumber(value: number) {
     return new Intl.NumberFormat("ru-RU", {
-      maximumFractionDigits: 3,
+      maximumFractionDigits: 2,
       useGrouping: false,
     }).format(value);
+  }
+
+  private formatAdminUserInfoRow(label: string, value: unknown) {
+    const formattedValue = this.formatAdminUserInfoValue(value);
+
+    if (!formattedValue) {
+      return "";
+    }
+
+    return `<b>${this.escapeTelegramHtml(label)}:</b> ${this.escapeTelegramHtml(formattedValue)}`;
+  }
+
+  private formatAdminUserInfoValue(value: unknown) {
+    if (value === null || value === undefined || value === "") {
+      return "";
+    }
+
+    if (value instanceof Date) {
+      return value.toISOString();
+    }
+
+    if (Array.isArray(value)) {
+      return value.length ? value.join(", ") : "";
+    }
+
+    if (typeof value === "object") {
+      const json = JSON.stringify(value);
+
+      return json.length > 1500 ? json.slice(0, 1500) + "..." : json;
+    }
+
+    return String(value);
+  }
+
+  private escapeTelegramHtml(value: string) {
+    return value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
   }
 
   private normalizeCurrency(value?: string) {

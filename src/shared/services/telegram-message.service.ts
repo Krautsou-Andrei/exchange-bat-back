@@ -43,7 +43,7 @@ export class TelegramMessageService {
     const languageTemplateVersionKey =
       "__LANGUAGE_TEMPLATES_VERSION_20260712_1__";
     const exchangeRatesTemplateVersionKey =
-      "__EXCHANGE_RATES_TEMPLATE_VERSION_20260715_1__";
+      "__EXCHANGE_RATES_TEMPLATE_VERSION_20260716_1__";
 
     await this.prisma.telegramMessage.createMany({
       data: defaults.map((value) => ({
@@ -304,6 +304,7 @@ export class TelegramMessageService {
                   "__LANGUAGE_BUTTONS_VERSION_20260712_1__",
                   "__LANGUAGE_TEMPLATES_VERSION_20260712_1__",
                   "__EXCHANGE_RATES_TEMPLATE_VERSION_20260715_1__",
+                  "__EXCHANGE_RATES_TEMPLATE_VERSION_20260716_1__",
                 ],
               },
             },
@@ -319,6 +320,7 @@ export class TelegramMessageService {
               "__LANGUAGE_BUTTONS_VERSION_20260712_1__",
               "__LANGUAGE_TEMPLATES_VERSION_20260712_1__",
               "__EXCHANGE_RATES_TEMPLATE_VERSION_20260715_1__",
+              "__EXCHANGE_RATES_TEMPLATE_VERSION_20260716_1__",
             ],
           },
         };
