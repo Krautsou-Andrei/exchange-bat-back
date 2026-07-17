@@ -20,6 +20,7 @@ import { RatesModule } from "src/rates/rates.module";
 import { RubPaymentProviderService } from "src/exchange/rub-payment-provider.service";
 import { ReferralModule } from "src/referral/referral.module";
 import { TelegramBotRegistryService } from "./telegram-bot-registry.service";
+import { TelegramPostSchedulerService } from "./telegram-post-scheduler.service";
 import { ExchangeApiAccountsModule } from "src/exchange-api-accounts/exchange-api-accounts.module";
 import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-api-accounts.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
@@ -59,9 +60,14 @@ import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
     TelegramMessageService,
     TelegramButtonService,
     TelegramBotRegistryService,
+    TelegramPostSchedulerService,
     ExchangeApiAccountsService,
     SecretCryptoService,
   ],
-  exports: [TelegramService, TelegramBotRegistryService],
+  exports: [
+    TelegramService,
+    TelegramBotRegistryService,
+    TelegramPostSchedulerService,
+  ],
 })
 export class TelegramModule {}

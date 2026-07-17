@@ -1253,7 +1253,63 @@ export class TelegramBotRegistryService
         ? { botUsername: dto.botUsername.replace(/^@/, "") }
         : {}),
       ...(dto.appUrl ? { appUrl: dto.appUrl.replace(/\/$/, "") } : {}),
+      ...(dto.channelConfigs
+        ? { channelConfigs: this.normalizeChannelConfigs(dto.channelConfigs) }
+        : {}),
     };
+  }
+
+  private normalizeChannelConfigs(
+    channels?: Array<{ title?: string; chatId?: string }> | null,
+  ) {
+    if (!Array.isArray(channels)) {
+      return [];
+    }
+
+    return channels
+      .map((channel) => ({
+        title: String(channel.title || "").trim(),
+        chatId: this.normalizeTelegramChannelId(channel.chatId),
+      }))
+      .filter((channel) => channel.title && channel.chatId);
+  }
+
+  private normalizeTelegramChannelId(value: unknown) {
+    let channel = String(value || "").trim();
+    if (!channel) return "";
+
+    channel = channel
+      .replace(/^https?:\/\/(www\.)?t\.me\//i, "")
+      .replace(/^t\.me\//i, "")
+      .split("?")[0]
+      .replace(/\s+/g, "");
+
+    if (channel.startsWith("+") || channel.startsWith("@")) {
+      return channel;
+    }
+
+    if (/^c\/\d+/i.test(channel)) {
+      const id = channel.split("/")[1];
+      return id ? `-100${id}` : "";
+    }
+
+    if (/^-100\d+$/.test(channel)) {
+      return channel;
+    }
+
+    if (/^-\d+$/.test(channel)) {
+      return `-100${channel.replace(/^-/, "")}`;
+    }
+
+    if (/^\d+$/.test(channel)) {
+      return `-100${channel}`;
+    }
+
+    if (/^[a-zA-Z][\w\d_]{4,}$/.test(channel)) {
+      return `@${channel}`;
+    }
+
+    return channel;
   }
 
   private safe(item: TelegramBot) {

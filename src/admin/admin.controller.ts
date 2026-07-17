@@ -7,11 +7,16 @@ import {
   Query,
   Put,
   Req,
+  Res,
   BadRequestException,
   HttpException,
   Post,
   MethodNotAllowedException,
+  UploadedFile,
+  UseInterceptors,
 } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
+import type { Response } from "express";
 import { AdminService } from "./admin.service";
 
 import { Roles } from "src/auth/decorators/roles.decorator";
@@ -55,6 +60,10 @@ import {
   CreateTelegramBotDto,
   UpdateTelegramBotDto,
 } from "src/telegram/dto/telegram-bot.dto";
+import {
+  TelegramPostInput,
+  TelegramPostSchedulerService,
+} from "src/telegram/telegram-post-scheduler.service";
 import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-api-accounts.service";
 import {
   CreateExchangeApiAccountDto,
@@ -70,6 +79,7 @@ export class AdminController {
     private readonly telegramButtonService: TelegramButtonService,
     private readonly transactionService: TransactionService,
     private readonly telegramBots: TelegramBotRegistryService,
+    private readonly telegramPosts: TelegramPostSchedulerService,
     private readonly exchangeApiAccounts: ExchangeApiAccountsService,
   ) {}
 
@@ -137,6 +147,73 @@ export class AdminController {
   @Roles(ROLE.SUPER_ADMIN)
   deleteTelegramBot(@Param("id") id: string) {
     return this.telegramBots.remove(id);
+  }
+
+  @Get("/telegram-posts")
+  @Roles(ROLE.SUPER_ADMIN)
+  getTelegramPosts(
+    @Query("page") page = "1",
+    @Query("limit") limit = "25",
+    @Query("botId") botId?: string,
+    @Query("channelChatId") channelChatId?: string,
+  ) {
+    return this.telegramPosts.list({
+      page: Number(page),
+      limit: Number(limit),
+      botId,
+      channelChatId,
+    });
+  }
+
+  @Get("/telegram-posts/:id/image")
+  @Roles(ROLE.SUPER_ADMIN)
+  async getTelegramPostImage(
+    @Param("id") id: string,
+    @Res() response: Response,
+  ) {
+    const image = await this.telegramPosts.getImage(id);
+    response.setHeader("Content-Type", image.mimeType);
+    response.setHeader("Cache-Control", "private, max-age=300");
+    response.send(image.buffer);
+  }
+
+  @Get("/telegram-posts/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  getTelegramPost(@Param("id") id: string) {
+    return this.telegramPosts.get(id);
+  }
+
+  @Post("/telegram-posts")
+  @Roles(ROLE.SUPER_ADMIN)
+  @UseInterceptors(FileInterceptor("image"))
+  createTelegramPost(
+    @Body() dto: TelegramPostInput,
+    @UploadedFile() image?: Express.Multer.File,
+  ) {
+    return this.telegramPosts.create(dto, image);
+  }
+
+  @Put("/telegram-posts/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  @UseInterceptors(FileInterceptor("image"))
+  updateTelegramPost(
+    @Param("id") id: string,
+    @Body() dto: TelegramPostInput,
+    @UploadedFile() image?: Express.Multer.File,
+  ) {
+    return this.telegramPosts.update(id, dto, image);
+  }
+
+  @Delete("/telegram-posts/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  deleteTelegramPost(@Param("id") id: string) {
+    return this.telegramPosts.remove(id);
+  }
+
+  @Post("/telegram-posts/:id/send")
+  @Roles(ROLE.SUPER_ADMIN)
+  sendTelegramPostNow(@Param("id") id: string) {
+    return this.telegramPosts.sendNow(id);
   }
 
   @Get()

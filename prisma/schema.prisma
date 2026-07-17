@@ -28,9 +28,38 @@ model TelegramBot {
   telegramChannelApp String?
   functionality      TELEGRAM_BOT_FUNCTIONALITY @default(EXCHANGE_QR)
   allowedAdminIds    String[]                   @default([])
+  channelConfigs     Json?
   isActive           Boolean                    @default(true)
   createdAt          DateTime                   @default(now())
   updatedAt          DateTime                   @updatedAt
+  posts              TelegramPost[]
+}
+
+model TelegramPost {
+  id               String    @id @default(cuid())
+  title            String
+  text             String
+  image            Bytes?
+  imageMimeType    String?
+  botId            String
+  channelChatId    String
+  scheduleType     String    @default("NONE")
+  weekdays         Int[]     @default([])
+  dates            String[]  @default([])
+  timeOfDay        String?
+  intervalHours    Int?
+  timeZone         String    @default("UTC+7")
+  isActive         Boolean   @default(true)
+  lastSentAt       DateTime?
+  lastManualSentAt DateTime?
+  nextRunAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  bot TelegramBot @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([botId])
+  @@index([isActive, nextRunAt])
 }
 
 model ExchangeApiAccount {
@@ -52,6 +81,7 @@ enum TELEGRAM_BOT_FUNCTIONALITY {
   EXCHANGE_QR
   EXCHANGE_BALANCES
   THAI_NAMES
+  CHANNEL_POSTING
 }
 
 enum EXCHANGE_API_PROVIDER {

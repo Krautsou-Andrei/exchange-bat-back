@@ -2,6 +2,7 @@ import {
   IsBoolean,
   IsEnum,
   IsArray,
+  IsObject,
   IsOptional,
   IsString,
   IsUrl,
@@ -21,6 +22,8 @@ export class CreateTelegramBotDto {
   functionality!: TELEGRAM_BOT_FUNCTIONALITY;
   @IsOptional() @IsArray() @IsString({ each: true })
   allowedAdminIds?: string[];
+  @IsOptional() @IsArray() @IsObject({ each: true })
+  channelConfigs?: Array<{ title?: string; chatId?: string }>;
 }
 
 export class UpdateTelegramBotDto {
@@ -35,4 +38,6 @@ export class UpdateTelegramBotDto {
   functionality?: TELEGRAM_BOT_FUNCTIONALITY;
   @IsOptional() @IsArray() @IsString({ each: true })
   allowedAdminIds?: string[];
+  @IsOptional() @IsArray() @IsObject({ each: true })
+  channelConfigs?: Array<{ title?: string; chatId?: string }>;
 }
