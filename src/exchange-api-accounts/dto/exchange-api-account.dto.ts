@@ -2,6 +2,7 @@ import { EXCHANGE_API_PROVIDER } from "@prisma/client";
 import {
   IsBoolean,
   IsEnum,
+  IsNumber,
   IsOptional,
   IsString,
   IsUrl,
@@ -15,6 +16,7 @@ export class CreateExchangeApiAccountDto {
   @IsString() @MinLength(1) apiKey!: string;
   @IsString() @MinLength(1) apiSecret!: string;
   @IsOptional() @IsString() apiPassphrase?: string;
+  @IsOptional() @IsNumber() balanceHoldUsd?: number;
   @IsOptional() @IsBoolean() isActive?: boolean;
 }
 
@@ -27,5 +29,6 @@ export class UpdateExchangeApiAccountDto {
   @IsOptional() @IsString() apiKey?: string;
   @IsOptional() @IsString() apiSecret?: string;
   @IsOptional() @IsString() apiPassphrase?: string;
+  @IsOptional() @IsNumber() balanceHoldUsd?: number;
   @IsOptional() @IsBoolean() isActive?: boolean;
 }

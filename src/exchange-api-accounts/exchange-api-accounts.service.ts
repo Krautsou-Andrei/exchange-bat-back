@@ -22,6 +22,8 @@ export type AccountBalanceReport = {
   title: string;
   exchangeId: EXCHANGE_API_PROVIDER;
   wallets: WalletBalance[];
+  balanceHoldUsd: number;
+  grossTotalUsd: number;
   totalUsd: number;
   error?: string;
 };
@@ -111,6 +113,8 @@ export class ExchangeApiAccountsService {
         title: account.title,
         exchangeId: account.exchangeId,
         wallets: [],
+        balanceHoldUsd: this.normalizeHold(account.balanceHoldUsd),
+        grossTotalUsd: 0,
         totalUsd: 0,
         error: this.getErrorMessage(error),
       };
@@ -172,14 +176,7 @@ export class ExchangeApiAccountsService {
       throw errors[0];
     }
 
-    const totalUsd = wallets.reduce((sum, wallet) => sum + wallet.totalUsd, 0);
-    return {
-      accountId: account.id,
-      title: account.title,
-      exchangeId: account.exchangeId,
-      wallets,
-      totalUsd,
-    };
+    return this.coinReport(account, wallets);
   }
 
   private async checkBingxBalance(
@@ -796,12 +793,20 @@ export class ExchangeApiAccountsService {
     account: ExchangeApiAccount,
     wallets: WalletBalance[],
   ): AccountBalanceReport {
-    const totalUsd = wallets.reduce((sum, wallet) => sum + wallet.totalUsd, 0);
+    const grossTotalUsd = wallets.reduce(
+      (sum, wallet) => sum + wallet.totalUsd,
+      0,
+    );
+    const balanceHoldUsd = this.normalizeHold(account.balanceHoldUsd);
+    const totalUsd = Math.max(grossTotalUsd - balanceHoldUsd, 0);
+
     return {
       accountId: account.id,
       title: account.title,
       exchangeId: account.exchangeId,
       wallets,
+      balanceHoldUsd,
+      grossTotalUsd,
       totalUsd,
     };
   }
@@ -987,7 +992,11 @@ export class ExchangeApiAccountsService {
   formatReports(reports: AccountBalanceReport[]) {
     const lines = ["<b>Балансы бирж</b>"];
     let total = 0;
-    for (const report of reports) {
+    for (const [index, report] of reports.entries()) {
+      if (index > 0) {
+        lines.push("");
+      }
+
       if (report.error) {
         lines.push(`- ${report.title}: ошибка — ${report.error}`);
         continue;
@@ -1001,6 +1010,9 @@ export class ExchangeApiAccountsService {
       lines.push(
         `- ${report.title}: ${this.formatMoney(report.totalUsd)}${wallets ? ` (${wallets})` : ""}`,
       );
+      if (report.balanceHoldUsd > 0) {
+        lines.push(`  Холд: − ${this.formatMoney(report.balanceHoldUsd)}`);
+      }
     }
     lines.push(`Итого: <b>${this.formatMoney(total)}</b>`);
     return lines.join("\n");
@@ -1019,6 +1031,9 @@ export class ExchangeApiAccountsService {
         ? { apiBaseUrl: dto.apiBaseUrl.trim().replace(/\/$/, "") }
         : {}),
       ...(dto.apiKey ? { apiKey: dto.apiKey.trim() } : {}),
+      ...(dto.balanceHoldUsd !== undefined
+        ? { balanceHoldUsd: this.normalizeHold(dto.balanceHoldUsd) }
+        : {}),
     };
   }
 
@@ -1035,6 +1050,10 @@ export class ExchangeApiAccountsService {
   private toNumber(value: unknown) {
     const number = Number(value);
     return Number.isFinite(number) ? number : 0;
+  }
+
+  private normalizeHold(value: unknown) {
+    return Math.max(this.toNumber(value), 0);
   }
 
   formatMoney(value: number) {

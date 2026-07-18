@@ -718,7 +718,7 @@ export class TelegramBotRegistryService
   }) {
     return [
       `QR обмена #${this.shortId(exchange.id)}`,
-      `${exchange.fromAmount} ${exchange.fromCurrency} → ${exchange.toAmount} ${exchange.toCurrency}`,
+      `${this.formatAmount(exchange.fromAmount)} ${exchange.fromCurrency} → ${exchange.toAmount} ${exchange.toCurrency}`,
       exchange.payment?.paymentUrl
         ? `Ссылка на оплату: ${exchange.payment.paymentUrl}`
         : undefined,
@@ -1151,7 +1151,11 @@ export class TelegramBotRegistryService
       ),
     ];
     let total = 0;
-    for (const report of reports) {
+    for (const [index, report] of reports.entries()) {
+      if (index > 0) {
+        lines.push("");
+      }
+
       if (report.error) {
         lines.push(
           await this.telegramMessageService.renderTemplate(
@@ -1191,6 +1195,19 @@ export class TelegramBotRegistryService
             {
               wallet: "WALLETS",
               total: this.exchangeApiAccounts.formatMoney(0),
+            },
+          ),
+        );
+      }
+      if (report.balanceHoldUsd > 0) {
+        lines.push(
+          await this.telegramMessageService.renderTemplate(
+            "EXCHANGE_BALANCES_REPORT_WALLET_ROW",
+            {
+              wallet: "Холд",
+              total: `− ${this.exchangeApiAccounts.formatMoney(
+                report.balanceHoldUsd,
+              )}`,
             },
           ),
         );
