@@ -20,6 +20,10 @@ import { TelegramService } from "./telegram.service";
 import { SupportChatService } from "src/support-chat/support-chat.service";
 import { ADMIN_ROLES, STATUS_EXCHANGE } from "@prisma/client";
 import { ExchangeService } from "src/exchange/exchange.service";
+import {
+  RateAutoUpdateService,
+  RatePercentSetting,
+} from "src/rates/rate-auto-update.service";
 import { RatesService } from "src/rates/rates.service";
 import {
   DEFAULT_ABOUT_LABEL,
@@ -41,6 +45,23 @@ type ContactContext = Context & {
   };
 };
 
+type RateEditContext = Context & {
+  session?: {
+    rateEditKey?: RatePercentSetting;
+    ratePairId?: string;
+  };
+};
+
+const RATE_PERCENT_LABELS: Record<RatePercentSetting, string> = {
+  cbrCostMarkupPercent: "ЦБ: себестоимость",
+  cbrMarginPercent: "ЦБ: маржа",
+  binanceCostMarkupPercent: "Binance TH: себестоимость",
+  binanceMarginPercent: "Binance TH: маржа",
+  reverseDiscountPercent: "Минус обратных курсов",
+  rubThbMethodDelta: "RUB→THB: корректировка банкомат",
+  usdThbMethodDelta: "USD→THB: корректировка банкомат",
+};
+
 @Update()
 @Injectable()
 export class TelegramUpdate implements OnModuleInit {
@@ -54,6 +75,7 @@ export class TelegramUpdate implements OnModuleInit {
     private readonly supportChatService: SupportChatService,
     private readonly exchangeService: ExchangeService,
     private readonly ratesService: RatesService,
+    private readonly rateAutoUpdateService: RateAutoUpdateService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -128,6 +150,7 @@ export class TelegramUpdate implements OnModuleInit {
     const includeAdminButton = Boolean(adminRole);
     const includeStatistics =
       adminRole === ADMIN_ROLES.ADMIN || adminRole === ADMIN_ROLES.SUPER_ADMIN;
+    const includeRateEdit = includeStatistics;
 
     if (includeStatistics) {
       await ctx.telegram.setMyCommands(
@@ -152,6 +175,7 @@ export class TelegramUpdate implements OnModuleInit {
             includeAdminButton,
             language,
             includeStatistics,
+            includeRateEdit,
           ),
         },
         disable_web_page_preview: true,
@@ -184,6 +208,9 @@ export class TelegramUpdate implements OnModuleInit {
 
       const route = this.getAdminRouteFromPayload(ctx.payload);
       const language = await this.getTelegramLanguage(ctx.from.id.toString());
+      const includeRateEdit = await this.canEditRateSettingsByTelegramId(
+        ctx.from.id.toString(),
+      );
 
       await ctx.telegram.sendMessage(
         ctx.from.id,
@@ -193,6 +220,7 @@ export class TelegramUpdate implements OnModuleInit {
             inline_keyboard: await this.telegramButtonService.goToAdmin(
               language,
               route,
+              includeRateEdit,
             ),
           },
         },
@@ -1312,6 +1340,9 @@ export class TelegramUpdate implements OnModuleInit {
     }
 
     const language = await this.getTelegramLanguage(ctx.from.id.toString());
+    const includeRateEdit = await this.canEditRateSettingsByTelegramId(
+      ctx.from.id.toString(),
+    );
 
     await ctx.telegram.sendMessage(
       ctx.from.id,
@@ -1321,10 +1352,540 @@ export class TelegramUpdate implements OnModuleInit {
           inline_keyboard: await this.telegramButtonService.goToAdmin(
             language,
             "exchange",
+            includeRateEdit,
           ),
         },
       },
     );
+  }
+
+  @Action("admin_rates:menu")
+  async adminRatesMenu(@Ctx() ctx: Context) {
+    if (!(await this.canEditRateSettings(ctx))) return;
+    await ctx.answerCbQuery?.();
+    await this.sendRateRootMenu(ctx);
+  }
+
+  @Action("admin_rates:sync")
+  async adminRatesSync(@Ctx() ctx: Context) {
+    if (!(await this.canEditRateSettings(ctx))) return;
+    await ctx.answerCbQuery?.("Обновляю курсы...");
+
+    try {
+      const result = await this.rateAutoUpdateService.updateAllExchangeRates();
+      await ctx.telegram.sendMessage(
+        ctx.from!.id,
+        this.buildRateUpdateReport(result),
+        {
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard:
+              this.withBackButton(
+                await this.telegramButtonService.adminRateRootMenu(
+                  await this.getTelegramLanguage(ctx.from!.id.toString()),
+                ),
+              ),
+          },
+        },
+      );
+    } catch (error) {
+      await ctx.telegram.sendMessage(
+        ctx.from!.id,
+        `Не удалось обновить курсы: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  @Action("admin_rates:formulas")
+  async adminRatesFormulas(@Ctx() ctx: Context) {
+    if (!(await this.canEditRateSettings(ctx))) return;
+    await ctx.answerCbQuery?.();
+    await this.sendRateSettingsMenu(ctx);
+  }
+
+  @Action(new RegExp("^admin_rates:pairs:(\\d+)$"))
+  async adminRatesPairs(@Ctx() ctx: Context) {
+    if (!(await this.canEditRateSettings(ctx))) return;
+    const data =
+      (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
+    const page = Number(data.replace("admin_rates:pairs:", "")) || 1;
+
+    await ctx.answerCbQuery?.();
+    await this.sendRatePairsMenu(ctx, page);
+  }
+
+  @Action(new RegExp("^admin_rates:pair:(.+)$"))
+  async adminRatesSelectPair(@Ctx() ctx: RateEditContext) {
+    if (!(await this.canEditRateSettings(ctx))) return;
+    const data =
+      (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
+    const encodedPairId = data.replace("admin_rates:pair:", "");
+    const pairId = decodeURIComponent(encodedPairId);
+    const pair = await this.ratesService.getTelegramRatePair(pairId);
+
+    ctx.session = ctx.session || {};
+    ctx.session.ratePairId = pair.id;
+    await ctx.answerCbQuery?.();
+    await ctx.telegram.sendMessage(
+      ctx.from!.id,
+      [
+        `<b>${pair.fromCurrency} → ${pair.toCurrency}</b>`,
+        `Текущий курс: <code>${this.formatRateNumber(
+          pair.fromAmount,
+        )} ${pair.fromCurrency} = ${this.formatRateNumber(
+          pair.toAmount,
+        )} ${pair.toCurrency}</code>`,
+        "",
+        "<b>Диапазоны и методы</b>",
+        ...this.formatTelegramPairRanges(pair.ranges),
+        "",
+        "Введите новый курс для диапазонов с методом.",
+        "Можно одним числом: <code>35.2</code>",
+        "Или форматом: <code>1=35.2</code>",
+      ].join("\n"),
+      {
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "← Назад", callback_data: "admin_rates:pairs:1" }],
+          ],
+        },
+      },
+    );
+  }
+
+  @Action(
+    new RegExp(
+      "^admin_rates:edit:(cbrCostMarkupPercent|cbrMarginPercent|binanceCostMarkupPercent|binanceMarginPercent|reverseDiscountPercent|rubThbMethodDelta|usdThbMethodDelta)$",
+    ),
+  )
+  async adminRatesEdit(@Ctx() ctx: RateEditContext) {
+    if (!(await this.canEditRateSettings(ctx))) return;
+    const data =
+      (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
+    const key = data.replace("admin_rates:edit:", "") as RatePercentSetting;
+    const settings = await this.rateAutoUpdateService.getRatePercentSettings();
+    const currentValue = settings[key];
+
+    ctx.session = ctx.session || {};
+    ctx.session.rateEditKey = key;
+    await ctx.answerCbQuery?.();
+    await ctx.telegram.sendMessage(
+      ctx.from!.id,
+      [
+        `Текущее значение «${RATE_PERCENT_LABELS[key]}»: <code>${this.formatRateNumber(
+          currentValue,
+        )}${this.getRateSettingSuffix(key)}</code>`,
+        "",
+        "Введите новое значение.",
+        "Например: <code>2</code>, <code>0.25</code> или <code>-0.3</code>",
+      ].join("\n"),
+      {
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "← Назад", callback_data: "admin_rates:formulas" }],
+          ],
+        },
+      },
+    );
+  }
+
+  private async handleRatePercentInput(
+    ctx: RateEditContext,
+    message: { text?: string },
+  ) {
+    const key = ctx.session?.rateEditKey;
+    const text = message.text?.trim();
+
+    if (!ctx.from || !key || !text || ctx.chat?.type !== "private") {
+      return false;
+    }
+
+    if (!(await this.canEditRateSettings(ctx))) {
+      delete ctx.session!.rateEditKey;
+      return true;
+    }
+
+    const value = Number(text.replace(",", "."));
+    if (!Number.isFinite(value) || value < -100) {
+      await ctx.telegram.sendMessage(
+        ctx.from.id,
+        "Введите корректное число. Например: 2, 0.25 или -0.3",
+      );
+      return true;
+    }
+
+    delete ctx.session!.rateEditKey;
+
+    try {
+      const result = await this.rateAutoUpdateService.updateRatePercentSetting(
+        key,
+        value,
+      );
+      await ctx.telegram.sendMessage(
+        ctx.from.id,
+        this.buildRateUpdateReport(result),
+        {
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard:
+              this.withBackButton(
+                await this.telegramButtonService.adminRateSettingsMenu(
+                  await this.getTelegramLanguage(ctx.from.id.toString()),
+                ),
+              ),
+          },
+        },
+      );
+    } catch (error) {
+      await ctx.telegram.sendMessage(
+        ctx.from.id,
+        `Не удалось изменить значение: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        {
+          reply_markup: {
+            inline_keyboard:
+              this.withBackButton(
+                await this.telegramButtonService.adminRateSettingsMenu(
+                  await this.getTelegramLanguage(ctx.from.id.toString()),
+                ),
+              ),
+          },
+        },
+      );
+    }
+
+    return true;
+  }
+
+  private async handleRatePairInput(
+    ctx: RateEditContext,
+    message: { text?: string },
+  ) {
+    const pairId = ctx.session?.ratePairId;
+    const text = message.text?.trim();
+
+    if (!ctx.from || !pairId || !text || ctx.chat?.type !== "private") {
+      return false;
+    }
+
+    if (!(await this.canEditRateSettings(ctx))) {
+      delete ctx.session!.ratePairId;
+      return true;
+    }
+
+    try {
+      const pair = await this.ratesService.getTelegramRatePair(pairId);
+      const { fromAmount, toAmount } = this.parseRatePairInput(text, pair);
+      const settings = await this.rateAutoUpdateService.getRatePercentSettings();
+      const methodDelta = this.getRatePairMethodDelta(pair, settings);
+
+      delete ctx.session!.ratePairId;
+      await this.ratesService.updateTelegramRatePair(
+        pairId,
+        fromAmount,
+        toAmount,
+        methodDelta,
+      );
+      const summary = await this.rateAutoUpdateService.getCurrentRatesSummary();
+      await ctx.telegram.sendMessage(
+        ctx.from.id,
+        [
+          "<b>Курс пары обновлён</b>",
+          `<b>${pair.fromCurrency} → ${pair.toCurrency}</b>: <code>${this.formatRateNumber(
+            fromAmount,
+          )} ${pair.fromCurrency} = ${this.formatRateNumber(
+            toAmount,
+          )} ${pair.toCurrency}</code>`,
+          "",
+          ...this.formatTelegramPairs(summary.pairs),
+        ].join("\n"),
+        {
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard:
+              this.withBackButton(
+                await this.telegramButtonService.adminRateRootMenu(
+                  await this.getTelegramLanguage(ctx.from.id.toString()),
+                ),
+              ),
+          },
+        },
+      );
+    } catch (error) {
+      await ctx.telegram.sendMessage(
+        ctx.from.id,
+        error instanceof Error
+          ? error.message
+          : "Не удалось обновить курс пары",
+      );
+    }
+
+    return true;
+  }
+
+  private parseRatePairInput(
+    text: string,
+    pair: { fromAmount: number; toAmount: number },
+  ) {
+    const normalized = text.replace(",", ".").replace(/\s+/g, "");
+
+    if (normalized.includes("=")) {
+      const [left, right] = normalized.split("=");
+      const fromAmount = Number(left);
+      const toAmount = Number(right);
+
+      if (this.isPositiveNumber(fromAmount) && this.isPositiveNumber(toAmount)) {
+        return { fromAmount, toAmount };
+      }
+    }
+
+    const value = Number(normalized);
+    if (!this.isPositiveNumber(value)) {
+      throw new Error("Введите положительное число или формат 1=35.2");
+    }
+
+    return Number(pair.toAmount) === 1
+      ? { fromAmount: value, toAmount: 1 }
+      : { fromAmount: 1, toAmount: value };
+  }
+
+  private isPositiveNumber(value: number) {
+    return Number.isFinite(value) && value > 0;
+  }
+
+  private getRatePairMethodDelta(
+    pair: { fromCurrency: string; toCurrency: string },
+    settings: Record<RatePercentSetting, number>,
+  ) {
+    const fromCurrency = pair.fromCurrency.toUpperCase();
+    const toCurrency = pair.toCurrency.toUpperCase();
+
+    if (fromCurrency === "RUB" && toCurrency === "THB") {
+      return {
+        methodDelta: settings.rubThbMethodDelta,
+        methodDeltaSide: "from" as const,
+      };
+    }
+
+    if (fromCurrency === "USD ONLINE" && toCurrency === "THB") {
+      return {
+        methodDelta: settings.usdThbMethodDelta,
+        methodDeltaSide: "to" as const,
+      };
+    }
+
+    return {
+      methodDelta: 0,
+      methodDeltaSide: "to" as const,
+    };
+  }
+
+  private async sendRateRootMenu(ctx: Context) {
+    if (!ctx.from) return;
+    const language = await this.getTelegramLanguage(ctx.from.id.toString());
+    const summary = await this.rateAutoUpdateService.getCurrentRatesSummary();
+
+    await ctx.telegram.sendMessage(
+      ctx.from.id,
+      this.buildStoredRatesReport(summary),
+      {
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard:
+            await this.telegramButtonService.adminRateRootMenu(language),
+        },
+      },
+    );
+  }
+
+  private async sendRatePairsMenu(ctx: Context, page: number) {
+    if (!ctx.from) return;
+    const pairs = await this.ratesService.getTelegramRatePairs(page, 8);
+    const keyboard: Array<Array<{ text: string; callback_data: string }>> =
+      pairs.data.map((pair) => [
+      {
+        text: `${pair.fromCurrency} → ${pair.toCurrency}`,
+        callback_data: `admin_rates:pair:${encodeURIComponent(pair.id)}`,
+      },
+    ]);
+    const pagination: Array<{ text: string; callback_data: string }> = [];
+
+    if (pairs.page > 1) {
+      pagination.push({
+        text: "←",
+        callback_data: `admin_rates:pairs:${pairs.page - 1}`,
+      });
+    }
+
+    if (pairs.page < pairs.totalPages) {
+      pagination.push({
+        text: "→",
+        callback_data: `admin_rates:pairs:${pairs.page + 1}`,
+      });
+    }
+
+    if (pagination.length) {
+      keyboard.push(pagination);
+    }
+
+    keyboard.push([{ text: "← Назад", callback_data: "admin_rates:menu" }]);
+
+    await ctx.telegram.sendMessage(
+      ctx.from.id,
+      [
+        "<b>Выберите пару для ручной установки курса</b>",
+        `Страница ${pairs.page}/${pairs.totalPages}. Всего пар: ${pairs.total}`,
+        "",
+        ...this.formatTelegramPairs(pairs.data),
+      ].join("\n"),
+      {
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: keyboard },
+      },
+    );
+  }
+
+  private async sendRateSettingsMenu(ctx: Context) {
+    if (!ctx.from) return;
+    const language = await this.getTelegramLanguage(ctx.from.id.toString());
+    const summary = await this.rateAutoUpdateService.getCurrentRatesSummary();
+
+    await ctx.telegram.sendMessage(
+      ctx.from.id,
+      this.buildStoredRatesReport(summary),
+      {
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard:
+            this.withBackButton(
+              await this.telegramButtonService.adminRateSettingsMenu(language),
+            ),
+        },
+      },
+    );
+  }
+
+  private withBackButton<T extends { text: string; callback_data?: string }>(
+    keyboard: T[][],
+    callbackData = "admin_rates:menu",
+  ) {
+    return [
+      ...keyboard,
+      [{ text: "← Назад", callback_data: callbackData } as T],
+    ];
+  }
+
+  private formatTelegramPairRanges(
+    ranges: Array<{ title: string; rate: string }>,
+  ) {
+    if (!ranges.length) {
+      return ["— диапазоны не заданы"];
+    }
+
+    return ranges.map(
+      (range) => `— ${this.escapeTelegramHtml(range.title)}: <code>${this.escapeTelegramHtml(range.rate)}</code>`,
+    );
+  }
+
+  private formatTelegramPairs(
+    pairs: Array<{
+      fromCurrency: string;
+      toCurrency: string;
+      ranges: Array<{ title: string; rate: string }>;
+    }>,
+  ) {
+    if (!pairs.length) {
+      return ["Курсы не заданы"];
+    }
+
+    return pairs.flatMap((pair, index) => [
+      ...(index > 0 ? [""] : []),
+      `<b>${pair.fromCurrency} → ${pair.toCurrency}</b>`,
+      ...this.formatTelegramPairRanges(pair.ranges),
+    ]);
+  }
+
+  private buildStoredRatesReport(summary: Awaited<
+    ReturnType<RateAutoUpdateService["getCurrentRatesSummary"]>
+  >) {
+    return [
+      "<b>Настройки курса</b>",
+      ...this.formatRateSettings(summary.settings),
+      "",
+      "<b>Текущие курсы для пользователя</b>",
+      ...this.formatTelegramPairs(summary.pairs),
+      "",
+      "Выберите действие.",
+    ].join("\n");
+  }
+
+  private buildRateUpdateReport(result: Awaited<
+    ReturnType<RateAutoUpdateService["updateAllExchangeRates"]>
+  >) {
+    return [
+      "<b>Курсы обновлены</b>",
+      "",
+      "<b>Настройки курса</b>",
+      ...this.formatRateSettings(result.settings),
+      "",
+      "<b>Курсы себестоимости</b>",
+      `ЦБ себестоимость: <code>${this.formatRateNumber(
+        result.costRates.cbrCost,
+      )}</code>`,
+      `Binance себестоимость: <code>${this.formatRateNumber(
+        result.costRates.binanceCost,
+      )}</code>`,
+      `RUB→THB банкомат: <code>${this.formatRateNumber(
+        result.settings.rubThbMethodDelta,
+      )}</code>`,
+      `USD→THB банкомат: <code>${this.formatRateNumber(
+        result.settings.usdThbMethodDelta,
+      )}</code>`,
+      "",
+      "<b>Курсы для пользователя</b>",
+      ...this.formatTelegramPairs(result.pairs),
+      "",
+      "Можно изменить следующие настройки или курс пары.",
+    ].join("\n");
+  }
+
+  private formatRateSettings(settings: Record<RatePercentSetting, number>) {
+    return (Object.keys(RATE_PERCENT_LABELS) as RatePercentSetting[]).map(
+      (key) =>
+        `${RATE_PERCENT_LABELS[key]}: <code>${this.formatRateNumber(
+          settings[key],
+        )}${this.getRateSettingSuffix(key)}</code>`,
+    );
+  }
+
+  private getRateSettingSuffix(key: RatePercentSetting) {
+    return key === "rubThbMethodDelta" || key === "usdThbMethodDelta"
+      ? ""
+      : "%";
+  }
+
+  private async canEditRateSettings(ctx: Context) {
+    if (!ctx.from) return false;
+    const allowed = await this.canEditRateSettingsByTelegramId(
+      ctx.from.id.toString(),
+    );
+
+    if (!allowed) {
+      await ctx.answerCbQuery?.("Недостаточно прав").catch(() => undefined);
+    }
+
+    return allowed;
+  }
+
+  private async canEditRateSettingsByTelegramId(telegramId: string) {
+    const role = await this.authService.getAdminRoleByTelegramId(telegramId);
+
+    return role === ADMIN_ROLES.ADMIN || role === ADMIN_ROLES.SUPER_ADMIN;
   }
 
   @Command("chatid")
@@ -1422,7 +1983,7 @@ export class TelegramUpdate implements OnModuleInit {
   }
 
   @On("message")
-  async onMessage(@Ctx() ctx: Context) {
+  async onMessage(@Ctx() ctx: RateEditContext) {
     const message = ctx.message as any;
 
     if (!ctx.chat || !ctx.from || !message?.message_id || ctx.from.is_bot) {
@@ -1430,6 +1991,14 @@ export class TelegramUpdate implements OnModuleInit {
     }
 
     if (message.contact || message.text?.startsWith("/")) {
+      return;
+    }
+
+    if (await this.handleRatePairInput(ctx, message)) {
+      return;
+    }
+
+    if (await this.handleRatePercentInput(ctx, message)) {
       return;
     }
 

@@ -804,6 +804,16 @@ export class AdminService {
         exchangeWorkTimeZone: this.getDefaultExchangeWorkTimeZone(),
         supportAutoReplyIntervalMinutes:
           this.getDefaultSupportAutoReplyIntervalMinutes(),
+        bitazzaRateUpdateTimes: ["08:00", "15:00", "19:00"],
+        cbrRateUpdateTimes: ["06:00", "10:00"],
+        rateAutoUpdateEnabled: true,
+        cbrCostMarkupPercent: 5,
+        cbrMarginPercent: 2,
+        binanceCostMarkupPercent: 0.25,
+        binanceMarginPercent: 2,
+        reverseDiscountPercent: 15,
+        rubThbMethodDelta: 0.03,
+        usdThbMethodDelta: -0.3,
       },
       update: {},
     });
@@ -838,6 +848,16 @@ export class AdminService {
     exchangeWorkEndTime?: string | null;
     exchangeWorkTimeZone?: string | null;
     supportAutoReplyIntervalMinutes?: number | string | null;
+    bitazzaRateUpdateTimes?: string[] | null;
+    cbrRateUpdateTimes?: string[] | null;
+    rateAutoUpdateEnabled?: boolean | string | null;
+    cbrCostMarkupPercent?: number | string | null;
+    cbrMarginPercent?: number | string | null;
+    binanceCostMarkupPercent?: number | string | null;
+    binanceMarginPercent?: number | string | null;
+    reverseDiscountPercent?: number | string | null;
+    rubThbMethodDelta?: number | string | null;
+    usdThbMethodDelta?: number | string | null;
   }) {
     const hasTelegramChannelUrl = dto.telegramChannelUrl !== undefined;
     const hasSupportContactUsername = dto.supportContactUsername !== undefined;
@@ -881,6 +901,48 @@ export class AdminService {
           this.getDefaultSupportAutoReplyIntervalMinutes(),
         )
       : this.getDefaultSupportAutoReplyIntervalMinutes();
+    const hasBitazzaRateUpdateTimes = dto.bitazzaRateUpdateTimes !== undefined;
+    const bitazzaRateUpdateTimes = hasBitazzaRateUpdateTimes
+      ? this.normalizeTimes(dto.bitazzaRateUpdateTimes, ["08:00", "15:00", "19:00"])
+      : ["08:00", "15:00", "19:00"];
+    const hasCbrRateUpdateTimes = dto.cbrRateUpdateTimes !== undefined;
+    const cbrRateUpdateTimes = hasCbrRateUpdateTimes
+      ? this.normalizeTimes(dto.cbrRateUpdateTimes, ["06:00", "10:00"])
+      : ["06:00", "10:00"];
+    const hasRateAutoUpdateEnabled = dto.rateAutoUpdateEnabled !== undefined;
+    const rateAutoUpdateEnabled = hasRateAutoUpdateEnabled
+      ? this.normalizeBoolean(dto.rateAutoUpdateEnabled, true)
+      : true;
+    const hasCbrCostMarkupPercent = dto.cbrCostMarkupPercent !== undefined;
+    const cbrCostMarkupPercent = hasCbrCostMarkupPercent
+      ? this.normalizePercent(dto.cbrCostMarkupPercent, 5)
+      : 5;
+    const hasCbrMarginPercent = dto.cbrMarginPercent !== undefined;
+    const cbrMarginPercent = hasCbrMarginPercent
+      ? this.normalizePercent(dto.cbrMarginPercent, 2)
+      : 2;
+    const hasBinanceCostMarkupPercent =
+      dto.binanceCostMarkupPercent !== undefined;
+    const binanceCostMarkupPercent = hasBinanceCostMarkupPercent
+      ? this.normalizePercent(dto.binanceCostMarkupPercent, 0.25)
+      : 0.25;
+    const hasBinanceMarginPercent = dto.binanceMarginPercent !== undefined;
+    const binanceMarginPercent = hasBinanceMarginPercent
+      ? this.normalizePercent(dto.binanceMarginPercent, 2)
+      : 2;
+    const hasReverseDiscountPercent =
+      dto.reverseDiscountPercent !== undefined;
+    const reverseDiscountPercent = hasReverseDiscountPercent
+      ? this.normalizePercent(dto.reverseDiscountPercent, 15)
+      : 15;
+    const hasRubThbMethodDelta = dto.rubThbMethodDelta !== undefined;
+    const rubThbMethodDelta = hasRubThbMethodDelta
+      ? this.normalizeFiniteNumber(dto.rubThbMethodDelta, 0.03)
+      : 0.03;
+    const hasUsdThbMethodDelta = dto.usdThbMethodDelta !== undefined;
+    const usdThbMethodDelta = hasUsdThbMethodDelta
+      ? this.normalizeFiniteNumber(dto.usdThbMethodDelta, -0.3)
+      : -0.3;
 
     const encryptedApiKey = dto.apiKey?.trim()
       ? this.encryptSecret(dto.apiKey.trim())
@@ -909,6 +971,16 @@ export class AdminService {
         exchangeWorkEndTime,
         exchangeWorkTimeZone,
         supportAutoReplyIntervalMinutes,
+        bitazzaRateUpdateTimes,
+        cbrRateUpdateTimes,
+        rateAutoUpdateEnabled,
+        cbrCostMarkupPercent,
+        cbrMarginPercent,
+        binanceCostMarkupPercent,
+        binanceMarginPercent,
+        reverseDiscountPercent,
+        rubThbMethodDelta,
+        usdThbMethodDelta,
       },
       update: {
         ...(encryptedApiKey ? { apiKey: encryptedApiKey } : {}),
@@ -947,6 +1019,18 @@ export class AdminService {
         ...(hasSupportAutoReplyIntervalMinutes
           ? { supportAutoReplyIntervalMinutes }
           : {}),
+        ...(hasBitazzaRateUpdateTimes ? { bitazzaRateUpdateTimes } : {}),
+        ...(hasCbrRateUpdateTimes ? { cbrRateUpdateTimes } : {}),
+        ...(hasRateAutoUpdateEnabled ? { rateAutoUpdateEnabled } : {}),
+        ...(hasCbrCostMarkupPercent ? { cbrCostMarkupPercent } : {}),
+        ...(hasCbrMarginPercent ? { cbrMarginPercent } : {}),
+        ...(hasBinanceCostMarkupPercent
+          ? { binanceCostMarkupPercent }
+          : {}),
+        ...(hasBinanceMarginPercent ? { binanceMarginPercent } : {}),
+        ...(hasReverseDiscountPercent ? { reverseDiscountPercent } : {}),
+        ...(hasRubThbMethodDelta ? { rubThbMethodDelta } : {}),
+        ...(hasUsdThbMethodDelta ? { usdThbMethodDelta } : {}),
       },
     });
 
@@ -960,8 +1044,17 @@ export class AdminService {
   private maskDiditConfig<
     T extends { apiKey?: string | null; webhookSecret?: string | null },
   >(config: T) {
+    const {
+      lastCbrUsdRubRate: _lastCbrUsdRubRate,
+      lastBinanceUsdtThbRate: _lastBinanceUsdtThbRate,
+      ...safeConfig
+    } = config as T & {
+      lastCbrUsdRubRate?: number | null;
+      lastBinanceUsdtThbRate?: number | null;
+    };
+
     return {
-      ...config,
+      ...safeConfig,
       apiKey: config.apiKey ? "" : null,
       webhookSecret: config.webhookSecret ? "" : null,
       hasApiKey: Boolean(config.apiKey),
@@ -991,6 +1084,20 @@ export class AdminService {
       supportAutoReplyIntervalMinutes:
         config.supportAutoReplyIntervalMinutes ||
         this.getDefaultSupportAutoReplyIntervalMinutes(),
+      bitazzaRateUpdateTimes: config.bitazzaRateUpdateTimes || [
+        "08:00",
+        "15:00",
+        "19:00",
+      ],
+      cbrRateUpdateTimes: config.cbrRateUpdateTimes || ["06:00", "10:00"],
+      rateAutoUpdateEnabled: config.rateAutoUpdateEnabled ?? true,
+      cbrCostMarkupPercent: config.cbrCostMarkupPercent ?? 5,
+      cbrMarginPercent: config.cbrMarginPercent ?? 2,
+      binanceCostMarkupPercent: config.binanceCostMarkupPercent ?? 0.25,
+      binanceMarginPercent: config.binanceMarginPercent ?? 2,
+      reverseDiscountPercent: config.reverseDiscountPercent ?? 15,
+      rubThbMethodDelta: config.rubThbMethodDelta ?? 0.03,
+      usdThbMethodDelta: config.usdThbMethodDelta ?? -0.3,
     };
   }
 
@@ -1023,6 +1130,15 @@ export class AdminService {
     const candidate = (value || "").trim();
 
     return /^([01]\d|2[0-3]):[0-5]\d$/.test(candidate) ? candidate : fallback;
+  }
+
+  private normalizeTimes(value: string[] | null | undefined, fallback: string[]) {
+    const items = Array.isArray(value) ? value : [];
+    const times = items
+      .map((item) => this.normalizeTime(item, ""))
+      .filter(Boolean);
+
+    return times.length ? [...new Set(times)].sort() : fallback;
   }
 
   private getDefaultExchangeWorkStartTime() {
@@ -1132,6 +1248,41 @@ export class AdminService {
     }
 
     return numericValue;
+  }
+
+  private normalizePercent(
+    value: number | string | null | undefined,
+    fallback: number,
+  ) {
+    const numericValue = Number(value);
+
+    if (!Number.isFinite(numericValue) || numericValue < -100) {
+      return fallback;
+    }
+
+    return numericValue;
+  }
+
+  private normalizeFiniteNumber(
+    value: number | string | null | undefined,
+    fallback: number,
+  ) {
+    const numericValue = Number(value);
+
+    return Number.isFinite(numericValue) ? numericValue : fallback;
+  }
+
+  private normalizeBoolean(
+    value: boolean | string | null | undefined,
+    fallback: boolean,
+  ) {
+    if (typeof value === "boolean") return value;
+    const normalized = String(value ?? "").trim().toLowerCase();
+
+    if (["true", "1", "yes", "да", "on"].includes(normalized)) return true;
+    if (["false", "0", "no", "нет", "off"].includes(normalized)) return false;
+
+    return fallback;
   }
 
   private getDefaultSupportAutoReplyIntervalMinutes() {

@@ -167,6 +167,18 @@ model DiditConfig {
   exchangeWorkEndTime             String   @default("23:30")
   exchangeWorkTimeZone            String   @default("UTC+7")
   supportAutoReplyIntervalMinutes Int      @default(15)
+  bitazzaRateUpdateTimes          String[] @default(["08:00", "15:00", "19:00"])
+  cbrRateUpdateTimes              String[] @default(["06:00", "10:00"])
+  rateAutoUpdateEnabled           Boolean  @default(true)
+  cbrCostMarkupPercent            Float    @default(5)
+  cbrMarginPercent                Float    @default(2)
+  binanceCostMarkupPercent        Float    @default(0.25)
+  binanceMarginPercent            Float    @default(2)
+  reverseDiscountPercent          Float    @default(15)
+  rubThbMethodDelta               Float    @default(0.03)
+  usdThbMethodDelta               Float    @default(-0.3)
+  lastCbrUsdRubRate               Float?
+  lastBinanceUsdtThbRate          Float?
   createdAt                       DateTime @default(now())
   updatedAt                       DateTime @updatedAt
 }

@@ -44,6 +44,7 @@ import { getErrorMessage } from "src/shared/lib/get-error-message";
 import { GetRatesDto, UpsertRateDto } from "src/rates/dto/rate.dto";
 import { UpsertExchangeMethodDto } from "src/rates/dto/exchange-method.dto";
 import { RatesService } from "src/rates/rates.service";
+import { RateAutoUpdateService } from "src/rates/rate-auto-update.service";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 import { UpsertTelegramMessageDto } from "./dto/upsert-telegram-message.dto";
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
@@ -75,6 +76,7 @@ export class AdminController {
   constructor(
     private readonly adminService: AdminService,
     private readonly ratesService: RatesService,
+    private readonly rateAutoUpdateService: RateAutoUpdateService,
     private readonly telegramMessageService: TelegramMessageService,
     private readonly telegramButtonService: TelegramButtonService,
     private readonly transactionService: TransactionService,
@@ -393,6 +395,37 @@ export class AdminController {
       limit ? Number(limit) : undefined,
       query,
     );
+  }
+
+  @Get("/rates/export")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async exportAdminRates(@Res() response: Response) {
+    const buffer = await this.ratesService.exportRatesExcel();
+    response.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    response.setHeader(
+      "Content-Disposition",
+      'attachment; filename="rates.xlsx"',
+    );
+    response.send(buffer);
+  }
+
+  @Post("/rates/import")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  @UseInterceptors(FileInterceptor("file"))
+  importAdminRates(@UploadedFile() file?: Express.Multer.File) {
+    if (!file) {
+      throw new BadRequestException("Excel file is required");
+    }
+    return this.ratesService.importRatesExcel(file.buffer);
+  }
+
+  @Post("/rates/sync")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  syncAdminRates() {
+    return this.rateAutoUpdateService.syncNow();
   }
 
   @Get("/rates/:id")
@@ -788,10 +821,33 @@ export class AdminController {
       exchangeWorkEndTime?: string | null;
       exchangeWorkTimeZone?: string | null;
       supportAutoReplyIntervalMinutes?: number | string | null;
+      bitazzaRateUpdateTimes?: string[] | null;
+      cbrRateUpdateTimes?: string[] | null;
+      rateAutoUpdateEnabled?: boolean | string | null;
+      cbrCostMarkupPercent?: number | string | null;
+      cbrMarginPercent?: number | string | null;
+      binanceCostMarkupPercent?: number | string | null;
+      binanceMarginPercent?: number | string | null;
+      reverseDiscountPercent?: number | string | null;
+      rubThbMethodDelta?: number | string | null;
+      usdThbMethodDelta?: number | string | null;
     },
   ) {
     try {
-      return await this.adminService.updateDiditConfig(dto);
+      const shouldRecalculateRates =
+        await this.hasChangedRateCalculationSettings(dto);
+
+      if (shouldRecalculateRates) {
+        await this.rateAutoUpdateService.assertStoredSourceRates();
+      }
+
+      const config = await this.adminService.updateDiditConfig(dto);
+
+      if (shouldRecalculateRates) {
+        await this.rateAutoUpdateService.recalculateFromStoredRates();
+      }
+
+      return config;
     } catch (error) {
       const errorMessage = getErrorMessage(error);
 
@@ -801,6 +857,31 @@ export class AdminController {
         error: errorMessage,
       });
     }
+  }
+
+  private async hasChangedRateCalculationSettings(dto: Record<string, unknown>) {
+    const current = await this.adminService.getDiditConfig();
+    const keys = [
+      "cbrCostMarkupPercent",
+      "cbrMarginPercent",
+      "binanceCostMarkupPercent",
+      "binanceMarginPercent",
+      "reverseDiscountPercent",
+      "rubThbMethodDelta",
+      "usdThbMethodDelta",
+    ];
+
+    return keys.some((key) => {
+      if (dto[key] === undefined) return false;
+      const nextValue = Number(dto[key]);
+      const currentValue = Number((current as Record<string, unknown>)[key]);
+
+      return (
+        Number.isFinite(nextValue) &&
+        Number.isFinite(currentValue) &&
+        nextValue !== currentValue
+      );
+    });
   }
 
   @Get("/public-config")

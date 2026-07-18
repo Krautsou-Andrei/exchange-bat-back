@@ -9,6 +9,7 @@ import { PrismaService } from "src/prisma/prisma.service";
 import { UpsertExchangeMethodDto } from "./dto/exchange-method.dto";
 import { RateRangeDto, UpsertRateDto } from "./dto/rate.dto";
 import { DEFAULT_EXCHANGE_METHODS } from "./constants/default-exchange-methods";
+import * as XLSX from "xlsx";
 
 type RateQuery = {
   fromCurrency?: string;
@@ -16,6 +17,8 @@ type RateQuery = {
   amount?: string;
   receiveMethodId?: string;
 };
+
+type TelegramRateMethodDeltaSide = "from" | "to";
 
 type RateRange = {
   id: string;
@@ -185,6 +188,324 @@ export class RatesService {
     return { id };
   }
 
+  async exportRatesExcel() {
+    const [rates, methods] = await Promise.all([
+      this.prisma.currencyRate.findMany({
+        orderBy: [
+          { order: "asc" },
+          { fromCurrency: "asc" },
+          { toCurrency: "asc" },
+          { minAmount: "asc" },
+        ],
+      }),
+      this.getExchangeMethods(),
+    ]);
+    const methodTitleById = new Map(methods.map((method) => [method.id, method.title]));
+    const rows = rates.map((rate) => ({
+      pairId: this.buildPairId(rate.fromCurrency, rate.toCurrency),
+      rangeId: rate.id,
+      fromCountry: rate.fromCountry,
+      fromCurrency: rate.fromCurrency,
+      toCountry: rate.toCountry,
+      toCurrency: rate.toCurrency,
+      order: rate.order,
+      paymentMethodIds: rate.paymentMethodIds.join(","),
+      paymentMethods: rate.paymentMethodIds.map((id) => methodTitleById.get(id) || id).join(", "),
+      receiveMethodIds: rate.receiveMethodIds.join(","),
+      receiveMethods: rate.receiveMethodIds.map((id) => methodTitleById.get(id) || id).join(", "),
+      receiveMethodId: rate.receiveMethodId || "",
+      receiveMethod: rate.receiveMethodId ? methodTitleById.get(rate.receiveMethodId) || rate.receiveMethodId : "",
+      exchangeMinAmount: rate.exchangeMinAmount,
+      minAmount: rate.minAmount,
+      maxAmount: rate.maxAmount ?? "",
+      fromRate: rate.fromRate,
+      toRate: rate.toRate,
+      rateFromAmount: rate.rateFromAmount,
+      rateToAmount: rate.rateToAmount,
+      rounded: rate.rounded,
+      roundingStep: rate.roundingStep,
+      showInQrBot: rate.showInQrBot,
+    }));
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Rates");
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet(methods.map(this.toExchangeMethodResponse)),
+      "ExchangeMethods",
+    );
+    return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
+  }
+
+  async importRatesExcel(fileBuffer: Buffer) {
+    const workbook = XLSX.read(fileBuffer, { type: "buffer" });
+    const sheet = workbook.Sheets.Rates || workbook.Sheets[workbook.SheetNames[0]];
+    if (!sheet) throw new BadRequestException("Excel file must contain Rates sheet");
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+      defval: "",
+    });
+    if (rows.length === 0) {
+      throw new BadRequestException("Rates sheet is empty");
+    }
+    const grouped = new Map<string, UpsertRateDto>();
+    for (const row of rows) {
+      const fromCurrency = this.requiredCell(row, "fromCurrency").toUpperCase();
+      const toCurrency = this.requiredCell(row, "toCurrency").toUpperCase();
+      const pairId = this.buildPairId(fromCurrency, toCurrency);
+      const dto =
+        grouped.get(pairId) ||
+        ({
+          fromCountry: this.requiredCell(row, "fromCountry"),
+          fromCurrency,
+          toCountry: this.requiredCell(row, "toCountry"),
+          toCurrency,
+          order: this.numberCell(row, "order", 0),
+          paymentMethodIds: this.arrayCell(row, "paymentMethodIds"),
+          receiveMethodIds: this.arrayCell(row, "receiveMethodIds"),
+          exchangeMinAmount: this.numberCell(row, "exchangeMinAmount", 0),
+          rounded: this.booleanCell(row, "rounded", false),
+          roundingStep: this.numberCell(row, "roundingStep", 100),
+          showInQrBot: this.booleanCell(row, "showInQrBot", false),
+          ranges: [],
+        } as UpsertRateDto);
+      dto.ranges.push({
+        minAmount: this.numberCell(row, "minAmount", 0),
+        maxAmount: this.optionalNumberCell(row, "maxAmount"),
+        fromRate: this.requiredCell(row, "fromRate"),
+        toRate: this.requiredCell(row, "toRate"),
+        rateFromAmount: this.requiredCell(row, "rateFromAmount", this.requiredCell(row, "fromRate")),
+        rateToAmount: this.requiredCell(row, "rateToAmount", this.requiredCell(row, "toRate")),
+        receiveMethodId: this.optionalStringCell(row, "receiveMethodId"),
+      });
+      grouped.set(pairId, dto);
+    }
+    let updated = 0;
+    let created = 0;
+    for (const [pairId, dto] of grouped.entries()) {
+      const exists = await this.prisma.currencyRate.count({
+        where: this.parsePairId(pairId),
+      });
+      if (exists) {
+        await this.updateRate(pairId, dto);
+        updated++;
+      } else {
+        await this.createRate(dto);
+        created++;
+      }
+    }
+    return { created, updated, total: grouped.size };
+  }
+
+  async applyExternalRateUpdate(
+    fromCurrency: string,
+    toCurrency: string,
+    rate: number,
+    methodDelta = 0,
+  ) {
+    const rates = await this.findPairRows(fromCurrency, toCurrency);
+    if (rates.length === 0) {
+      console.warn("[rates:auto-update] pair not found", { fromCurrency, toCurrency });
+      return { updated: 0, pair: `${fromCurrency}-${toCurrency}` };
+    }
+    const rows = rates.map((row) => ({
+      id: row.id,
+      fromAmount: "1",
+      toAmount: this.formatExternalRate(row.receiveMethodId ? rate + methodDelta : rate),
+    }));
+    return this.updateExternalRateRows(rates, rows);
+  }
+
+  async applyExternalRateAmountsUpdate(
+    fromCurrency: string,
+    toCurrency: string,
+    fromAmount: number,
+    toAmount: number,
+    methodDelta = 0,
+  ) {
+    const rates = await this.findPairRows(fromCurrency, toCurrency);
+    if (rates.length === 0) {
+      console.warn("[rates:auto-update] pair not found", { fromCurrency, toCurrency });
+      return { updated: 0, pair: `${fromCurrency}-${toCurrency}` };
+    }
+    const rows = rates.map((row) => ({
+      id: row.id,
+      fromAmount: this.formatExternalRate(
+        row.receiveMethodId ? fromAmount + methodDelta : fromAmount,
+      ),
+      toAmount: this.formatExternalRate(toAmount),
+    }));
+    return this.updateExternalRateRows(rates, rows);
+  }
+
+  private async updateExternalRateRows(
+    rates: CurrencyRate[],
+    rows: Array<{ id: string; fromAmount: string; toAmount: string }>,
+  ) {
+    await this.prisma.$transaction(
+      rows.map((row) =>
+        this.prisma.currencyRate.update({
+          where: { id: row.id },
+          data: {
+            fromRate: row.fromAmount,
+            rateFromAmount: row.fromAmount,
+            toRate: row.toAmount,
+            rateToAmount: row.toAmount,
+          },
+        }),
+      ),
+    );
+    return { updated: rows.length, pair: `${rates[0].fromCurrency}-${rates[0].toCurrency}` };
+  }
+
+  async getTelegramRatePairs(page = 1, limit = 8) {
+    const [rates, methods] = await Promise.all([
+      this.prisma.currencyRate.findMany({
+        orderBy: [
+          { order: "asc" },
+          { fromCurrency: "asc" },
+          { toCurrency: "asc" },
+          { minAmount: "asc" },
+        ],
+      }),
+      this.getExchangeMethods(),
+    ]);
+    const methodTitleById = new Map(
+      methods.map((method) => [method.id, method.title]),
+    );
+    const pairs = new Map<
+      string,
+      {
+        id: string;
+        fromCurrency: string;
+        toCurrency: string;
+        rate: string;
+        ranges: Array<{
+          title: string;
+          rate: string;
+          receiveMethodId: string | null;
+        }>;
+      }
+    >();
+
+    for (const rate of rates) {
+      const id = this.buildPairId(rate.fromCurrency, rate.toCurrency);
+      const current =
+        pairs.get(id) ||
+        {
+          id,
+          fromCurrency: rate.fromCurrency,
+          toCurrency: rate.toCurrency,
+          rate: `${rate.rateFromAmount} ${rate.fromCurrency} = ${rate.rateToAmount} ${rate.toCurrency}`,
+          ranges: [],
+        };
+
+      current.ranges.push({
+        title: this.formatTelegramRateRangeTitle(rate, methodTitleById),
+        rate: `${rate.rateFromAmount} ${rate.fromCurrency} = ${rate.rateToAmount} ${rate.toCurrency}`,
+        receiveMethodId: rate.receiveMethodId,
+      });
+      pairs.set(id, current);
+    }
+
+    const list = [...pairs.values()];
+    const safeLimit = Math.max(limit, 1);
+    const totalPages = Math.max(Math.ceil(list.length / safeLimit), 1);
+    const safePage = Math.min(Math.max(page, 1), totalPages);
+    const start = (safePage - 1) * safeLimit;
+
+    return {
+      data: list.slice(start, start + safeLimit),
+      page: safePage,
+      total: list.length,
+      totalPages,
+    };
+  }
+
+  async getTelegramRatePair(pairId: string) {
+    const [rows, methods] = await Promise.all([
+      this.findPairRowsById(pairId),
+      this.getExchangeMethods(),
+    ]);
+    const first = rows[0];
+
+    if (!first) {
+      throw new BadRequestException("Курс валют не найден");
+    }
+    const methodTitleById = new Map(
+      methods.map((method) => [method.id, method.title]),
+    );
+
+    const inputRate =
+      rows.find((row) => !row.receiveMethodId) ||
+      rows.find((row) => row.receiveMethodId) ||
+      first;
+
+    return {
+      id: this.buildPairId(first.fromCurrency, first.toCurrency),
+      fromCurrency: first.fromCurrency,
+      toCurrency: first.toCurrency,
+      fromAmount: Number(inputRate.rateFromAmount || inputRate.fromRate || 1),
+      toAmount: Number(inputRate.rateToAmount || inputRate.toRate || 1),
+      ranges: rows.map((row) => ({
+        title: this.formatTelegramRateRangeTitle(row, methodTitleById),
+        rate: `${row.rateFromAmount} ${row.fromCurrency} = ${row.rateToAmount} ${row.toCurrency}`,
+        receiveMethodId: row.receiveMethodId,
+      })),
+    };
+  }
+
+  async updateTelegramRatePair(
+    pairId: string,
+    fromAmount: number,
+    toAmount: number,
+    options?: {
+      methodDelta?: number;
+      methodDeltaSide?: TelegramRateMethodDeltaSide;
+    },
+  ) {
+    const rows = await this.findPairRowsById(pairId);
+
+    if (rows.length === 0) {
+      throw new BadRequestException("Курс валют не найден");
+    }
+
+    const baseRow =
+      rows.find((row) => !row.receiveMethodId) ||
+      rows.find((row) => row.receiveMethodId);
+
+    if (!baseRow) {
+      throw new BadRequestException("Курс валют не найден");
+    }
+
+    const methodDelta = options?.methodDelta ?? 0;
+    const methodDeltaSide = options?.methodDeltaSide ?? "to";
+    const baseIsMethod = Boolean(baseRow.receiveMethodId);
+    const rowsToUpdate = rows.filter(
+      (row) => row.id === baseRow.id || row.receiveMethodId,
+    );
+
+    return this.updateExternalRateRows(
+      rowsToUpdate,
+      rowsToUpdate.map((row) => {
+        const shouldApplyMethodDelta =
+          !baseIsMethod && Boolean(row.receiveMethodId);
+        const nextFromAmount =
+          shouldApplyMethodDelta && methodDeltaSide === "from"
+            ? fromAmount + methodDelta
+            : fromAmount;
+        const nextToAmount =
+          shouldApplyMethodDelta && methodDeltaSide === "to"
+            ? toAmount + methodDelta
+            : toAmount;
+
+        return {
+          id: row.id,
+          fromAmount: this.formatExternalRate(nextFromAmount),
+          toAmount: this.formatExternalRate(nextToAmount),
+        };
+      }),
+    );
+  }
+
   async getExchangeMethods(params?: { type?: EXCHANGE_METHOD_TYPE }) {
     await this.ensureDefaultExchangeMethods();
 
@@ -267,6 +588,59 @@ export class RatesService {
         showInQrBot: dto.showInQrBot ?? false,
       };
     });
+  }
+
+  private async findPairRows(fromCurrency: string, toCurrency: string) {
+    const rows = await this.prisma.currencyRate.findMany({
+      orderBy: [{ minAmount: "asc" }],
+    });
+    const from = this.normalizeCurrencyCode(fromCurrency);
+    const to = this.normalizeCurrencyCode(toCurrency);
+    return rows.filter(
+      (row) =>
+        this.normalizeCurrencyCode(row.fromCurrency) === from &&
+        this.normalizeCurrencyCode(row.toCurrency) === to,
+    );
+  }
+
+  private async findPairRowsById(pairId: string) {
+    const pair = this.parsePairId(pairId);
+
+    return this.findPairRows(pair.fromCurrency, pair.toCurrency);
+  }
+
+  private formatTelegramRateRangeTitle(
+    rate: CurrencyRate,
+    methodTitleById: Map<string, string>,
+  ) {
+    const amountRange = this.formatTelegramAmountRange(
+      rate.minAmount,
+      rate.maxAmount,
+    );
+    const methodTitle = rate.receiveMethodId
+      ? methodTitleById.get(rate.receiveMethodId) || rate.receiveMethodId
+      : null;
+
+    return methodTitle ? `${amountRange}; ${methodTitle}` : amountRange;
+  }
+
+  private formatTelegramAmountRange(
+    minAmount: number | null,
+    maxAmount: number | null,
+  ) {
+    const min = minAmount ?? 0;
+
+    if (maxAmount === null || maxAmount === undefined) {
+      return `от ${this.formatTelegramAmount(min)}`;
+    }
+
+    return `${this.formatTelegramAmount(min)}–${this.formatTelegramAmount(maxAmount)}`;
+  }
+
+  private formatTelegramAmount(value: number) {
+    return new Intl.NumberFormat("ru-RU", {
+      maximumFractionDigits: 2,
+    }).format(value);
   }
 
   private buildRatesWhere(params?: RateQuery) {
@@ -421,6 +795,53 @@ export class RatesService {
     return String(
       range.toRate ?? range.rateToAmount ?? dto.rateToAmount ?? "1",
     );
+  }
+
+  private normalizeCurrencyCode(value: string) {
+    return String(value || "").replace(/[\s_-]+/g, "").toUpperCase();
+  }
+
+  private formatExternalRate(value: number) {
+    return Number(value.toFixed(4)).toString();
+  }
+
+  private requiredCell(row: Record<string, unknown>, key: string, fallback?: string) {
+    const value = this.optionalStringCell(row, key) || fallback || "";
+    if (!value) throw new BadRequestException(`Column ${key} is required`);
+    return value;
+  }
+
+  private optionalStringCell(row: Record<string, unknown>, key: string) {
+    const value = row[key];
+    return value === undefined || value === null ? "" : String(value).trim();
+  }
+
+  private numberCell(row: Record<string, unknown>, key: string, fallback: number) {
+    const value = this.optionalNumberCell(row, key);
+    return value === undefined ? fallback : value;
+  }
+
+  private optionalNumberCell(row: Record<string, unknown>, key: string) {
+    const raw = this.optionalStringCell(row, key).replace(",", ".");
+    if (!raw) return undefined;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) {
+      throw new BadRequestException(`Column ${key} must be a number`);
+    }
+    return value;
+  }
+
+  private arrayCell(row: Record<string, unknown>, key: string) {
+    return this.optionalStringCell(row, key)
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+
+  private booleanCell(row: Record<string, unknown>, key: string, fallback: boolean) {
+    const value = this.optionalStringCell(row, key).toLowerCase();
+    if (!value) return fallback;
+    return ["true", "1", "yes", "да"].includes(value);
   }
 
   private toExchangeMethodData(

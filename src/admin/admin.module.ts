@@ -3,7 +3,7 @@ import { AdminService } from "./admin.service";
 import { AdminController } from "./admin.controller";
 import { CryptoModule } from "src/crypto/crypto.module";
 import { PrismaService } from "src/prisma/prisma.service";
-import { RatesService } from "src/rates/rates.service";
+import { RatesModule } from "src/rates/rates.module";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 import { TransactionService } from "src/transaction/transaction.service";
@@ -23,12 +23,12 @@ import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
     SupportChatModule,
     TelegramModule,
     ExchangeApiAccountsModule,
+    RatesModule,
   ],
   controllers: [AdminController],
   providers: [
     AdminService,
     PrismaService,
-    RatesService,
     TransactionService,
     TelegramMessageService,
     TelegramButtonService,

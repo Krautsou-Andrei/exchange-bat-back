@@ -198,6 +198,7 @@ export class TelegramButtonService {
     includeAdminButton = false,
     language?: string,
     includeStatistics = false,
+    includeRateEdit = false,
   ) {
     const resolvedAppUrl = appUrl || this.getAppUrl();
     const keyboard: Array<
@@ -256,6 +257,23 @@ export class TelegramButtonService {
     if (includeAdminButton) {
       keyboard.push([
         await this.getInlineWebAppButton("OPEN_ADMIN", undefined, language),
+      ]);
+    }
+
+    if (includeRateEdit) {
+      keyboard.push([
+        await this.getCallbackButton(
+          "ADMIN_SYNC_RATES",
+          "admin_rates:sync",
+          language,
+        ),
+      ]);
+      keyboard.push([
+        await this.getCallbackButton(
+          "ADMIN_CHANGE_RATE",
+          "admin_rates:menu",
+          language,
+        ),
       ]);
     }
 
@@ -423,12 +441,110 @@ export class TelegramButtonService {
     return keyboard;
   }
 
-  async goToAdmin(language?: string, route: AdminRoute = "exchange") {
-    return [
+  async goToAdmin(
+    language?: string,
+    route: AdminRoute = "exchange",
+    includeRateEdit = false,
+  ) {
+    const keyboard: Array<
+      Array<InlineWebAppButton | CallbackButton | UrlButton>
+    > = [
       [
         await this.getInlineWebAppButton(
           "OPEN_ADMIN",
           this.getAdminPanelRouteUrl(route),
+          language,
+        ),
+      ],
+    ];
+
+    if (includeRateEdit) {
+      keyboard.push([
+        await this.getCallbackButton(
+          "ADMIN_SYNC_RATES",
+          "admin_rates:sync",
+          language,
+        ),
+      ]);
+      keyboard.push([
+        await this.getCallbackButton(
+          "ADMIN_CHANGE_RATE",
+          "admin_rates:menu",
+          language,
+        ),
+      ]);
+    }
+
+    return keyboard;
+  }
+
+  async adminRateRootMenu(language?: string) {
+    return [
+      [
+        await this.getCallbackButton(
+          "ADMIN_RATE_FORMULA_SETTINGS",
+          "admin_rates:formulas",
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "ADMIN_RATE_SET_PAIR",
+          "admin_rates:pairs:1",
+          language,
+        ),
+      ],
+    ];
+  }
+
+  async adminRateSettingsMenu(language?: string) {
+    return [
+      [
+        await this.getCallbackButton(
+          "ADMIN_RATE_CBR_COST",
+          "admin_rates:edit:cbrCostMarkupPercent",
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "ADMIN_RATE_CBR_MARGIN",
+          "admin_rates:edit:cbrMarginPercent",
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "ADMIN_RATE_BINANCE_COST",
+          "admin_rates:edit:binanceCostMarkupPercent",
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "ADMIN_RATE_BINANCE_MARGIN",
+          "admin_rates:edit:binanceMarginPercent",
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "ADMIN_RATE_REVERSE_DISCOUNT",
+          "admin_rates:edit:reverseDiscountPercent",
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "ADMIN_RATE_RUB_THB_METHOD_DELTA",
+          "admin_rates:edit:rubThbMethodDelta",
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "ADMIN_RATE_USD_THB_METHOD_DELTA",
+          "admin_rates:edit:usdThbMethodDelta",
           language,
         ),
       ],
