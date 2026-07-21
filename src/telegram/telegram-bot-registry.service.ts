@@ -1294,7 +1294,10 @@ export class TelegramBotRegistryService
 
   private createExchangeKeyboard(config: TelegramBot) {
     return config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
-      ? Markup.keyboard([["Создать QR", "Отправить посты"]]).resize()
+      ? Markup.keyboard([
+          ["Создать QR", "Отменить QR"],
+          ["Отправить посты"],
+        ]).resize()
       : undefined;
   }
 
@@ -1474,7 +1477,7 @@ export class TelegramBotRegistryService
   }
 
   private async sendCreateExchangeMenu(config: TelegramBot, ctx: Context) {
-    const keyboard = this.createExchangeKeyboard(config);
+    const keyboard = await this.createMainKeyboard(config);
     if (keyboard) {
       await ctx.reply("Выберите действие:", keyboard);
     }
