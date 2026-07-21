@@ -175,6 +175,7 @@ export class TelegramBotRegistryService
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR) {
       bot.command("create", (ctx) => this.begin(config, ctx));
       bot.hears("Создать QR", (ctx) => this.begin(config, ctx));
+      bot.hears("Отменить QR", (ctx) => this.cancel(config, ctx));
       bot.action("create:begin", async (ctx) => {
         await this.answerCallbackQuerySafe(ctx);
         await this.begin(config, ctx);
@@ -389,6 +390,14 @@ export class TelegramBotRegistryService
       config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
     ) {
       await this.begin(config, ctx);
+      return;
+    }
+
+    if (
+      value === "Отменить QR" &&
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      await this.cancel(config, ctx);
       return;
     }
 
@@ -1309,7 +1318,7 @@ export class TelegramBotRegistryService
     const rows: string[][] = [];
 
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR) {
-      rows.push(["Создать QR"]);
+      rows.push(["Создать QR", "Отменить QR"]);
     }
 
     if (this.isPostingBot(config)) {

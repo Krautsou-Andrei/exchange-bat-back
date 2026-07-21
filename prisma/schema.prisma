@@ -41,6 +41,7 @@ model TelegramPost {
   text             String
   image            Bytes?
   imageMimeType    String?
+  templateKey      String?
   botId            String
   channelChatId    String
   scheduleType     String    @default("NONE")

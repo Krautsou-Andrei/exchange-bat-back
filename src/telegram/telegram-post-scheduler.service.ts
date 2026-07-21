@@ -10,10 +10,17 @@ import { Telegraf } from "telegraf";
 
 import { PrismaService } from "src/prisma/prisma.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import {
+  buildExchangeRatePostValues,
+  EX88_DAILY_RATES_POST_TEMPLATE_KEY,
+  renderExchangeRatePostTemplate,
+} from "src/shared/lib/exchange-rate-post-template";
+import { RatesService } from "src/rates/rates.service";
 
 export type TelegramPostInput = {
   title?: string;
   text?: string;
+  templateKey?: string | null;
   botId?: string;
   channelChatId?: string;
   scheduleType?: string;
@@ -44,6 +51,7 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
   constructor(
     private readonly prisma: PrismaService,
     private readonly secretCrypto: SecretCryptoService,
+    private readonly ratesService: RatesService,
   ) {}
 
   onModuleInit() {
@@ -214,24 +222,26 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
 
     const bot = new Telegraf(this.secretCrypto.decrypt(post.bot.botToken)!);
     try {
+      const text = await this.renderPostText(post);
+
       if (post.image) {
         const photo = {
           source: Buffer.from(post.image),
           filename: `telegram-post-${post.id}`,
         };
-        if (post.text.length <= 1024) {
+        if (text.length <= 1024) {
           await bot.telegram.sendPhoto(channel.chatId, photo, {
-            caption: post.text,
+            caption: text,
             parse_mode: "HTML",
           });
         } else {
           await bot.telegram.sendPhoto(channel.chatId, photo);
-          await bot.telegram.sendMessage(channel.chatId, post.text, {
+          await bot.telegram.sendMessage(channel.chatId, text, {
             parse_mode: "HTML",
           });
         }
       } else {
-        await bot.telegram.sendMessage(channel.chatId, post.text, {
+        await bot.telegram.sendMessage(channel.chatId, text, {
           parse_mode: "HTML",
         });
       }
@@ -275,6 +285,11 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
           : current?.title || "",
       text:
         input.text !== undefined ? String(input.text).trim() : current?.text || "",
+      templateKey: this.normalizeTemplateKey(
+        input.templateKey !== undefined
+          ? input.templateKey
+          : current?.templateKey,
+      ),
       botId,
       channelChatId,
       scheduleType,
@@ -475,6 +490,23 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
     if (value === undefined || value === null || value === "") return fallback;
     if (typeof value === "boolean") return value;
     return String(value).toLowerCase() === "true";
+  }
+
+  private normalizeTemplateKey(value: unknown) {
+    const key = String(value || "").trim();
+    return key || null;
+  }
+
+  private async renderPostText(post: Pick<TelegramPost, "text" | "templateKey">) {
+    if (post.templateKey !== EX88_DAILY_RATES_POST_TEMPLATE_KEY) {
+      return post.text;
+    }
+
+    const rates = await this.ratesService.getRates();
+    return renderExchangeRatePostTemplate(
+      post.text,
+      buildExchangeRatePostValues(rates),
+    );
   }
 
   private isPostingBotFunctionality(functionality: TELEGRAM_BOT_FUNCTIONALITY) {
