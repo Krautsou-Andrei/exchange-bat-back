@@ -50,6 +50,7 @@ model TelegramPost {
   intervalHours    Int?
   timeZone         String    @default("UTC+7")
   isActive         Boolean   @default(true)
+  createButtonForPost Boolean   @default(false)
   lastSentAt       DateTime?
   lastManualSentAt DateTime?
   nextRunAt        DateTime?

@@ -27,6 +27,7 @@ import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 import { ThaiNameGenerator } from "src/shared/lib/thai-name-generator";
+import { TelegramPostSchedulerService } from "./telegram-post-scheduler.service";
 
 type Wizard = {
   step:
@@ -37,7 +38,8 @@ type Wizard = {
     | "editFrom"
     | "editTo"
     | "creating"
-    | "thai_count";
+    | "thai_count"
+    | "post_custom_message";
   userId?: string;
   rateId?: string;
   fromCurrency?: string;
@@ -48,6 +50,7 @@ type Wizard = {
   toAmount?: number;
   rate?: string;
   amountMode?: "from" | "to";
+  postChannelChatIds?: string[];
 };
 
 @Injectable()
@@ -71,6 +74,7 @@ export class TelegramBotRegistryService
     private readonly secretCrypto: SecretCryptoService,
     private readonly telegramButtonService: TelegramButtonService,
     private readonly telegramMessageService: TelegramMessageService,
+    private readonly telegramPostScheduler: TelegramPostSchedulerService,
   ) {}
 
   async onModuleInit() {
@@ -170,6 +174,7 @@ export class TelegramBotRegistryService
     });
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR) {
       bot.command("create", (ctx) => this.begin(config, ctx));
+      bot.hears("Создать QR", (ctx) => this.begin(config, ctx));
       bot.action("create:begin", async (ctx) => {
         await this.answerCallbackQuerySafe(ctx);
         await this.begin(config, ctx);
@@ -182,8 +187,24 @@ export class TelegramBotRegistryService
       bot.action("create:edit-to", (ctx) => this.editToAmount(config, ctx));
       bot.on("text", (ctx) => this.onText(config, ctx));
     }
+    if (this.isPostingBot(config)) {
+      bot.command("posts", (ctx) => this.showPostMenu(config, ctx));
+      bot.hears("Отправить посты", (ctx) => this.showPostMenu(config, ctx));
+      bot.action(/^post:send:(.+)$/, (ctx) => this.sendSavedPost(config, ctx));
+      bot.action("post:custom", (ctx) => this.showPostChannels(config, ctx));
+      bot.action(/^post:channel:(.+)$/, (ctx) =>
+        this.selectPostChannel(config, ctx),
+      );
+      bot.on(["photo", "document", "video", "animation"], (ctx) =>
+        this.onPostContent(config, ctx),
+      );
+      if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.CHANNEL_POSTING) {
+        bot.on("text", (ctx) => this.onText(config, ctx));
+      }
+    }
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_BALANCES) {
       bot.command("check", (ctx) => this.checkBalances(config, ctx));
+      bot.hears("Проверить балансы", (ctx) => this.checkBalances(config, ctx));
       bot.action("balances:check", async (ctx) => {
         await this.answerCallbackQuerySafe(ctx);
         await this.checkBalances(config, ctx);
@@ -191,6 +212,9 @@ export class TelegramBotRegistryService
     }
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES) {
       bot.command("generate", (ctx) => this.beginThaiNames(config, ctx));
+      bot.hears("Сгенерировать список имен", (ctx) =>
+        this.beginThaiNames(config, ctx),
+      );
       bot.command("cancel", (ctx) => this.cancel(config, ctx));
       bot.action("thai_names:begin", async (ctx) => {
         await this.answerCallbackQuerySafe(ctx);
@@ -207,11 +231,12 @@ export class TelegramBotRegistryService
     this.bots.set(config.id, bot);
     await bot.telegram.setMyCommands(
       config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
-        ? [
-            { command: "start", description: "Регистрация или авторизация" },
-            { command: "create", description: "Создать QR для обмена" },
-            { command: "cancel", description: "Отменить создание" },
-          ]
+          ? [
+              { command: "start", description: "Регистрация или авторизация" },
+              { command: "create", description: "Создать QR для обмена" },
+              { command: "posts", description: "Отправить посты" },
+              { command: "cancel", description: "Отменить создание" },
+            ]
         : config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_BALANCES
           ? [
               { command: "start", description: "Регистрация или авторизация" },
@@ -234,6 +259,7 @@ export class TelegramBotRegistryService
                   command: "start",
                   description: "Регистрация или авторизация",
                 },
+                { command: "posts", description: "Отправить посты" },
               ],
     );
     void bot.launch().catch((error) => {
@@ -358,8 +384,26 @@ export class TelegramBotRegistryService
     const value = (ctx.message as { text: string }).text.trim();
     if (value.startsWith("/")) return;
 
+    if (
+      value === "Создать QR" &&
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      await this.begin(config, ctx);
+      return;
+    }
+
+    if (value === "Отправить посты" && this.isPostingBot(config)) {
+      await this.showPostMenu(config, ctx);
+      return;
+    }
+
     if (state?.step === "thai_count") {
       await this.generateThaiNames(config, ctx, key, value);
+      return;
+    }
+
+    if (state?.step === "post_custom_message") {
+      await this.onPostContent(config, ctx);
       return;
     }
 
@@ -819,6 +863,150 @@ export class TelegramBotRegistryService
     await this.sendCreateExchangeMenu(config, ctx);
   }
 
+  private async showPostMenu(config: TelegramBot, ctx: Context) {
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const posts = await this.prisma.telegramPost.findMany({
+      where: {
+        botId: config.id,
+        createButtonForPost: true,
+      },
+      orderBy: [{ title: "asc" }, { createdAt: "desc" }],
+      take: 40,
+    });
+    const buttons = posts.map((post) => [
+      Markup.button.callback(post.title, `post:send:${post.id}`),
+    ]);
+
+    buttons.push([
+      Markup.button.callback("Отправить произвольный пост", "post:custom"),
+    ]);
+
+    await ctx.reply(
+      posts.length
+        ? "Выберите пост для отправки или отправьте произвольный пост."
+        : "Для этого бота пока нет постов с включённой кнопкой. Можно отправить произвольный пост.",
+      Markup.inlineKeyboard(buttons),
+    );
+  }
+
+  private async sendSavedPost(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const postId = data.replace("post:send:", "");
+    const post = await this.prisma.telegramPost.findUnique({
+      where: { id: postId },
+      select: { botId: true, createButtonForPost: true },
+    });
+
+    if (!post || post.botId !== config.id || !post.createButtonForPost) {
+      await ctx.reply("Пост недоступен для отправки из этого бота.");
+      return;
+    }
+
+    try {
+      await this.telegramPostScheduler.sendNow(postId);
+      await ctx.reply(
+        "Пост отправлен в выбранный канал.",
+        await this.createMainKeyboard(config),
+      );
+    } catch (error) {
+      await ctx.reply(
+        `Не удалось отправить пост: ${this.getSafeErrorMessage(error)}`,
+        await this.createMainKeyboard(config),
+      );
+    }
+  }
+
+  private async showPostChannels(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const channels = this.getPostingChannels(config);
+
+    if (!channels.length) {
+      await ctx.reply("В этом боте не настроены каналы для постинга.");
+      return;
+    }
+
+    await ctx.reply(
+      "Выберите канал для произвольного поста.",
+      Markup.inlineKeyboard([
+        ...channels.map((channel, index) => [
+          Markup.button.callback(
+            `${channel.title} — ${channel.chatId}`,
+            `post:channel:${index}`,
+          ),
+        ]),
+        ...(channels.length > 1
+          ? [[Markup.button.callback("Во все каналы", "post:channel:all")]]
+          : []),
+      ]),
+    );
+  }
+
+  private async selectPostChannel(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const selected = data.replace("post:channel:", "");
+    const channels = this.getPostingChannels(config);
+    const selectedChannels =
+      selected === "all" ? channels : [channels[Number(selected)]].filter(Boolean);
+
+    if (!selectedChannels.length) {
+      await ctx.reply("Канал не найден в настройках бота.");
+      return;
+    }
+
+    this.states.set(this.stateKey(config, ctx.from.id), {
+      step: "post_custom_message",
+      postChannelChatIds: selectedChannels.map((channel) => channel.chatId),
+    });
+    await ctx.reply(
+      "Отправьте следующим сообщением текст, фото, документ, видео или анимацию — бот скопирует это в выбранные каналы.",
+      await this.createMainKeyboard(config),
+    );
+  }
+
+  private async onPostContent(config: TelegramBot, ctx: Context) {
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const key = this.stateKey(config, ctx.from.id);
+    const state = this.states.get(key);
+
+    if (state?.step !== "post_custom_message" || !state.postChannelChatIds?.length) {
+      return;
+    }
+
+    const message = ctx.message as { message_id?: number } | undefined;
+    if (!ctx.chat?.id || !message?.message_id) {
+      await ctx.reply("Не удалось прочитать сообщение для постинга.");
+      return;
+    }
+
+    const failed: string[] = [];
+    for (const channelChatId of state.postChannelChatIds) {
+      try {
+        await ctx.telegram.copyMessage(
+          channelChatId,
+          ctx.chat.id,
+          message.message_id,
+        );
+      } catch (error) {
+        failed.push(
+          `${channelChatId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
+    this.states.delete(key);
+    await ctx.reply(
+      failed.length
+        ? `Пост отправлен не во все каналы:\n${failed.join("\n")}`
+        : "Пост отправлен в выбранные каналы.",
+      await this.createMainKeyboard(config),
+    );
+  }
+
   private async checkToken(token: string, username: string) {
     const me = await new Telegraf(token).telegram.getMe().catch(() => {
       throw new BadRequestException("BOT_TOKEN не принят Telegram");
@@ -1097,9 +1285,7 @@ export class TelegramBotRegistryService
 
   private createExchangeKeyboard(config: TelegramBot) {
     return config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
-      ? Markup.inlineKeyboard([
-          [Markup.button.callback("Создать обмен", "create:begin")],
-        ])
+      ? Markup.keyboard([["Создать QR", "Отправить посты"]]).resize()
       : undefined;
   }
 
@@ -1120,11 +1306,59 @@ export class TelegramBotRegistryService
   }
 
   private async createMainKeyboard(config: TelegramBot) {
+    const rows: string[][] = [];
+
+    if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR) {
+      rows.push(["Создать QR"]);
+    }
+
+    if (this.isPostingBot(config)) {
+      const lastRow = rows[rows.length - 1] || [];
+      if (lastRow.length < 2) {
+        lastRow.push("Отправить посты");
+        if (!rows.length) rows.push(lastRow);
+      } else {
+        rows.push(["Отправить посты"]);
+      }
+    }
+
+    if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_BALANCES) {
+      rows.push(["Проверить балансы"]);
+    }
+
+    if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES) {
+      rows.push(["Сгенерировать список имен"]);
+    }
+
+    return rows.length ? Markup.keyboard(rows).resize() : undefined;
+  }
+
+  private isPostingBot(config: Pick<TelegramBot, "functionality">) {
     return (
-      this.createExchangeKeyboard(config) ||
-      (await this.createBalancesKeyboard(config)) ||
-      (await this.createThaiNamesKeyboard(config))
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.CHANNEL_POSTING ||
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
     );
+  }
+
+  private getPostingChannels(
+    config: Pick<TelegramBot, "channelConfigs">,
+  ): Array<{ title: string; chatId: string }> {
+    return Array.isArray(config.channelConfigs)
+      ? config.channelConfigs
+          .map((channel) => ({
+            title: String(
+              channel && typeof channel === "object"
+                ? (channel as Record<string, unknown>).title || ""
+                : "",
+            ).trim(),
+            chatId: this.normalizeTelegramChannelId(
+              channel && typeof channel === "object"
+                ? (channel as Record<string, unknown>).chatId
+                : "",
+            ),
+          }))
+          .filter((channel) => channel.title && channel.chatId)
+      : [];
   }
 
   private async checkBalances(config: TelegramBot, ctx: Context) {

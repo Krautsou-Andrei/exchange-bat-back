@@ -23,6 +23,7 @@ export type TelegramPostInput = {
   intervalHours?: number | string | null;
   timeZone?: string | null;
   isActive?: boolean;
+  createButtonForPost?: boolean;
 };
 
 type ChannelConfig = { title: string; chatId: string };
@@ -159,7 +160,12 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
         nextRunAt: { lte: now },
         bot: {
           isActive: true,
-          functionality: TELEGRAM_BOT_FUNCTIONALITY.CHANNEL_POSTING,
+          functionality: {
+            in: [
+              TELEGRAM_BOT_FUNCTIONALITY.CHANNEL_POSTING,
+              TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR,
+            ],
+          },
         },
       },
       include: { bot: true },
@@ -253,8 +259,8 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
     if (!channelChatId) throw new BadRequestException("Channel is required");
 
     const bot = await this.prisma.telegramBot.findUnique({ where: { id: botId } });
-    if (!bot || bot.functionality !== TELEGRAM_BOT_FUNCTIONALITY.CHANNEL_POSTING) {
-      throw new BadRequestException("Select a channel posting bot");
+    if (!bot || !this.isPostingBotFunctionality(bot.functionality)) {
+      throw new BadRequestException("Select a QR or channel posting bot");
     }
     const channels = this.parseChannels(bot.channelConfigs);
     if (!channels.some((channel) => channel.chatId === channelChatId)) {
@@ -284,6 +290,10 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
           : current?.intervalHours || null,
       timeZone: String(input.timeZone || current?.timeZone || "UTC+7"),
       isActive: this.normalizeBoolean(input.isActive, current?.isActive ?? true),
+      createButtonForPost: this.normalizeBoolean(
+        input.createButtonForPost,
+        current?.createButtonForPost ?? false,
+      ),
     };
 
     if (!data.title) throw new BadRequestException("Title is required");
@@ -465,6 +475,13 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
     if (value === undefined || value === null || value === "") return fallback;
     if (typeof value === "boolean") return value;
     return String(value).toLowerCase() === "true";
+  }
+
+  private isPostingBotFunctionality(functionality: TELEGRAM_BOT_FUNCTIONALITY) {
+    return (
+      functionality === TELEGRAM_BOT_FUNCTIONALITY.CHANNEL_POSTING ||
+      functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    );
   }
 
   private validateImage(file?: Express.Multer.File) {
