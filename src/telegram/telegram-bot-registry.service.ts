@@ -27,7 +27,10 @@ import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 import { ThaiNameGenerator } from "src/shared/lib/thai-name-generator";
-import { TelegramPostSchedulerService } from "./telegram-post-scheduler.service";
+import {
+  TelegramPostInlineButton,
+  TelegramPostSchedulerService,
+} from "./telegram-post-scheduler.service";
 
 type Wizard = {
   step:
@@ -39,7 +42,8 @@ type Wizard = {
     | "editTo"
     | "creating"
     | "thai_count"
-    | "post_custom_message";
+    | "post_custom_message"
+    | "post_custom_button";
   userId?: string;
   rateId?: string;
   fromCurrency?: string;
@@ -51,6 +55,8 @@ type Wizard = {
   rate?: string;
   amountMode?: "from" | "to";
   postChannelChatIds?: string[];
+  postSourceChatId?: number | string;
+  postSourceMessageId?: number;
 };
 
 @Injectable()
@@ -192,6 +198,15 @@ export class TelegramBotRegistryService
       bot.command("posts", (ctx) => this.showPostMenu(config, ctx));
       bot.hears("Отправить посты", (ctx) => this.showPostMenu(config, ctx));
       bot.action(/^post:send:(.+)$/, (ctx) => this.sendSavedPost(config, ctx));
+      bot.action(/^post:confirm:(.+)$/, (ctx) =>
+        this.confirmSavedPost(config, ctx),
+      );
+      bot.action(/^post:button:(app|bot|none):(.+)$/, (ctx) =>
+        this.sendSavedPostWithButton(config, ctx),
+      );
+      bot.action(/^post:custom-button:(app|bot|none)$/, (ctx) =>
+        this.sendCustomPostWithButton(config, ctx),
+      );
       bot.action("post:custom", (ctx) => this.showPostChannels(config, ctx));
       bot.action(/^post:channel:(.+)$/, (ctx) =>
         this.selectPostChannel(config, ctx),
@@ -415,6 +430,8 @@ export class TelegramBotRegistryService
       await this.onPostContent(config, ctx);
       return;
     }
+
+    if (state?.step === "post_custom_button") return;
 
     if (
       !state ||
@@ -903,18 +920,93 @@ export class TelegramBotRegistryService
     if (!ctx.from || !(await this.allowed(config, ctx))) return;
     const data = (ctx.callbackQuery as { data?: string }).data || "";
     const postId = data.replace("post:send:", "");
-    const post = await this.prisma.telegramPost.findUnique({
-      where: { id: postId },
-      select: { botId: true, createButtonForPost: true },
-    });
 
-    if (!post || post.botId !== config.id || !post.createButtonForPost) {
-      await ctx.reply("Пост недоступен для отправки из этого бота.");
+    await this.showSavedPostPreview(config, ctx, postId);
+  }
+
+  private async showSavedPostPreview(
+    config: TelegramBot,
+    ctx: Context,
+    postId: string,
+  ) {
+    try {
+      const preview = await this.telegramPostScheduler.preview(postId);
+
+      if (preview.botId !== config.id || !preview.createButtonForPost) {
+        await ctx.reply("Пост недоступен для отправки из этого бота.");
+        return;
+      }
+
+      await ctx.reply(
+        [
+          "<b>Будет отправлен пост</b>",
+          `Название: <b>${this.escapeHtml(preview.title)}</b>`,
+          `Канал: <b>${this.escapeHtml(preview.channelTitle)}</b>`,
+          `Chat ID: <code>${this.escapeHtml(preview.channelChatId)}</code>`,
+          preview.hasImage ? "Картинка: прикреплена" : "Картинка: нет",
+          "",
+          "<b>Текст поста</b>",
+          preview.text,
+        ].join("\n"),
+        {
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                {
+                  text: "Отправить пост в канал",
+                  callback_data: `post:confirm:${postId}`,
+                },
+              ],
+            ],
+          },
+        },
+      );
+    } catch (error) {
+      await ctx.reply(
+        `Не удалось подготовить пост: ${this.getSafeErrorMessage(error)}`,
+        await this.createMainKeyboard(config),
+      );
+    }
+  }
+
+  private async confirmSavedPost(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const postId = data.replace("post:confirm:", "");
+
+    await ctx.reply(
+      "Выберите, какую кнопку прикрепить к посту.",
+      this.createPostButtonChoiceKeyboard((buttonType) =>
+        `post:button:${buttonType}:${postId}`,
+      ),
+    );
+  }
+
+  private async sendSavedPostWithButton(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const match = data.match(/^post:button:(app|bot|none):(.+)$/);
+    const buttonType = match?.[1] as "app" | "bot" | "none" | undefined;
+    const postId = match?.[2];
+
+    if (!buttonType || !postId) {
+      await ctx.reply("Не удалось определить вариант отправки поста.");
       return;
     }
 
     try {
-      await this.telegramPostScheduler.sendNow(postId);
+      const preview = await this.telegramPostScheduler.preview(postId);
+      if (preview.botId !== config.id || !preview.createButtonForPost) {
+        await ctx.reply("Пост недоступен для отправки из этого бота.");
+        return;
+      }
+      await this.telegramPostScheduler.sendNow(
+        postId,
+        this.createPostInlineButton(config, buttonType),
+      );
       await ctx.reply(
         "Пост отправлен в выбранный канал.",
         await this.createMainKeyboard(config),
@@ -925,6 +1017,58 @@ export class TelegramBotRegistryService
         await this.createMainKeyboard(config),
       );
     }
+  }
+
+  private createPostInlineButton(
+    config: TelegramBot,
+    buttonType: "app" | "bot" | "none",
+  ): TelegramPostInlineButton | undefined {
+    if (buttonType === "none") return undefined;
+
+    if (buttonType === "app") {
+      const url = this.resolveMiniAppUrl(config);
+      if (!url) {
+        throw new BadRequestException("TELEGRAM_MINI_APP_URL не задан");
+      }
+      return { text: "Перейти в приложение", url };
+    }
+
+    const url = this.resolveTelegramBotUrl(config);
+    if (!url) {
+      throw new BadRequestException("TELEGRAM_BOT_URL не задан");
+    }
+    return { text: "Перейти в Telegram бот", url };
+  }
+
+  private createPostButtonChoiceKeyboard(
+    getCallbackData: (buttonType: "app" | "bot" | "none") => string,
+  ) {
+    return Markup.inlineKeyboard([
+      [
+        Markup.button.callback(
+          "Перейти в приложение",
+          getCallbackData("app"),
+        ),
+      ],
+      [
+        Markup.button.callback(
+          "Перейти в Telegram бот",
+          getCallbackData("bot"),
+        ),
+      ],
+      [
+        Markup.button.callback(
+          "Отправить без кнопки",
+          getCallbackData("none"),
+        ),
+      ],
+    ]);
+  }
+
+  private createPostInlineReplyMarkup(button?: TelegramPostInlineButton) {
+    return button
+      ? { inline_keyboard: [[{ text: button.text, url: button.url }]] }
+      : undefined;
   }
 
   private async showPostChannels(config: TelegramBot, ctx: Context) {
@@ -992,13 +1136,66 @@ export class TelegramBotRegistryService
       return;
     }
 
+    this.states.set(key, {
+      ...state,
+      step: "post_custom_button",
+      postSourceChatId: ctx.chat.id,
+      postSourceMessageId: message.message_id,
+    });
+    await ctx.reply(
+      "Выберите, какую кнопку прикрепить к произвольному посту.",
+      this.createPostButtonChoiceKeyboard(
+        (buttonType) => `post:custom-button:${buttonType}`,
+      ),
+    );
+  }
+
+  private async sendCustomPostWithButton(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const match = data.match(/^post:custom-button:(app|bot|none)$/);
+    const buttonType = match?.[1] as "app" | "bot" | "none" | undefined;
+    const key = this.stateKey(config, ctx.from.id);
+    const state = this.states.get(key);
+
+    if (
+      !buttonType ||
+      state?.step !== "post_custom_button" ||
+      !state.postChannelChatIds?.length ||
+      !state.postSourceChatId ||
+      !state.postSourceMessageId
+    ) {
+      await ctx.reply(
+        "Сначала выберите каналы и отправьте произвольный пост боту.",
+        await this.createMainKeyboard(config),
+      );
+      return;
+    }
+
+    let replyMarkup:
+      | { inline_keyboard: Array<Array<{ text: string; url: string }>> }
+      | undefined;
+    try {
+      replyMarkup = this.createPostInlineReplyMarkup(
+        this.createPostInlineButton(config, buttonType),
+      );
+    } catch (error) {
+      await ctx.reply(
+        `Не удалось подготовить кнопку: ${this.getSafeErrorMessage(error)}`,
+        await this.createMainKeyboard(config),
+      );
+      return;
+    }
+
     const failed: string[] = [];
     for (const channelChatId of state.postChannelChatIds) {
       try {
         await ctx.telegram.copyMessage(
           channelChatId,
-          ctx.chat.id,
-          message.message_id,
+          state.postSourceChatId,
+          state.postSourceMessageId,
+          replyMarkup ? { reply_markup: replyMarkup } : undefined,
         );
       } catch (error) {
         failed.push(
@@ -1371,6 +1568,31 @@ export class TelegramBotRegistryService
           }))
           .filter((channel) => channel.title && channel.chatId)
       : [];
+  }
+
+  private resolveMiniAppUrl(config: Pick<TelegramBot, "appUrl">) {
+    return (
+      process.env.TELEGRAM_MINI_APP_URL?.trim() ||
+      config.appUrl?.trim() ||
+      ""
+    );
+  }
+
+  private resolveTelegramBotUrl(config: Pick<TelegramBot, "botUsername">) {
+    return (
+      process.env.TELEGRAM_BOT_URL?.trim() ||
+      (config.botUsername
+        ? `https://t.me/${config.botUsername.replace(/^@/, "")}`
+        : "")
+    );
+  }
+
+  private escapeHtml(value: unknown) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 
   private async checkBalances(config: TelegramBot, ctx: Context) {

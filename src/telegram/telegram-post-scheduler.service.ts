@@ -34,6 +34,10 @@ export type TelegramPostInput = {
 };
 
 type ChannelConfig = { title: string; chatId: string };
+export type TelegramPostInlineButton = {
+  text: string;
+  url: string;
+};
 type TelegramPostScheduleSource = {
   scheduleType: string;
   weekdays: number[];
@@ -132,14 +136,14 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
     );
   }
 
-  async sendNow(id: string) {
+  async sendNow(id: string, button?: TelegramPostInlineButton) {
     const post = await this.prisma.telegramPost.findUnique({
       where: { id },
       include: { bot: true },
     });
     if (!post) throw new NotFoundException("Post was not found");
 
-    await this.sendPost(post);
+    await this.sendPost(post, button);
     return this.toResponse(
       await this.prisma.telegramPost.update({
         where: { id },
@@ -157,6 +161,28 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
     return {
       buffer: post.image,
       mimeType: post.imageMimeType || "image/jpeg",
+    };
+  }
+
+  async preview(id: string) {
+    const post = await this.prisma.telegramPost.findUnique({
+      where: { id },
+      include: { bot: true },
+    });
+    if (!post) throw new NotFoundException("Post was not found");
+    const channels = this.parseChannels(post.bot.channelConfigs);
+    const channelChatId = this.normalizeTelegramChannelId(post.channelChatId);
+    const channel = channels.find((item) => item.chatId === channelChatId);
+
+    return {
+      id: post.id,
+      title: post.title,
+      channelTitle: channel?.title || post.channelChatId,
+      channelChatId,
+      text: await this.renderPostText(post),
+      hasImage: Boolean(post.image),
+      botId: post.botId,
+      createButtonForPost: post.createButtonForPost,
     };
   }
 
@@ -208,6 +234,7 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
     post: TelegramPost & {
       bot: { botToken: string; channelConfigs: Prisma.JsonValue | null };
     },
+    button?: TelegramPostInlineButton,
   ) {
     const channels = this.parseChannels(post.bot.channelConfigs);
     const postChannelChatId = this.normalizeTelegramChannelId(
@@ -221,6 +248,7 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
     }
 
     const bot = new Telegraf(this.secretCrypto.decrypt(post.bot.botToken)!);
+    const replyMarkup = this.buildPostReplyMarkup(button);
     try {
       const text = await this.renderPostText(post);
 
@@ -233,16 +261,19 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
           await bot.telegram.sendPhoto(channel.chatId, photo, {
             caption: text,
             parse_mode: "HTML",
+            ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
           });
         } else {
           await bot.telegram.sendPhoto(channel.chatId, photo);
           await bot.telegram.sendMessage(channel.chatId, text, {
             parse_mode: "HTML",
+            ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
           });
         }
       } else {
         await bot.telegram.sendMessage(channel.chatId, text, {
           parse_mode: "HTML",
+          ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
         });
       }
     } catch (error) {
@@ -507,6 +538,14 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
       post.text,
       buildExchangeRatePostValues(rates),
     );
+  }
+
+  private buildPostReplyMarkup(button?: TelegramPostInlineButton) {
+    if (!button?.text || !button.url) return undefined;
+
+    return {
+      inline_keyboard: [[{ text: button.text, url: button.url }]],
+    };
   }
 
   private isPostingBotFunctionality(functionality: TELEGRAM_BOT_FUNCTIONALITY) {
