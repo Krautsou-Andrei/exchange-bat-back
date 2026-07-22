@@ -75,6 +75,9 @@ const RATE_PERCENT_LABELS: Record<RatePercentSetting, string> = {
 @Update()
 @Injectable()
 export class TelegramUpdate implements OnModuleInit {
+  private readonly actionLocks = new Map<string, number>();
+  private readonly actionLockTtlMs = 60_000;
+
   constructor(
     @InjectBot() private readonly bot: Telegraf<Context>,
     private readonly authService: AuthService,
@@ -191,6 +194,44 @@ export class TelegramUpdate implements OnModuleInit {
         disable_web_page_preview: true,
       } as any,
     );
+  }
+
+  private async answerCallbackQuerySafe(ctx: Context, text?: string) {
+    if (!ctx.callbackQuery) return;
+
+    try {
+      await ctx.answerCbQuery(text);
+    } catch {
+      // Callback queries can expire or be unavailable for non-callback updates.
+    }
+  }
+
+  private acquireActionLock(key: string) {
+    const now = Date.now();
+
+    for (const [lockKey, expiresAt] of this.actionLocks.entries()) {
+      if (expiresAt <= now) {
+        this.actionLocks.delete(lockKey);
+      }
+    }
+
+    const current = this.actionLocks.get(key);
+    if (current && current > now) {
+      return false;
+    }
+
+    this.actionLocks.set(key, now + this.actionLockTtlMs);
+    return true;
+  }
+
+  private getCallbackActionLockKey(ctx: Context, fallback: string) {
+    const callbackQuery = ctx.callbackQuery as any;
+    const message = callbackQuery?.message;
+    const chatId = message?.chat?.id || ctx.chat?.id || "unknown-chat";
+    const messageId = message?.message_id || "unknown-message";
+    const data = callbackQuery?.data || fallback;
+
+    return `callback:${chatId}:${messageId}:${data}`;
   }
 
   private async getTelegramLanguage(telegramId: string) {
@@ -312,14 +353,13 @@ export class TelegramUpdate implements OnModuleInit {
 
   @Action("menu_referral")
   async onMenuPlaceholder(@Ctx() ctx: Context) {
-    if ("answerCbQuery" in ctx) {
-      const language = ctx.from
-        ? await this.getTelegramLanguage(ctx.from.id.toString())
-        : undefined;
-      await ctx.answerCbQuery(
-        await this.telegramMessageService.menuActionComingSoon(language),
-      );
-    }
+    const language = ctx.from
+      ? await this.getTelegramLanguage(ctx.from.id.toString())
+      : undefined;
+    await this.answerCallbackQuerySafe(
+      ctx,
+      await this.telegramMessageService.menuActionComingSoon(language),
+    );
   }
 
   @Action("menu_requests")
@@ -334,7 +374,7 @@ export class TelegramUpdate implements OnModuleInit {
       user.telegramLanguage,
     );
 
-    await ctx.answerCbQuery?.();
+    await this.answerCallbackQuerySafe(ctx);
     await this.supportChatService.sendAdminQuickReply(user.id, text);
   }
 
@@ -347,7 +387,7 @@ export class TelegramUpdate implements OnModuleInit {
       ctx.from.username,
     );
 
-    await ctx.answerCbQuery?.();
+    await this.answerCallbackQuerySafe(ctx);
     await this.supportChatService.sendAdminQuickReply(
       user.id,
       await this.buildAboutText(user.telegramLanguage),
@@ -363,7 +403,7 @@ export class TelegramUpdate implements OnModuleInit {
       ctx.from.username,
     );
 
-    await ctx.answerCbQuery?.();
+    await this.answerCallbackQuerySafe(ctx);
     const text = await this.buildExchangeRatesText(user.telegramLanguage);
     const topicText = await this.buildExchangeRatesTopicText(
       user.id,
@@ -795,7 +835,7 @@ export class TelegramUpdate implements OnModuleInit {
       ctx.from.id.toString(),
     );
 
-    await ctx.answerCbQuery?.();
+    await this.answerCallbackQuerySafe(ctx);
     await ctx.reply(
       await this.telegramMessageService.renderTemplate(
         "LANGUAGE_SELECT",
@@ -825,7 +865,8 @@ export class TelegramUpdate implements OnModuleInit {
       data: { telegramLanguage: nextLanguage },
     });
 
-    await ctx.answerCbQuery?.(
+    await this.answerCallbackQuerySafe(
+      ctx,
       await this.telegramMessageService.languageChanged(nextLanguage),
     );
 
@@ -857,8 +898,19 @@ export class TelegramUpdate implements OnModuleInit {
   async onSupportQuickReply(@Ctx() ctx: Context) {
     const callbackQuery = ctx.callbackQuery as any;
     const message = callbackQuery?.message;
+    const callbackData = callbackQuery?.data || "";
+    const actionLockKey = this.getCallbackActionLockKey(
+      ctx,
+      callbackData || "support_quick_reply",
+    );
+
+    if (!this.acquireActionLock(actionLockKey)) {
+      await this.answerCallbackQuerySafe(ctx, "Уже выполняется");
+      return;
+    }
+
     const [, action, userIdFromCallback] =
-      callbackQuery?.data?.match(
+      callbackData.match(
         /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/,
       ) || [];
     const quickReplyAction = action as
@@ -886,17 +938,20 @@ export class TelegramUpdate implements OnModuleInit {
         ctx.from.id.toString(),
       ))
     ) {
-      await ctx.answerCbQuery?.("Недостаточно прав");
+      await this.answerCallbackQuerySafe(ctx, "Недостаточно прав");
       return;
     }
 
     if (!adminChatId || !quickReplyAction) {
-      await ctx.answerCbQuery?.("Админский чат не настроен");
+      await this.answerCallbackQuerySafe(ctx, "Админский чат не настроен");
       return;
     }
 
     if (!(chatId === adminChatId && messageThreadId) && !userIdFromCallback) {
-      await ctx.answerCbQuery?.("Откройте топик пользователя в админском чате");
+      await this.answerCallbackQuerySafe(
+        ctx,
+        "Откройте топик пользователя в админском чате",
+      );
       return;
     }
 
@@ -916,7 +971,7 @@ export class TelegramUpdate implements OnModuleInit {
     });
 
     if (!topic) {
-      await ctx.answerCbQuery?.("Топик пользователя не найден");
+      await this.answerCallbackQuerySafe(ctx, "Топик пользователя не найден");
       return;
     }
 
@@ -928,7 +983,7 @@ export class TelegramUpdate implements OnModuleInit {
     if (quickReplyAction === "CANCEL") {
       await this.exchangeService.cancelLatestExchangeForUser(topic.userId);
       await this.removeActionButtons(ctx);
-      await ctx.answerCbQuery?.("Обмен отменён");
+      await this.answerCallbackQuerySafe(ctx, "Обмен отменён");
       return;
     }
 
@@ -942,7 +997,7 @@ export class TelegramUpdate implements OnModuleInit {
         await this.sendQrAdminNotice(topic.userId, true);
       } catch (error) {
         await this.sendQrAdminNotice(topic.userId, false, error);
-        await ctx.answerCbQuery?.("Не удалось отправить QR");
+        await this.answerCallbackQuerySafe(ctx, "Не удалось отправить QR");
         return;
       }
     } else {
@@ -977,7 +1032,7 @@ export class TelegramUpdate implements OnModuleInit {
       await this.markLatestExchangeOk(topic.userId);
       await this.removeQrButton(ctx);
     }
-    await ctx.answerCbQuery?.("Отправлено");
+    await this.answerCallbackQuerySafe(ctx, "Отправлено");
   }
 
   private async sendQrAdminNotice(
@@ -1008,7 +1063,9 @@ export class TelegramUpdate implements OnModuleInit {
   }
 
   private async removeActionButtons(ctx: Context) {
-    await ctx.editMessageReplyMarkup({ inline_keyboard: [] });
+    await ctx
+      .editMessageReplyMarkup({ inline_keyboard: [] })
+      .catch(() => undefined);
   }
 
   private async removeQrButton(ctx: Context) {
@@ -1030,7 +1087,9 @@ export class TelegramUpdate implements OnModuleInit {
       )
       .filter((row) => row.length > 0);
 
-    await ctx.editMessageReplyMarkup({ inline_keyboard: newKeyboard });
+    await ctx
+      .editMessageReplyMarkup({ inline_keyboard: newKeyboard })
+      .catch(() => undefined);
   }
 
   private async markLatestExchangeWaitReceipt(userId: string) {
@@ -1137,7 +1196,7 @@ export class TelegramUpdate implements OnModuleInit {
   @Action("admin_stats_day")
   async statisticsDay(@Ctx() ctx: Context) {
     if (!(await this.canViewStatistics(ctx))) return;
-    await ctx.answerCbQuery?.();
+    await this.answerCallbackQuerySafe(ctx);
     await this.sendStatisticsReport(ctx, 1, "за сутки");
   }
 
@@ -1150,7 +1209,7 @@ export class TelegramUpdate implements OnModuleInit {
   @Action("admin_stats_period")
   async statisticsPeriod(@Ctx() ctx: Context) {
     if (!(await this.canViewStatistics(ctx))) return;
-    await ctx.answerCbQuery?.();
+    await this.answerCallbackQuerySafe(ctx);
     await this.sendStatisticsPeriodMenu(ctx);
   }
 
@@ -1187,7 +1246,7 @@ export class TelegramUpdate implements OnModuleInit {
     const selected = ranges[range];
 
     if (!selected) return;
-    await ctx.answerCbQuery?.();
+    await this.answerCallbackQuerySafe(ctx);
     await this.sendStatisticsReport(ctx, selected.days, selected.label);
   }
 
@@ -1200,7 +1259,7 @@ export class TelegramUpdate implements OnModuleInit {
       role === ADMIN_ROLES.ADMIN || role === ADMIN_ROLES.SUPER_ADMIN;
 
     if (!allowed) {
-      await ctx.answerCbQuery?.("Недостаточно прав").catch(() => undefined);
+      await this.answerCallbackQuerySafe(ctx, "Недостаточно прав");
     }
 
     return allowed;
@@ -1372,21 +1431,21 @@ export class TelegramUpdate implements OnModuleInit {
   @Action("admin_rates:menu")
   async adminRatesMenu(@Ctx() ctx: Context) {
     if (!(await this.canEditRateSettings(ctx))) return;
-    await ctx.answerCbQuery?.();
+    await this.answerCallbackQuerySafe(ctx);
     await this.sendRateRootMenu(ctx);
   }
 
   @Action("admin_rates:admin")
   async adminRatesAdminMenu(@Ctx() ctx: Context) {
     if (!(await this.canEditRateSettings(ctx))) return;
-    await ctx.answerCbQuery?.();
+    await this.answerCallbackQuerySafe(ctx);
     await this.sendAdminPanelMenu(ctx);
   }
 
   @Action("admin_rates:sync")
   async adminRatesSync(@Ctx() ctx: Context) {
     if (!(await this.canEditRateSettings(ctx))) return;
-    await ctx.answerCbQuery?.("Обновляю курсы...");
+    await this.answerCallbackQuerySafe(ctx, "Обновляю курсы...");
 
     try {
       const result = await this.rateAutoUpdateService.updateAllExchangeRates();
@@ -1419,7 +1478,7 @@ export class TelegramUpdate implements OnModuleInit {
   @Action("admin_rates:formulas")
   async adminRatesFormulas(@Ctx() ctx: Context) {
     if (!(await this.canEditRateSettings(ctx))) return;
-    await ctx.answerCbQuery?.();
+    await this.answerCallbackQuerySafe(ctx);
     await this.sendRateSettingsMenu(ctx);
   }
 
@@ -1430,7 +1489,7 @@ export class TelegramUpdate implements OnModuleInit {
       (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
     const page = Number(data.replace("admin_rates:pairs:", "")) || 1;
 
-    await ctx.answerCbQuery?.();
+    await this.answerCallbackQuerySafe(ctx);
     await this.sendRatePairsMenu(ctx, page);
   }
 
@@ -1445,7 +1504,7 @@ export class TelegramUpdate implements OnModuleInit {
 
     ctx.session = ctx.session || {};
     ctx.session.ratePairId = pair.id;
-    await ctx.answerCbQuery?.();
+    await this.answerCallbackQuerySafe(ctx);
     await this.sendOrEditRateMessage(
       ctx,
       [
@@ -1487,7 +1546,7 @@ export class TelegramUpdate implements OnModuleInit {
 
     ctx.session = ctx.session || {};
     ctx.session.rateEditKey = key;
-    await ctx.answerCbQuery?.();
+    await this.answerCallbackQuerySafe(ctx);
     await this.sendOrEditRateMessage(
       ctx,
       [
@@ -1985,7 +2044,7 @@ export class TelegramUpdate implements OnModuleInit {
     );
 
     if (!allowed) {
-      await ctx.answerCbQuery?.("Недостаточно прав").catch(() => undefined);
+      await this.answerCallbackQuerySafe(ctx, "Недостаточно прав");
     }
 
     return allowed;
