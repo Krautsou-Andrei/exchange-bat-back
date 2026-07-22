@@ -529,6 +529,13 @@ export class TelegramButtonService {
       ],
       [
         await this.getCallbackButton(
+          "ADMIN_RATE_VEXO_MARGIN",
+          "admin_rates:edit:vexoMarginPercent",
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
           "ADMIN_RATE_REVERSE_DISCOUNT",
           "admin_rates:edit:reverseDiscountPercent",
           language,

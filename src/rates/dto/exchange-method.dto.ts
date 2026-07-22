@@ -13,6 +13,7 @@ export const EXCHANGE_METHOD_ICONS = [
   "cash",
   "delivery",
   "atm",
+  "qr_payment",
   "qr",
 ] as const;
 

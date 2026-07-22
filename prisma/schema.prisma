@@ -178,11 +178,13 @@ model DiditConfig {
   cbrMarginPercent                Float    @default(2)
   binanceCostMarkupPercent        Float    @default(0.25)
   binanceMarginPercent            Float    @default(2)
+  vexoMarginPercent               Float    @default(4)
   reverseDiscountPercent          Float    @default(15)
   rubThbMethodDelta               Float    @default(0.03)
   usdThbMethodDelta               Float    @default(-0.3)
   lastCbrUsdRubRate               Float?
   lastBinanceUsdtThbRate          Float?
+  lastVexoUsdtVndRate             Float?
   createdAt                       DateTime @default(now())
   updatedAt                       DateTime @updatedAt
 }

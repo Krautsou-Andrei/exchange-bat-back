@@ -82,6 +82,12 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     textEn: "Binance margin",
     url: "",
   },
+  ADMIN_RATE_VEXO_MARGIN: {
+    label: "Курсы: Vexo VND маржа",
+    text: "VND маржа",
+    textEn: "VND margin",
+    url: "",
+  },
   ADMIN_RATE_REVERSE_DISCOUNT: {
     label: "Курсы: скидка обратных направлений",
     text: "Минус обратных курсов",

@@ -811,6 +811,7 @@ export class AdminService {
         cbrMarginPercent: 2,
         binanceCostMarkupPercent: 0.25,
         binanceMarginPercent: 2,
+        vexoMarginPercent: 4,
         reverseDiscountPercent: 15,
         rubThbMethodDelta: 0.03,
         usdThbMethodDelta: -0.3,
@@ -855,6 +856,7 @@ export class AdminService {
     cbrMarginPercent?: number | string | null;
     binanceCostMarkupPercent?: number | string | null;
     binanceMarginPercent?: number | string | null;
+    vexoMarginPercent?: number | string | null;
     reverseDiscountPercent?: number | string | null;
     rubThbMethodDelta?: number | string | null;
     usdThbMethodDelta?: number | string | null;
@@ -930,6 +932,10 @@ export class AdminService {
     const binanceMarginPercent = hasBinanceMarginPercent
       ? this.normalizePercent(dto.binanceMarginPercent, 2)
       : 2;
+    const hasVexoMarginPercent = dto.vexoMarginPercent !== undefined;
+    const vexoMarginPercent = hasVexoMarginPercent
+      ? this.normalizePercent(dto.vexoMarginPercent, 4)
+      : 4;
     const hasReverseDiscountPercent =
       dto.reverseDiscountPercent !== undefined;
     const reverseDiscountPercent = hasReverseDiscountPercent
@@ -978,6 +984,7 @@ export class AdminService {
         cbrMarginPercent,
         binanceCostMarkupPercent,
         binanceMarginPercent,
+        vexoMarginPercent,
         reverseDiscountPercent,
         rubThbMethodDelta,
         usdThbMethodDelta,
@@ -1028,6 +1035,7 @@ export class AdminService {
           ? { binanceCostMarkupPercent }
           : {}),
         ...(hasBinanceMarginPercent ? { binanceMarginPercent } : {}),
+        ...(hasVexoMarginPercent ? { vexoMarginPercent } : {}),
         ...(hasReverseDiscountPercent ? { reverseDiscountPercent } : {}),
         ...(hasRubThbMethodDelta ? { rubThbMethodDelta } : {}),
         ...(hasUsdThbMethodDelta ? { usdThbMethodDelta } : {}),
@@ -1047,10 +1055,12 @@ export class AdminService {
     const {
       lastCbrUsdRubRate: _lastCbrUsdRubRate,
       lastBinanceUsdtThbRate: _lastBinanceUsdtThbRate,
+      lastVexoUsdtVndRate: _lastVexoUsdtVndRate,
       ...safeConfig
     } = config as T & {
       lastCbrUsdRubRate?: number | null;
       lastBinanceUsdtThbRate?: number | null;
+      lastVexoUsdtVndRate?: number | null;
     };
 
     return {
@@ -1095,6 +1105,7 @@ export class AdminService {
       cbrMarginPercent: config.cbrMarginPercent ?? 2,
       binanceCostMarkupPercent: config.binanceCostMarkupPercent ?? 0.25,
       binanceMarginPercent: config.binanceMarginPercent ?? 2,
+      vexoMarginPercent: config.vexoMarginPercent ?? 4,
       reverseDiscountPercent: config.reverseDiscountPercent ?? 15,
       rubThbMethodDelta: config.rubThbMethodDelta ?? 0.03,
       usdThbMethodDelta: config.usdThbMethodDelta ?? -0.3,

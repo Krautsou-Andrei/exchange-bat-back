@@ -828,6 +828,7 @@ export class AdminController {
       cbrMarginPercent?: number | string | null;
       binanceCostMarkupPercent?: number | string | null;
       binanceMarginPercent?: number | string | null;
+      vexoMarginPercent?: number | string | null;
       reverseDiscountPercent?: number | string | null;
       rubThbMethodDelta?: number | string | null;
       usdThbMethodDelta?: number | string | null;
@@ -866,6 +867,7 @@ export class AdminController {
       "cbrMarginPercent",
       "binanceCostMarkupPercent",
       "binanceMarginPercent",
+      "vexoMarginPercent",
       "reverseDiscountPercent",
       "rubThbMethodDelta",
       "usdThbMethodDelta",

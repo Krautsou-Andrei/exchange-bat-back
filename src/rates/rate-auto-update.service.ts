@@ -10,6 +10,7 @@ export type RatePercentSetting =
   | "cbrMarginPercent"
   | "binanceCostMarkupPercent"
   | "binanceMarginPercent"
+  | "vexoMarginPercent"
   | "reverseDiscountPercent"
   | "rubThbMethodDelta"
   | "usdThbMethodDelta";
@@ -19,6 +20,7 @@ const RATE_PERCENT_DEFAULTS: Record<RatePercentSetting, number> = {
   cbrMarginPercent: 2,
   binanceCostMarkupPercent: 0.25,
   binanceMarginPercent: 2,
+  vexoMarginPercent: 4,
   reverseDiscountPercent: 15,
   rubThbMethodDelta: 0.03,
   usdThbMethodDelta: -0.3,
@@ -113,9 +115,10 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
   }
 
   async updateAllExchangeRates() {
-    const [cbrRate, binanceRate, settings] = await Promise.all([
+    const [cbrRate, binanceRate, vexoRate, settings] = await Promise.all([
       this.fetchCbrUsdRub(),
       this.fetchBinanceThUsdtThb(),
+      this.fetchVexoUsdtVnd(),
       this.getRatePercentSettings(),
     ]);
 
@@ -125,14 +128,16 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
         id: "default",
         lastCbrUsdRubRate: cbrRate,
         lastBinanceUsdtThbRate: binanceRate,
+        lastVexoUsdtVndRate: vexoRate,
       },
       update: {
         lastCbrUsdRubRate: cbrRate,
         lastBinanceUsdtThbRate: binanceRate,
+        lastVexoUsdtVndRate: vexoRate,
       },
     });
 
-    return this.applyCalculatedRates(cbrRate, binanceRate, settings);
+    return this.applyCalculatedRates(cbrRate, binanceRate, vexoRate, settings);
   }
 
   async recalculateFromStoredRates() {
@@ -146,20 +151,28 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     ]);
     const cbrRate = config.lastCbrUsdRubRate;
     const binanceRate = config.lastBinanceUsdtThbRate;
+    const vexoRate = config.lastVexoUsdtVndRate;
 
     await this.assertStoredSourceRates();
 
-    return this.applyCalculatedRates(cbrRate!, binanceRate!, settings);
+    return this.applyCalculatedRates(
+      cbrRate!,
+      binanceRate!,
+      vexoRate!,
+      settings,
+    );
   }
 
   private async applyCalculatedRates(
     cbrRate: number,
     binanceRate: number,
+    vexoRate: number,
     settings: Record<RatePercentSetting, number>,
   ) {
     const calculated = this.calculateExchangeRates(
       cbrRate,
       binanceRate,
+      vexoRate,
       settings,
     );
     const [
@@ -169,6 +182,10 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       thbUsdOnlineUpdate,
       rubThbUpdate,
       thbRubUpdate,
+      usdOnlineVndUpdate,
+      vndUsdOnlineUpdate,
+      rubVndUpdate,
+      vndRubUpdate,
     ] = await Promise.all([
       this.ratesService.applyExternalRateUpdate(
         "USD ONLINE",
@@ -205,6 +222,29 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
         "RUB",
         calculated.thbRub,
       ),
+      this.ratesService.applyExternalRateUpdate(
+        "USD ONLINE",
+        "VND",
+        calculated.usdOnlineVnd,
+      ),
+      this.ratesService.applyExternalRateAmountsUpdate(
+        "VND",
+        "USD ONLINE",
+        calculated.vndUsdOnline,
+        1,
+      ),
+      this.ratesService.applyExternalRateAmountsUpdate(
+        "RUB",
+        "VND",
+        1,
+        calculated.rubVnd,
+      ),
+      this.ratesService.applyExternalRateAmountsUpdate(
+        "VND",
+        "RUB",
+        calculated.vndRub,
+        1,
+      ),
     ]);
 
     const pairs = await this.ratesService.getTelegramRatePairs(1, 1000);
@@ -219,6 +259,10 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
         thbUsdOnline: calculated.thbUsdOnline,
         rubThb: calculated.rubThb,
         thbRub: calculated.thbRub,
+        usdOnlineVnd: calculated.usdOnlineVnd,
+        vndUsdOnline: calculated.vndUsdOnline,
+        rubVnd: calculated.rubVnd,
+        vndRub: calculated.vndRub,
       },
       updated: {
         usdOnlineRub: usdOnlineRubUpdate,
@@ -227,6 +271,10 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
         thbUsdOnline: thbUsdOnlineUpdate,
         rubThb: rubThbUpdate,
         thbRub: thbRubUpdate,
+        usdOnlineVnd: usdOnlineVndUpdate,
+        vndUsdOnline: vndUsdOnlineUpdate,
+        rubVnd: rubVndUpdate,
+        vndRub: vndRubUpdate,
       },
       pairs: pairs.data,
     };
@@ -250,6 +298,8 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       binanceMarginPercent:
         config.binanceMarginPercent ??
         RATE_PERCENT_DEFAULTS.binanceMarginPercent,
+      vexoMarginPercent:
+        config.vexoMarginPercent ?? RATE_PERCENT_DEFAULTS.vexoMarginPercent,
       reverseDiscountPercent:
         config.reverseDiscountPercent ??
         RATE_PERCENT_DEFAULTS.reverseDiscountPercent,
@@ -285,7 +335,8 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
 
     if (
       !Number.isFinite(config.lastCbrUsdRubRate) ||
-      !Number.isFinite(config.lastBinanceUsdtThbRate)
+      !Number.isFinite(config.lastBinanceUsdtThbRate) ||
+      !Number.isFinite(config.lastVexoUsdtVndRate)
     ) {
       throw new Error(
         "Нет сохранённых API-курсов. Сначала выполните ручное обновление курсов.",
@@ -308,6 +359,7 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
   private calculateExchangeRates(
     cbrRate: number,
     binanceRate: number,
+    vexoRate: number,
     settings: Record<RatePercentSetting, number>,
   ) {
     const cbrCost = this.roundRate(
@@ -338,11 +390,23 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     const thbRub = this.roundRate(
       this.applyDiscount(rubThb, settings.reverseDiscountPercent),
     );
+    const vexoCost = this.roundRate(vexoRate);
+    const usdOnlineVnd = this.roundRate(
+      this.applyTotalPercent(vexoRate, settings.vexoMarginPercent),
+    );
+    const vndUsdOnline = this.roundRate(
+      this.applyDiscount(usdOnlineVnd, settings.reverseDiscountPercent),
+    );
+    const rubVnd = this.roundRate(usdOnlineVnd / rubUsdOnline);
+    const vndRub = this.roundRate(
+      this.applyDiscount(rubVnd, settings.reverseDiscountPercent),
+    );
 
     return {
       costRates: {
         cbrCost,
         binanceCost,
+        vexoCost,
       },
       rubUsdOnline,
       usdOnlineRub,
@@ -350,6 +414,10 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       thbUsdOnline,
       rubThb,
       thbRub,
+      usdOnlineVnd,
+      vndUsdOnline,
+      rubVnd,
+      vndRub,
     };
   }
 
@@ -441,6 +509,35 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
   private validUsdtThbRate(value: unknown) {
     const numeric = Number(value);
     return Number.isFinite(numeric) && numeric > 20 && numeric < 60;
+  }
+
+  private async fetchVexoUsdtVnd() {
+    const apiKey =
+      process.env.VEXO_RATES_API_KEY ||
+      "2a079120c20fece2bed1a868aaa51d1faec0871542c2b1929421326b3a9255c5";
+    const response = await axios.get(
+      "https://api.vexo-ex-api.online/v1/rates/USDT-VND",
+      {
+        timeout: 15000,
+        headers: {
+          "User-Agent": "Mozilla/5.0",
+          "X-API-Key": apiKey,
+        },
+      },
+    );
+    const rate = Number(response.data?.exchange_rate);
+
+    if (!Number.isFinite(rate) || rate <= 0) {
+      throw new Error("USDT/VND rate was not found in Vexo response");
+    }
+
+    if (response.data?.stale === true) {
+      console.warn("[rates:auto-update] Vexo returned stale USDT/VND rate", {
+        timestamp: response.data?.timestamp,
+      });
+    }
+
+    return rate;
   }
 
   private getLocalDateParts(timeZone: string) {

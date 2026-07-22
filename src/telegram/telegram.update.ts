@@ -67,6 +67,7 @@ const RATE_PERCENT_LABELS: Record<RatePercentSetting, string> = {
   cbrMarginPercent: "ЦБ: маржа",
   binanceCostMarkupPercent: "Binance TH: себестоимость",
   binanceMarginPercent: "Binance TH: маржа",
+  vexoMarginPercent: "Vexo VND: маржа",
   reverseDiscountPercent: "Минус обратных курсов",
   rubThbMethodDelta: "RUB→THB: корректировка банкомат",
   usdThbMethodDelta: "USD→THB: корректировка банкомат",
@@ -1533,7 +1534,7 @@ export class TelegramUpdate implements OnModuleInit {
 
   @Action(
     new RegExp(
-      "^admin_rates:edit:(cbrCostMarkupPercent|cbrMarginPercent|binanceCostMarkupPercent|binanceMarginPercent|reverseDiscountPercent|rubThbMethodDelta|usdThbMethodDelta)$",
+      "^admin_rates:edit:(cbrCostMarkupPercent|cbrMarginPercent|binanceCostMarkupPercent|binanceMarginPercent|vexoMarginPercent|reverseDiscountPercent|rubThbMethodDelta|usdThbMethodDelta)$",
     ),
   )
   async adminRatesEdit(@Ctx() ctx: RateEditContext) {
@@ -2007,6 +2008,9 @@ export class TelegramUpdate implements OnModuleInit {
       )}</code>`,
       `Binance себестоимость: <code>${this.formatRateNumber(
         result.costRates.binanceCost,
+      )}</code>`,
+      `Vexo VND себестоимость: <code>${this.formatRateNumber(
+        result.costRates.vexoCost,
       )}</code>`,
       `RUB→THB банкомат: <code>${this.formatRateNumber(
         result.settings.rubThbMethodDelta,
