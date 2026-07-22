@@ -95,6 +95,7 @@ enum EXCHANGE_API_PROVIDER {
   MEXC
   HTX
   BITGET
+  POLONIEX
 }
 
 model User {

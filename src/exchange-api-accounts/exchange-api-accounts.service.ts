@@ -100,6 +100,8 @@ export class ExchangeApiAccountsService {
           return await this.checkHtxBalance(account);
         case EXCHANGE_API_PROVIDER.BITGET:
           return await this.checkBitgetBalance(account);
+        case EXCHANGE_API_PROVIDER.POLONIEX:
+          return await this.checkPoloniexBalance(account);
         default:
           throw new BadRequestException(
             `Unsupported exchange: ${account.exchangeId}`,
@@ -477,6 +479,36 @@ export class ExchangeApiAccountsService {
     return this.coinReport(account, wallets);
   }
 
+  private async checkPoloniexBalance(
+    account: ExchangeApiAccount,
+  ): Promise<AccountBalanceReport> {
+    const spot = await this.poloniexGet(account, "/accounts/balances", {
+      accountType: "SPOT",
+    }).catch((error) => ({ __error: error }));
+    const wallets: WalletBalance[] = [];
+    const errors: unknown[] = [];
+
+    if (!("__error" in spot)) {
+      const rows = Array.isArray(spot) ? spot : [];
+      const accountBalances = rows.flatMap((row: any) =>
+        String(row?.accountType || "").toUpperCase() === "SPOT"
+          ? this.extractPoloniexCoins(row?.balances || [])
+          : [],
+      );
+      wallets.push(this.walletFromCoins("SPOT", accountBalances));
+    } else {
+      errors.push(spot.__error);
+      wallets.push(this.walletError("SPOT", spot.__error));
+      this.logExchangeApiError(account, spot.__error, "POLONIEX_SPOT");
+    }
+
+    if (!wallets.length && errors.length) {
+      throw errors[0];
+    }
+
+    return this.coinReport(account, wallets);
+  }
+
   private async htxSpotBalance(account: ExchangeApiAccount) {
     return this.htxAccountBalanceByType(account, "spot", "SPOT");
   }
@@ -789,6 +821,65 @@ export class ExchangeApiAccountsService {
     return response.data;
   }
 
+  private async poloniexGet(
+    account: ExchangeApiAccount,
+    path: string,
+    params: Record<string, string>,
+  ) {
+    const timestamp = Date.now().toString();
+    const signedParams = { ...params, signTimestamp: timestamp };
+    const query = Object.keys(signedParams)
+      .sort()
+      .map(
+        (key) =>
+          encodeURIComponent(key) +
+          "=" +
+          encodeURIComponent(signedParams[key]),
+      )
+      .join("&");
+    const payload = ["GET", path, query].join("\n");
+    const signature = createHmac("sha256", this.getApiSecret(account))
+      .update(payload)
+      .digest("base64");
+    const requestPath = query ? `${path}?${query}` : path;
+    const response = await axios.get<Record<string, any> | unknown[]>(
+      this.getBaseUrl(account) + requestPath,
+      {
+        timeout: 15000,
+        headers: {
+          key: this.getApiKey(account),
+          signatureMethod: "HmacSHA256",
+          signatureVersion: "2",
+          signTimestamp: timestamp,
+          signature,
+          "Content-Type": "application/json",
+        },
+      },
+    );
+    this.logRawExchangeApiResponse(
+      account,
+      path,
+      response.data,
+      "POLONIEX",
+      response.status,
+      this.getBaseUrl(account) + requestPath,
+    );
+
+    if (
+      response.data &&
+      typeof response.data === "object" &&
+      !Array.isArray(response.data) &&
+      "code" in response.data
+    ) {
+      const data = response.data as Record<string, any>;
+      throw new BadRequestException(
+        data.message || data.msg || `Poloniex error ${data.code}`,
+      );
+    }
+
+    return response.data;
+  }
+
   private coinReport(
     account: ExchangeApiAccount,
     wallets: WalletBalance[],
@@ -909,6 +1000,19 @@ export class ExchangeApiAccountsService {
           this.toNumber(item.available) +
           this.toNumber(item.frozen) +
           this.toNumber(item.locked),
+      }))
+      .filter((item) => item.coin);
+  }
+
+  private extractPoloniexCoins(source: unknown): CoinAmount[] {
+    if (!Array.isArray(source)) {
+      return [];
+    }
+
+    return source
+      .map((item: any) => ({
+        coin: String(item.currency || item.coin || "USDT").toUpperCase(),
+        amount: this.toNumber(item.available) + this.toNumber(item.hold),
       }))
       .filter((item) => item.coin);
   }
