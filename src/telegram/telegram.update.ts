@@ -49,8 +49,18 @@ type RateEditContext = Context & {
   session?: {
     rateEditKey?: RatePercentSetting;
     ratePairId?: string;
+    rateMenuMessageId?: number;
   };
 };
+
+type TelegramInlineKeyboard = Array<
+  Array<{
+    text: string;
+    callback_data?: string;
+    url?: string;
+    web_app?: { url: string };
+  }>
+>;
 
 const RATE_PERCENT_LABELS: Record<RatePercentSetting, string> = {
   cbrCostMarkupPercent: "ЦБ: себестоимость",
@@ -1366,6 +1376,13 @@ export class TelegramUpdate implements OnModuleInit {
     await this.sendRateRootMenu(ctx);
   }
 
+  @Action("admin_rates:admin")
+  async adminRatesAdminMenu(@Ctx() ctx: Context) {
+    if (!(await this.canEditRateSettings(ctx))) return;
+    await ctx.answerCbQuery?.();
+    await this.sendAdminPanelMenu(ctx);
+  }
+
   @Action("admin_rates:sync")
   async adminRatesSync(@Ctx() ctx: Context) {
     if (!(await this.canEditRateSettings(ctx))) return;
@@ -1373,27 +1390,28 @@ export class TelegramUpdate implements OnModuleInit {
 
     try {
       const result = await this.rateAutoUpdateService.updateAllExchangeRates();
-      await ctx.telegram.sendMessage(
-        ctx.from!.id,
+      await this.sendOrEditRateMessage(
+        ctx,
         this.buildRateUpdateReport(result),
         {
           parse_mode: "HTML",
-          reply_markup: {
-            inline_keyboard:
-              this.withBackButton(
-                await this.telegramButtonService.adminRateRootMenu(
-                  await this.getTelegramLanguage(ctx.from!.id.toString()),
-                ),
-              ),
-          },
+          inlineKeyboard: this.withBackButton(
+            await this.telegramButtonService.adminRateRootMenu(
+              await this.getTelegramLanguage(ctx.from!.id.toString()),
+            ),
+            "admin_rates:admin",
+          ),
         },
       );
     } catch (error) {
-      await ctx.telegram.sendMessage(
-        ctx.from!.id,
+      await this.sendOrEditRateMessage(
+        ctx,
         `Не удалось обновить курсы: ${
           error instanceof Error ? error.message : String(error)
         }`,
+        {
+          inlineKeyboard: this.withBackButton([], "admin_rates:admin"),
+        },
       );
     }
   }
@@ -1428,8 +1446,8 @@ export class TelegramUpdate implements OnModuleInit {
     ctx.session = ctx.session || {};
     ctx.session.ratePairId = pair.id;
     await ctx.answerCbQuery?.();
-    await ctx.telegram.sendMessage(
-      ctx.from!.id,
+    await this.sendOrEditRateMessage(
+      ctx,
       [
         `<b>${pair.fromCurrency} → ${pair.toCurrency}</b>`,
         `Текущий курс: <code>${this.formatRateNumber(
@@ -1447,11 +1465,9 @@ export class TelegramUpdate implements OnModuleInit {
       ].join("\n"),
       {
         parse_mode: "HTML",
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: "← Назад", callback_data: "admin_rates:pairs:1" }],
-          ],
-        },
+        inlineKeyboard: [
+          [{ text: "← Назад", callback_data: "admin_rates:pairs:1" }],
+        ],
       },
     );
   }
@@ -1472,8 +1488,8 @@ export class TelegramUpdate implements OnModuleInit {
     ctx.session = ctx.session || {};
     ctx.session.rateEditKey = key;
     await ctx.answerCbQuery?.();
-    await ctx.telegram.sendMessage(
-      ctx.from!.id,
+    await this.sendOrEditRateMessage(
+      ctx,
       [
         `Текущее значение «${RATE_PERCENT_LABELS[key]}»: <code>${this.formatRateNumber(
           currentValue,
@@ -1484,11 +1500,9 @@ export class TelegramUpdate implements OnModuleInit {
       ].join("\n"),
       {
         parse_mode: "HTML",
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: "← Назад", callback_data: "admin_rates:formulas" }],
-          ],
-        },
+        inlineKeyboard: [
+          [{ text: "← Назад", callback_data: "admin_rates:formulas" }],
+        ],
       },
     );
   }
@@ -1511,9 +1525,23 @@ export class TelegramUpdate implements OnModuleInit {
 
     const value = Number(text.replace(",", "."));
     if (!Number.isFinite(value) || value < -100) {
-      await ctx.telegram.sendMessage(
-        ctx.from.id,
-        "Введите корректное число. Например: 2, 0.25 или -0.3",
+      await this.sendOrEditRateMessage(
+        ctx,
+        [
+          "Введите корректное число.",
+          "",
+          `Текущее значение «${RATE_PERCENT_LABELS[key]}»: <code>${this.formatRateNumber(
+            await this.getCurrentRateSettingValue(key),
+          )}${this.getRateSettingSuffix(key)}</code>`,
+          "",
+          "Например: <code>2</code>, <code>0.25</code> или <code>-0.3</code>",
+        ].join("\n"),
+        {
+          parse_mode: "HTML",
+          inlineKeyboard: [
+            [{ text: "← Назад", callback_data: "admin_rates:formulas" }],
+          ],
+        },
       );
       return true;
     }
@@ -1525,36 +1553,32 @@ export class TelegramUpdate implements OnModuleInit {
         key,
         value,
       );
-      await ctx.telegram.sendMessage(
-        ctx.from.id,
+      await this.sendOrEditRateMessage(
+        ctx,
         this.buildRateUpdateReport(result),
         {
           parse_mode: "HTML",
-          reply_markup: {
-            inline_keyboard:
-              this.withBackButton(
-                await this.telegramButtonService.adminRateSettingsMenu(
-                  await this.getTelegramLanguage(ctx.from.id.toString()),
-                ),
-              ),
-          },
+          inlineKeyboard: this.withBackButton(
+            await this.telegramButtonService.adminRateSettingsMenu(
+              await this.getTelegramLanguage(ctx.from.id.toString()),
+            ),
+            "admin_rates:formulas",
+          ),
         },
       );
     } catch (error) {
-      await ctx.telegram.sendMessage(
-        ctx.from.id,
+      await this.sendOrEditRateMessage(
+        ctx,
         `Не удалось изменить значение: ${
           error instanceof Error ? error.message : String(error)
         }`,
         {
-          reply_markup: {
-            inline_keyboard:
-              this.withBackButton(
-                await this.telegramButtonService.adminRateSettingsMenu(
-                  await this.getTelegramLanguage(ctx.from.id.toString()),
-                ),
-              ),
-          },
+          inlineKeyboard: this.withBackButton(
+            await this.telegramButtonService.adminRateSettingsMenu(
+              await this.getTelegramLanguage(ctx.from.id.toString()),
+            ),
+            "admin_rates:formulas",
+          ),
         },
       );
     }
@@ -1592,8 +1616,8 @@ export class TelegramUpdate implements OnModuleInit {
         methodDelta,
       );
       const summary = await this.rateAutoUpdateService.getCurrentRatesSummary();
-      await ctx.telegram.sendMessage(
-        ctx.from.id,
+      await this.sendOrEditRateMessage(
+        ctx,
         [
           "<b>Курс пары обновлён</b>",
           `<b>${pair.fromCurrency} → ${pair.toCurrency}</b>: <code>${this.formatRateNumber(
@@ -1606,22 +1630,24 @@ export class TelegramUpdate implements OnModuleInit {
         ].join("\n"),
         {
           parse_mode: "HTML",
-          reply_markup: {
-            inline_keyboard:
-              this.withBackButton(
-                await this.telegramButtonService.adminRateRootMenu(
-                  await this.getTelegramLanguage(ctx.from.id.toString()),
-                ),
-              ),
-          },
+          inlineKeyboard: this.withBackButton(
+            await this.telegramButtonService.adminRateRootMenu(
+              await this.getTelegramLanguage(ctx.from.id.toString()),
+            ),
+          ),
         },
       );
     } catch (error) {
-      await ctx.telegram.sendMessage(
-        ctx.from.id,
+      await this.sendOrEditRateMessage(
+        ctx,
         error instanceof Error
           ? error.message
           : "Не удалось обновить курс пары",
+        {
+          inlineKeyboard: [
+            [{ text: "← Назад", callback_data: "admin_rates:pairs:1" }],
+          ],
+        },
       );
     }
 
@@ -1685,22 +1711,108 @@ export class TelegramUpdate implements OnModuleInit {
     };
   }
 
+  private async getCurrentRateSettingValue(key: RatePercentSetting) {
+    const settings = await this.rateAutoUpdateService.getRatePercentSettings();
+
+    return settings[key];
+  }
+
+  private async sendAdminPanelMenu(ctx: Context) {
+    if (!ctx.from) return;
+    const telegramId = ctx.from.id.toString();
+    const language = await this.getTelegramLanguage(telegramId);
+    const adminRole = await this.authService.getAdminRoleByTelegramId(
+      telegramId,
+    );
+    const includeAdminButton = Boolean(adminRole);
+    const includeStatistics =
+      adminRole === ADMIN_ROLES.ADMIN || adminRole === ADMIN_ROLES.SUPER_ADMIN;
+    const includeRateEdit = includeStatistics;
+
+    await this.sendOrEditRateMessage(
+      ctx,
+      await this.telegramMessageService.startMessage(language),
+      {
+        parse_mode: "HTML",
+        inlineKeyboard: await this.telegramButtonService.mainMenu(
+          undefined,
+          includeAdminButton,
+          language,
+          includeStatistics,
+          includeRateEdit,
+        ),
+      },
+    );
+  }
+
   private async sendRateRootMenu(ctx: Context) {
     if (!ctx.from) return;
     const language = await this.getTelegramLanguage(ctx.from.id.toString());
     const summary = await this.rateAutoUpdateService.getCurrentRatesSummary();
 
-    await ctx.telegram.sendMessage(
-      ctx.from.id,
+    await this.sendOrEditRateMessage(
+      ctx,
       this.buildStoredRatesReport(summary),
       {
         parse_mode: "HTML",
-        reply_markup: {
-          inline_keyboard:
-            await this.telegramButtonService.adminRateRootMenu(language),
-        },
+        inlineKeyboard: this.withBackButton(
+          await this.telegramButtonService.adminRateRootMenu(language),
+          "admin_rates:admin",
+        ),
       },
     );
+  }
+
+  private async sendOrEditRateMessage(
+    ctx: Context,
+    text: string,
+    options: {
+      parse_mode?: "HTML";
+      inlineKeyboard?: TelegramInlineKeyboard;
+    } = {},
+  ) {
+    if (!ctx.from) return;
+
+    const session = (ctx as RateEditContext).session || {};
+    (ctx as RateEditContext).session = session;
+    const callbackMessage = (ctx.callbackQuery as any)?.message;
+    const chatId = ctx.from.id;
+    const messageId =
+      callbackMessage?.chat?.id === chatId
+        ? callbackMessage.message_id
+        : session.rateMenuMessageId;
+    const extra = {
+      ...(options.parse_mode ? { parse_mode: options.parse_mode } : {}),
+      ...(options.inlineKeyboard
+        ? { reply_markup: { inline_keyboard: options.inlineKeyboard } }
+        : {}),
+    };
+
+    if (messageId) {
+      try {
+        await ctx.telegram.editMessageText(
+          chatId,
+          messageId,
+          undefined,
+          text,
+          extra as any,
+        );
+        session.rateMenuMessageId = messageId;
+        return;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+
+        if (!message.includes("message is not modified")) {
+          console.warn("[telegram] rate menu edit failed", message);
+        } else {
+          session.rateMenuMessageId = messageId;
+          return;
+        }
+      }
+    }
+
+    const sent = await ctx.telegram.sendMessage(chatId, text, extra as any);
+    session.rateMenuMessageId = sent.message_id;
   }
 
   private async sendRatePairsMenu(ctx: Context, page: number) {
@@ -1735,8 +1847,8 @@ export class TelegramUpdate implements OnModuleInit {
 
     keyboard.push([{ text: "← Назад", callback_data: "admin_rates:menu" }]);
 
-    await ctx.telegram.sendMessage(
-      ctx.from.id,
+    await this.sendOrEditRateMessage(
+      ctx,
       [
         "<b>Выберите пару для ручной установки курса</b>",
         `Страница ${pairs.page}/${pairs.totalPages}. Всего пар: ${pairs.total}`,
@@ -1745,7 +1857,7 @@ export class TelegramUpdate implements OnModuleInit {
       ].join("\n"),
       {
         parse_mode: "HTML",
-        reply_markup: { inline_keyboard: keyboard },
+        inlineKeyboard: keyboard,
       },
     );
   }
@@ -1755,17 +1867,14 @@ export class TelegramUpdate implements OnModuleInit {
     const language = await this.getTelegramLanguage(ctx.from.id.toString());
     const summary = await this.rateAutoUpdateService.getCurrentRatesSummary();
 
-    await ctx.telegram.sendMessage(
-      ctx.from.id,
+    await this.sendOrEditRateMessage(
+      ctx,
       this.buildStoredRatesReport(summary),
       {
         parse_mode: "HTML",
-        reply_markup: {
-          inline_keyboard:
-            this.withBackButton(
-              await this.telegramButtonService.adminRateSettingsMenu(language),
-            ),
-        },
+        inlineKeyboard: this.withBackButton(
+          await this.telegramButtonService.adminRateSettingsMenu(language),
+        ),
       },
     );
   }
