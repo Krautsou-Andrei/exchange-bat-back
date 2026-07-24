@@ -33,6 +33,32 @@ model TelegramBot {
   createdAt          DateTime                   @default(now())
   updatedAt          DateTime                   @updatedAt
   posts              TelegramPost[]
+  qrStaff            QrBotStaff[]
+}
+
+model QrBotStaff {
+  id                 String           @id @default(cuid())
+  botId              String
+  role               QR_BOT_STAFF_ROLE
+  telegramId         String
+  username           String?
+  name               String?
+  minRatePercent     Float            @default(0)
+  hasAccess          Boolean          @default(true)
+  createdByAdminId   String?
+  parentStaffId      String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  bot                TelegramBot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  parent             QrBotStaff?      @relation("QrBotStaffTree", fields: [parentStaffId], references: [id], onDelete: Cascade)
+  children           QrBotStaff[]     @relation("QrBotStaffTree")
+  exchanges          Exchange[]
+
+  @@unique([botId, telegramId])
+  @@index([botId, role, hasAccess])
+  @@index([parentStaffId])
+  @@index([createdByAdminId])
 }
 
 model TelegramPost {
@@ -85,6 +111,11 @@ enum TELEGRAM_BOT_FUNCTIONALITY {
   EXCHANGE_BALANCES
   THAI_NAMES
   CHANNEL_POSTING
+}
+
+enum QR_BOT_STAFF_ROLE {
+  MANAGER
+  SELLER
 }
 
 enum EXCHANGE_API_PROVIDER {
@@ -345,6 +376,7 @@ model Exchange {
   commission           String?
   commissionBlockChein String?
   telegramBotId        String?
+  qrBotStaffId         String?
   notificationChatId   String?
   notificationThreadId Int?
 
@@ -352,11 +384,13 @@ model Exchange {
   updatedAt        DateTime           @updatedAt
   user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   payment          Payment?           @relation(fields: [paymentId], references: [id])
+  qrBotStaff       QrBotStaff?        @relation(fields: [qrBotStaffId], references: [id], onDelete: SetNull)
   referralPayments Referral_Payment[]
   payouts          Payout[]
 
   @@index([userId])
   @@index([telegramBotId])
+  @@index([qrBotStaffId])
 }
 
 model Payment {

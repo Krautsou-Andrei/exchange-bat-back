@@ -31,7 +31,7 @@ import {
   ApiOkResponse,
   ApiOperation,
 } from "@nestjs/swagger";
-import { EXCHANGE_METHOD_TYPE } from "@prisma/client";
+import { EXCHANGE_METHOD_TYPE, QR_BOT_STAFF_ROLE } from "@prisma/client";
 
 import { BadResponseDto } from "src/shared/dto/badResponseDto";
 import { UpdateUserDto } from "./dto/update-user-dto";
@@ -149,6 +149,67 @@ export class AdminController {
   @Roles(ROLE.SUPER_ADMIN)
   deleteTelegramBot(@Param("id") id: string) {
     return this.telegramBots.remove(id);
+  }
+
+  @Get("/qr-bot-staff")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  getQrBotStaff(
+    @Query("page") page = "1",
+    @Query("limit") limit = "25",
+    @Query("botId") botId?: string,
+    @Query("role") role?: QR_BOT_STAFF_ROLE,
+  ) {
+    return this.telegramBots.listQrStaff({
+      botId,
+      role,
+      page: Number(page),
+      limit: Number(limit),
+    });
+  }
+
+  @Get("/qr-bot-staff/:id")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  getQrBotStaffOne(@Param("id") id: string) {
+    return this.telegramBots.getQrStaff(id);
+  }
+
+  @Post("/qr-bot-staff")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  createQrBotStaff(@Body() dto: Parameters<TelegramBotRegistryService["createQrStaff"]>[0]) {
+    return this.telegramBots.createQrStaff(dto);
+  }
+
+  @Put("/qr-bot-staff/:id")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  updateQrBotStaff(
+    @Param("id") id: string,
+    @Body() dto: Parameters<TelegramBotRegistryService["updateQrStaff"]>[1],
+  ) {
+    return this.telegramBots.updateQrStaff(id, dto);
+  }
+
+  @Delete("/qr-bot-staff/:id")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  deleteQrBotStaff(
+    @Param("id") id: string,
+    @Query("reassignToStaffId") reassignToStaffId?: string,
+  ) {
+    return this.telegramBots.removeQrStaff(id, reassignToStaffId);
+  }
+
+  @Get("/telegram-bots/:id/qr-sales/export")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async exportQrBotSales(@Param("id") id: string, @Res() response: Response) {
+    const buffer = await this.telegramBots.buildQrSalesExcel(id);
+    response.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    response.setHeader(
+      "Content-Disposition",
+      'attachment; filename="qr-sales.xlsx"',
+    );
+    response.send(buffer);
   }
 
   @Get("/telegram-posts")

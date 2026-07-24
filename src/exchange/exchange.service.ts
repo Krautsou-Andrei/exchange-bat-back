@@ -27,6 +27,7 @@ type PaymentCallbackBody = Record<string, unknown>;
 type ExchangeDeliveryOptions = {
   suppressNotifications?: boolean;
   telegramBotId?: string;
+  qrBotStaffId?: string;
   notificationChatId?: string;
 };
 
@@ -206,6 +207,7 @@ export class ExchangeService {
           commission: dto.commission,
           commissionBlockChein: dto.commissionBlockChein,
           telegramBotId: deliveryOptions?.telegramBotId,
+          qrBotStaffId: deliveryOptions?.qrBotStaffId,
           notificationChatId: deliveryOptions?.notificationChatId,
           statusExchange: STATUS_EXCHANGE.IN_PROGRESS,
         },
