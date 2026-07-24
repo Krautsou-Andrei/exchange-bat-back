@@ -164,7 +164,7 @@ export class UserService {
   ): Promise<User> {
     const normalizedPhone = this.normalizePhone(phone);
 
-    let user = await this.prisma.user.findFirst({
+    const user = await this.prisma.user.findFirst({
       where: { phone: normalizedPhone },
     });
 

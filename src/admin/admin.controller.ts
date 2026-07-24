@@ -64,7 +64,7 @@ import {
 import {
   TelegramPostInput,
   TelegramPostSchedulerService,
-} from "src/telegram/telegram-post-scheduler.service";
+} from "src/telegram-post/telegram-post-scheduler.service";
 import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-api-accounts.service";
 import {
   CreateExchangeApiAccountDto,

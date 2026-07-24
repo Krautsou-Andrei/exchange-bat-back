@@ -92,6 +92,18 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
     return { data: data.map((post) => this.toResponse(post)), total };
   }
 
+  async listForBotButton(botId: string) {
+    return this.prisma.telegramPost.findMany({
+      where: {
+        botId,
+        createButtonForPost: true,
+      },
+      orderBy: [{ title: "asc" }, { createdAt: "desc" }],
+      take: 40,
+      select: { id: true, title: true },
+    });
+  }
+
   async get(id: string) {
     return this.toResponse(
       await this.prisma.telegramPost.findUniqueOrThrow({ where: { id } }),

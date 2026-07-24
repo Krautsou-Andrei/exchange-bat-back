@@ -1,10 +1,21 @@
 import { Module } from "@nestjs/common";
+import { AuthModule } from "src/auth/auth.module";
+import { ExchangeModule } from "src/exchange/exchange.module";
 import { PrismaService } from "src/prisma/prisma.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import { TelegramPostModule } from "src/telegram-post/telegram-post.module";
+import { UserModule } from "src/user/user.module";
+import { TelegramQrBotService } from "./telegram-qr-bot.service";
 import { TelegramQrStaffService } from "./telegram-qr-staff.service";
 
 @Module({
-  providers: [PrismaService, SecretCryptoService, TelegramQrStaffService],
-  exports: [TelegramQrStaffService],
+  imports: [AuthModule, ExchangeModule, TelegramPostModule, UserModule],
+  providers: [
+    PrismaService,
+    SecretCryptoService,
+    TelegramQrBotService,
+    TelegramQrStaffService,
+  ],
+  exports: [TelegramQrBotService, TelegramQrStaffService],
 })
 export class TelegramQrModule {}

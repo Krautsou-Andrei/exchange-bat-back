@@ -20,9 +20,9 @@ import { RatesModule } from "src/rates/rates.module";
 import { RubPaymentProviderService } from "src/exchange/rub-payment-provider.service";
 import { ReferralModule } from "src/referral/referral.module";
 import { TelegramBotRegistryService } from "./telegram-bot-registry.service";
-import { TelegramBalancesBotService } from "./telegram-balances-bot.service";
-import { TelegramPostSchedulerService } from "./telegram-post-scheduler.service";
-import { TelegramThaiNamesService } from "./telegram-thai-names.service";
+import { TelegramBalanceModule } from "src/telegram-balance/telegram-balance.module";
+import { TelegramPostModule } from "src/telegram-post/telegram-post.module";
+import { TelegramThaiNameModule } from "src/telegram-thai-name/telegram-thai-name.module";
 import { TelegramQrModule } from "src/telegram-qr/telegram-qr.module";
 import { ExchangeApiAccountsModule } from "src/exchange-api-accounts/exchange-api-accounts.module";
 import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-api-accounts.service";
@@ -37,7 +37,10 @@ import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
     ExchangeModule,
     RatesModule,
     ExchangeApiAccountsModule,
+    TelegramBalanceModule,
     TelegramQrModule,
+    TelegramThaiNameModule,
+    TelegramPostModule,
     forwardRef(() => SupportChatModule),
     TelegrafModule.forRootAsync({
       imports: [ConfigModule],
@@ -63,19 +66,10 @@ import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
     TelegramService,
     TelegramMessageService,
     TelegramButtonService,
-    TelegramBalancesBotService,
     TelegramBotRegistryService,
-    TelegramPostSchedulerService,
-    TelegramThaiNamesService,
     ExchangeApiAccountsService,
     SecretCryptoService,
   ],
-  exports: [
-    TelegramService,
-    TelegramBalancesBotService,
-    TelegramBotRegistryService,
-    TelegramPostSchedulerService,
-    TelegramThaiNamesService,
-  ],
+  exports: [TelegramService, TelegramBotRegistryService, TelegramPostModule],
 })
 export class TelegramModule {}

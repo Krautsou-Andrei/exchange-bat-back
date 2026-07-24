@@ -1,0 +1,1700 @@
+import { BadRequestException, HttpException, Injectable } from "@nestjs/common";
+import {
+  ADMIN_ROLES,
+  CurrencyRate,
+  QR_BOT_STAFF_ROLE,
+  TELEGRAM_BOT_FUNCTIONALITY,
+  TelegramBot,
+} from "@prisma/client";
+import axios from "axios";
+import { Context, Markup } from "telegraf";
+
+import { AuthService } from "src/auth/auth.service";
+import { ExchangeService } from "src/exchange/exchange.service";
+import { PrismaService } from "src/prisma/prisma.service";
+import { UserService } from "src/user/user.service";
+import { TelegramPostBotService } from "src/telegram-post/telegram-post-bot.service";
+import { TelegramQrStaffService } from "./telegram-qr-staff.service";
+import { TelegramBotWizardState } from "./types/telegram-bot-registry.types";
+import {
+  buildManualRate,
+  formatAmount,
+  formatDisplayRateText,
+  formatQrRateButtonTitle,
+  formatQrStaffButtonName,
+  formatQrStaffLine,
+  getDistanceToRange,
+  getExchangeRate,
+  isAmountInRange,
+  normalizeCurrencyCode,
+  parsePercent,
+  roundCalculatedAmountForQrStaff as roundQrStaffToAmount,
+  roundCalculatedFromAmount as roundQrStaffFromAmount,
+  shortId,
+} from "./utils/qr-bot.helpers";
+
+@Injectable()
+export class TelegramQrBotService {
+  private readonly states = new Map<string, TelegramBotWizardState>();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auth: AuthService,
+    private readonly users: UserService,
+    private readonly exchange: ExchangeService,
+    private readonly qrStaff: TelegramQrStaffService,
+    private readonly postBot: TelegramPostBotService,
+  ) {}
+
+  postRuntime() {
+    return {
+      states: this.states,
+      stateKey: (config: TelegramBot, telegramId: number) =>
+        this.stateKey(config, telegramId),
+      ensureCanPost: (config: TelegramBot, ctx: Context) =>
+        this.ensureCanPost(config, ctx),
+      answerCallbackQuerySafe: (
+        ctx: Context,
+        text?: string,
+        extra?: Parameters<Context["answerCbQuery"]>[1],
+      ) => this.answerCallbackQuerySafe(ctx, text, extra),
+      createMainKeyboard: (config: TelegramBot, ctx?: Context) =>
+        this.createMainKeyboard(config, ctx),
+    };
+  }
+
+  async createMainKeyboard(config: TelegramBot, ctx?: Context) {
+    if (config.functionality !== TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR) {
+      return undefined;
+    }
+
+    const access = ctx ? await this.getQrAccess(config, ctx) : null;
+    if (!access) return undefined;
+
+    const rows: string[][] = [["Создать QR", "Отменить QR"]];
+    if (access.canCreateManager) {
+      rows.push(["Создать менеджера", "Сотрудники QR"]);
+    } else if (access.canCreateSeller) {
+      rows.push(["Создать продавца", "Сотрудники QR"]);
+    } else {
+      rows.push(["Сотрудники QR"]);
+    }
+    rows.push(["Продажи QR"]);
+
+    if (this.postBot.isPostingBot(config) && access.canPost) {
+      const lastRow = rows[rows.length - 1] || [];
+      if (lastRow.length < 2) {
+        lastRow.push("Отправить посты");
+      } else {
+        rows.push(["Отправить посты"]);
+      }
+    }
+
+    return Markup.keyboard(rows).resize();
+  }
+
+  async sendCreateExchangeMenu(config: TelegramBot, ctx: Context) {
+    const keyboard = await this.createMainKeyboard(config, ctx);
+    if (keyboard) {
+      await ctx.reply("Выберите действие:", keyboard);
+    }
+  }
+
+  stateKey(config: TelegramBot, telegramId: number) {
+    return `${config.id}:${telegramId}`;
+  }
+
+  async answerCallbackQuerySafe(
+    ctx: Context,
+    text?: string,
+    extra?: Parameters<Context["answerCbQuery"]>[1],
+  ) {
+    if (!ctx.callbackQuery) return;
+
+    try {
+      await ctx.answerCbQuery(text, extra);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+
+      if (
+        message.includes("query is too old") ||
+        message.includes("query ID is invalid") ||
+        message.includes("response timeout expired")
+      ) {
+        return;
+      }
+
+      console.error("[telegram] answer callback query failed", error);
+    }
+  }
+
+  async getQrAccess(config: TelegramBot, ctx: Context) {
+    if (!ctx.from) return null;
+    const telegramId = String(ctx.from.id);
+    const role = await this.auth.getAdminRoleByTelegramId(telegramId);
+    const admin = role
+      ? await this.prisma.admin.findUnique({
+          where: { telegramId },
+          select: { id: true, role: true },
+        })
+      : null;
+    const isSuperAdmin = role === ADMIN_ROLES.SUPER_ADMIN;
+    const isConfiguredAdmin =
+      Boolean(admin) &&
+      (role === ADMIN_ROLES.ADMIN || role === ADMIN_ROLES.OPERATOR) &&
+      config.allowedAdminIds.includes(admin!.id);
+    const staff = await this.prisma.qrBotStaff.findUnique({
+      where: {
+        botId_telegramId: {
+          botId: config.id,
+          telegramId,
+        },
+      },
+    });
+    const staffEffectivePercent = staff?.hasAccess
+      ? await this.qrStaff.getEffectivePercent(staff.id)
+      : 0;
+
+    if (isSuperAdmin || isConfiguredAdmin) {
+      return {
+        level: "ADMIN" as const,
+        adminId: admin?.id,
+        isSuperAdmin,
+        staff,
+        canPost: isSuperAdmin || role === ADMIN_ROLES.ADMIN,
+        canCreateManager: isSuperAdmin || role === ADMIN_ROLES.ADMIN,
+        canCreateSeller: Boolean(
+          staff?.hasAccess && staff.role === QR_BOT_STAFF_ROLE.MANAGER,
+        ),
+        canCreateQr: true,
+        minPercent: staffEffectivePercent,
+      };
+    }
+
+    if (staff?.hasAccess) {
+      return {
+        level: staff.role,
+        adminId: undefined,
+        staff,
+        canPost: false,
+        canCreateManager: false,
+        canCreateSeller: staff.role === QR_BOT_STAFF_ROLE.MANAGER,
+        canCreateQr: true,
+        minPercent: staffEffectivePercent,
+      };
+    }
+
+    return null;
+  }
+
+  async allowed(config: TelegramBot, ctx: Context) {
+    const access = await this.getQrAccess(config, ctx);
+    if (!access?.canCreateQr) await ctx.reply("Недостаточно прав");
+    return Boolean(access?.canCreateQr);
+  }
+
+  async ensureCanPost(config: TelegramBot, ctx: Context) {
+    if (!ctx.from) return false;
+    const access = await this.getQrAccess(config, ctx);
+    if (!access?.canPost) {
+      await ctx.reply("Недостаточно прав для отправки постов.");
+      return false;
+    }
+    return true;
+  }
+
+  async begin(config: TelegramBot, ctx: Context) {
+    if (!ctx.from) return;
+    const access = await this.getQrAccess(config, ctx);
+    if (!access?.canCreateQr) {
+      await ctx.reply("Недостаточно прав");
+      return;
+    }
+    this.states.set(this.stateKey(config, ctx.from.id), {
+      step: "user",
+      creatorStaffId: access.staff?.id,
+      creatorMinPercent: access.minPercent,
+    });
+    await ctx.reply(
+      "Введите Telegram ID пользователя или нажмите «Пропустить».\n/cancel — отмена",
+      Markup.inlineKeyboard([
+        Markup.button.callback("Пропустить", "create:skip"),
+      ]),
+    );
+  }
+
+  async useOwnUser(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const state = this.states.get(this.stateKey(config, ctx.from.id));
+    if (!state) return;
+    const user = await this.users.findOrCreateUser(
+      String(ctx.from.id),
+      ctx.from.username,
+    );
+    state.userId = user.id;
+    state.useCurrentUser = true;
+    state.userTelegramId = String(ctx.from.id);
+    await ctx.reply(
+      `Обмен будет создан для вашего Telegram ID: ${ctx.from.id}`,
+    );
+    await this.showPairs(ctx, state);
+  }
+
+  async showPairs(ctx: Context, state: TelegramBotWizardState) {
+    const [allRates, methods] = await Promise.all([
+      this.prisma.currencyRate.findMany({
+        where: { showInQrBot: true },
+        orderBy: [
+          { order: "asc" },
+          { fromCurrency: "asc" },
+          { toCurrency: "asc" },
+          { minAmount: "asc" },
+        ],
+      }),
+      this.prisma.exchangeMethod.findMany({ where: { isActive: true } }),
+    ]);
+    const methodTitleById = new Map(
+      methods.map((method) => [method.id, method.title]),
+    );
+    const rates = this.groupQrBotRates(allRates);
+    if (!rates.length) {
+      await ctx.reply("Нет валютных пар, включенных для QR-бота.");
+      return;
+    }
+    state.step = "pair";
+    await ctx.reply(
+      "Выберите валютную пару:",
+      Markup.inlineKeyboard(
+        rates.map((rate) => {
+          const methodTitle = rate.receiveMethodId
+            ? methodTitleById.get(rate.receiveMethodId) || rate.receiveMethodId
+            : "";
+          const rangeTitle = formatQrRateButtonTitle(rate, methodTitle);
+
+          return [
+            Markup.button.callback(rangeTitle, `create:pair:${rate.id}`),
+            Markup.button.callback(
+              "Обратный обмен",
+              `create:pair:${rate.id}:reverse`,
+            ),
+          ];
+        }),
+      ),
+    );
+  }
+
+  async choosePair(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const state = this.states.get(this.stateKey(config, ctx.from.id));
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const pairPayload = data.replace("create:pair:", "");
+    const reverse = pairPayload.endsWith(":reverse");
+    const rateId = reverse ? pairPayload.replace(/:reverse$/, "") : pairPayload;
+    const rate = await this.prisma.currencyRate.findUnique({
+      where: { id: rateId },
+    });
+    if (!state || !rate || !rate.showInQrBot) return;
+    Object.assign(state, {
+      step: "from",
+      rateId: rate.id,
+      receiveMethodId: rate.receiveMethodId,
+      fromCurrency: rate.fromCurrency,
+      toCurrency: rate.toCurrency,
+      amountMode: reverse ? "to" : "from",
+    });
+
+    await ctx.reply(
+      reverse
+        ? `Введите сумму, которую хотите получить в ${rate.toCurrency}:`
+        : `Введите сумму в ${rate.fromCurrency}:`,
+    );
+  }
+
+  async onText(config: TelegramBot, ctx: Context) {
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const key = this.stateKey(config, ctx.from.id);
+    const state = this.states.get(key);
+    const value = (ctx.message as { text: string }).text.trim();
+    if (value.startsWith("/")) return;
+
+    if (
+      value === "Создать QR" &&
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      await this.begin(config, ctx);
+      return;
+    }
+
+    if (
+      value === "Отменить QR" &&
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      await this.cancel(config, ctx);
+      return;
+    }
+
+    if (value === "Отправить посты" && this.postBot.isPostingBot(config)) {
+      await this.postBot.showPostMenu(config, ctx, this.postRuntime());
+      return;
+    }
+
+    if (
+      value === "Сотрудники QR" &&
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      await this.showQrStaff(config, ctx);
+      return;
+    }
+
+    if (state?.step === "post_custom_message") {
+      await this.postBot.onPostContent(config, ctx, this.postRuntime());
+      return;
+    }
+
+    if (state?.step === "post_custom_button") return;
+
+    if (state?.step === "managerTelegramId") {
+      await this.handleManagerTelegramId(config, ctx, key, state, value);
+      return;
+    }
+
+    if (state?.step === "managerPercent") {
+      await this.handleManagerPercent(config, ctx, key, state, value);
+      return;
+    }
+
+    if (state?.step === "sellerTelegramId") {
+      await this.handleSellerTelegramId(config, ctx, key, state, value);
+      return;
+    }
+
+    if (state?.step === "sellerPercent") {
+      await this.handleSellerPercent(config, ctx, key, state, value);
+      return;
+    }
+
+    if (state?.step === "staffUpdatePercent") {
+      await this.handleUpdateQrStaffPercent(config, ctx, key, state, value);
+      return;
+    }
+
+    if (
+      !state ||
+      state.step === "pair" ||
+      state.step === "confirm" ||
+      state.step === "creating"
+    )
+      return;
+
+    if (state.step === "user") {
+      const telegramId = value.replace(/^@/, "").trim();
+      if (!/^\d+$/.test(telegramId)) {
+        await ctx.reply("Telegram ID должен состоять только из цифр.");
+        return;
+      }
+      const user = await this.prisma.user.findUnique({
+        where: { telegramId },
+      });
+      if (!user) {
+        await ctx.reply(
+          "Пользователь с таким Telegram ID не найден. Он должен сначала запустить одного из ботов.",
+        );
+        return;
+      }
+      state.userId = user.id;
+      state.useCurrentUser = false;
+      state.userTelegramId = telegramId;
+      await this.showPairs(ctx, state);
+      return;
+    }
+
+    const amount = Number(value.replace(",", "."));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      await ctx.reply("Введите положительное число.");
+      return;
+    }
+    if (state.step === "from") {
+      if (state.amountMode === "to") {
+        await this.calculateReverseAndConfirm(ctx, state, amount);
+      } else {
+        await this.calculateAndConfirm(ctx, state, amount);
+      }
+      return;
+    }
+
+    if (state.step === "editTo") {
+      await this.updateManualToAmount(ctx, state, amount);
+      return;
+    }
+
+    if (state.step === "editFrom") {
+      await this.updateManualFromAmount(ctx, state, amount);
+    }
+  }
+
+  async calculateAndConfirm(
+    ctx: Context,
+    state: TelegramBotWizardState,
+    fromAmount: number,
+  ) {
+    try {
+      const calculation = await this.exchange.calculate({
+        fromCurrency: state.fromCurrency!,
+        toCurrency: state.toCurrency!,
+        amount: fromAmount,
+        amountCurrency: state.fromCurrency!,
+        calculationFromCurrency: state.fromCurrency!,
+        calculationToCurrency: state.toCurrency!,
+        receiveMethodId: state.receiveMethodId || undefined,
+      });
+      const staffToAmount = this.applyQrStaffRate(
+        calculation.fromAmount,
+        calculation.toAmount,
+        state,
+      );
+      const calculatedToAmount = this.roundCalculatedAmountForQrStaff(
+        staffToAmount,
+        staffToAmount,
+        calculation.rounded,
+        calculation.roundingStep,
+        state,
+      );
+      state.fromAmount = calculation.fromAmount;
+      state.toAmount = calculatedToAmount;
+      state.rate = buildManualRate(state.fromAmount, calculatedToAmount);
+      state.rateId = calculation.rateId;
+      state.step = "confirm";
+      await this.enforceQrStaffMinimumRate(state);
+      await ctx.reply(
+        [
+          "<b>Расчёт обмена</b>",
+          `Отдаёте: <b>${formatAmount(state.fromAmount!)} ${calculation.fromCurrency}</b>`,
+          `Курс: <b>${formatDisplayRateText(state.fromAmount!, state.toAmount!, calculation.fromCurrency, calculation.toCurrency)}</b>`,
+          `Получаете: <b>${formatAmount(state.toAmount!)} ${calculation.toCurrency}</b>`,
+        ].join("\n"),
+        {
+          parse_mode: "HTML",
+          ...this.createConfirmKeyboard(),
+        },
+      );
+    } catch (error) {
+      await ctx.reply(
+        `Не удалось рассчитать обмен: ${this.getSafeErrorMessage(error)}`,
+      );
+    }
+  }
+
+  async calculateReverseAndConfirm(
+    ctx: Context,
+    state: TelegramBotWizardState,
+    toAmount: number,
+  ) {
+    try {
+      const ranges = await this.prisma.currencyRate.findMany({
+        where: {
+          fromCurrency: state.fromCurrency!,
+          toCurrency: state.toCurrency!,
+          showInQrBot: true,
+          receiveMethodId: state.receiveMethodId || null,
+        },
+        orderBy: { minAmount: "asc" },
+      });
+      const range = this.findQrRangeByToAmount(ranges, toAmount, state);
+
+      if (!range) {
+        throw new BadRequestException(
+          "Для указанной суммы не задан диапазон курса",
+        );
+      }
+
+      const exchangeRate = this.applyQrStaffRateValue(
+        getExchangeRate(range),
+        state,
+      );
+
+      if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
+        throw new BadRequestException(
+          "Для выбранного диапазона задан некорректный курс",
+        );
+      }
+
+      const fromAmount = this.roundCalculatedFromAmount(
+        toAmount / exchangeRate,
+        range.rounded,
+        range.roundingStep,
+        exchangeRate,
+        toAmount,
+      );
+
+      if (range.exchangeMinAmount > 0 && fromAmount < range.exchangeMinAmount) {
+        throw new BadRequestException(
+          `Minimum exchange amount is ${range.exchangeMinAmount} ${range.fromCurrency}`,
+        );
+      }
+
+      state.fromAmount = fromAmount;
+      state.toAmount = toAmount;
+      state.rate = buildManualRate(fromAmount, toAmount);
+      state.rateId = range.id;
+      state.step = "confirm";
+      state.amountMode = "to";
+      await this.enforceQrStaffMinimumRate(state);
+
+      await ctx.reply(
+        [
+          "<b>Расчёт обмена</b>",
+          `Отдаёте: <b>${formatAmount(state.fromAmount!)} ${range.fromCurrency}</b>`,
+          `Курс: <b>${formatDisplayRateText(state.fromAmount!, state.toAmount!, range.fromCurrency, range.toCurrency)}</b>`,
+          `Получаете: <b>${formatAmount(state.toAmount!)} ${range.toCurrency}</b>`,
+        ].join("\n"),
+        {
+          parse_mode: "HTML",
+          ...this.createConfirmKeyboard(),
+        },
+      );
+    } catch (error) {
+      await ctx.reply(
+        `Не удалось рассчитать обмен: ${this.getSafeErrorMessage(error)}`,
+      );
+    }
+  }
+
+  async confirmCreate(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const state = this.states.get(this.stateKey(config, ctx.from.id));
+    if (!state || state.step !== "confirm") return;
+    await this.createQr(config, ctx, state);
+  }
+
+  async editFromAmount(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const state = this.states.get(this.stateKey(config, ctx.from.id));
+    if (!state || state.step !== "confirm") return;
+    state.step = "editFrom";
+    await ctx.reply(`Введите новую сумму отдачи в ${state.fromCurrency}:`);
+  }
+
+  async editToAmount(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const state = this.states.get(this.stateKey(config, ctx.from.id));
+    if (!state || state.step !== "confirm") return;
+    state.step = "editTo";
+    await ctx.reply(`Введите новую сумму получения в ${state.toCurrency}:`);
+  }
+
+  async updateManualFromAmount(
+    ctx: Context,
+    state: TelegramBotWizardState,
+    fromAmount: number,
+  ) {
+    if (!state.toAmount || !state.fromCurrency || !state.toCurrency) {
+      await ctx.reply("Сначала рассчитайте обмен.");
+      return;
+    }
+
+    state.fromAmount = fromAmount;
+    state.rate = buildManualRate(fromAmount, state.toAmount);
+    state.step = "confirm";
+
+    await this.enforceQrStaffMinimumRate(state);
+
+    await this.replyManualCalculation(ctx, state);
+  }
+
+  async updateManualToAmount(
+    ctx: Context,
+    state: TelegramBotWizardState,
+    toAmount: number,
+  ) {
+    if (!state.fromAmount || !state.fromCurrency || !state.toCurrency) {
+      await ctx.reply("Сначала рассчитайте обмен.");
+      return;
+    }
+
+    state.toAmount = toAmount;
+    state.rate = buildManualRate(state.fromAmount, toAmount);
+    state.step = "confirm";
+
+    await this.enforceQrStaffMinimumRate(state);
+
+    await this.replyManualCalculation(ctx, state);
+  }
+
+  async replyManualCalculation(ctx: Context, state: TelegramBotWizardState) {
+    const roleNotice = state.rateAdjustedByRole
+      ? [
+          "Сумма изменена автоматически: вы не можете уменьшить сумму так, чтобы курс стал выгоднее разрешённого для вашей роли.",
+          "",
+        ]
+      : [];
+    state.rateAdjustedByRole = false;
+    await ctx.reply(
+      [
+        ...roleNotice,
+        "<b>Расчёт обмена</b>",
+        `Отдаёте: <b>${formatAmount(state.fromAmount!)} ${state.fromCurrency}</b>`,
+        `Курс: <b>${formatDisplayRateText(state.fromAmount!, state.toAmount!, state.fromCurrency!, state.toCurrency!)}</b>`,
+        `Получаете: <b>${formatAmount(state.toAmount!)} ${state.toCurrency}</b>`,
+      ].join("\n"),
+      {
+        parse_mode: "HTML",
+        ...this.createConfirmKeyboard(),
+      },
+    );
+  }
+
+  createConfirmKeyboard() {
+    return Markup.inlineKeyboard([
+      [Markup.button.callback("Создать QR", "create:confirm")],
+      [
+        Markup.button.callback("Изменить сумму отдачи", "create:edit-from"),
+        Markup.button.callback("Изменить сумму получения", "create:edit-to"),
+      ],
+    ]);
+  }
+
+  async createQr(config: TelegramBot, ctx: Context, state: TelegramBotWizardState) {
+    if (!ctx.from || !state.fromAmount || !state.toAmount || !state.rate)
+      return;
+    const key = this.stateKey(config, ctx.from.id);
+    state.step = "creating";
+
+    let notificationRoute: { chatId: string; threadId: number } | undefined;
+    try {
+      const deliveryOptions = {
+        suppressNotifications: true,
+        telegramBotId: config.id,
+        qrBotStaffId: state.creatorStaffId,
+        notificationChatId: config.adminChatId || undefined,
+      };
+      const result = await this.exchange.create(
+        state.userId!,
+        {
+          fromCurrency: state.fromCurrency!,
+          toCurrency: state.toCurrency!,
+          fromAmount: state.fromAmount!,
+          toAmount: state.toAmount,
+          rate: state.rate,
+          rateId: state.rateId,
+        },
+        deliveryOptions,
+      );
+      notificationRoute = await this.createExchangeTopic(
+        config,
+        ctx,
+        result.data.id,
+        state,
+        state.toAmount,
+      );
+      await this.exchange.sendRubQr(result.data.id, deliveryOptions);
+      const saved = await this.prisma.exchange.findUnique({
+        where: { id: result.data.id },
+        include: { payment: true },
+      });
+      if (!saved?.payment?.qrUrl)
+        throw new BadRequestException("Провайдер не вернул QR");
+      const qrFile = await this.downloadQr(
+        saved.payment.qrUrl,
+        saved.payment.providerPayload,
+      );
+      const qrCaption = this.buildQrCaption(saved);
+      await ctx.replyWithPhoto(qrFile, {
+        caption: qrCaption,
+      });
+      await ctx.telegram.sendPhoto(notificationRoute.chatId, qrFile, {
+        message_thread_id: notificationRoute.threadId,
+        caption: qrCaption,
+      });
+      if (
+        state.userTelegramId &&
+        String(ctx.chat?.id) !== state.userTelegramId
+      ) {
+        await ctx.telegram
+          .sendPhoto(state.userTelegramId, qrFile, {
+            caption: qrCaption,
+          })
+          .catch((notificationError) =>
+            console.error(
+              `[telegram:${config.botUsername}] admin notification failed`,
+              notificationError,
+            ),
+          );
+      }
+      this.states.delete(key);
+      await this.sendCreateExchangeMenu(config, ctx);
+    } catch (error) {
+      state.step = "confirm";
+      if (notificationRoute) {
+        await ctx.telegram
+          .sendMessage(
+            notificationRoute.chatId,
+            `❌ Ошибка создания QR: ${this.getSafeErrorMessage(error)}`,
+            { message_thread_id: notificationRoute.threadId },
+          )
+          .catch(() => undefined);
+      }
+      await ctx.reply(
+        `Не удалось создать QR: ${this.getSafeErrorMessage(error)}`,
+      );
+      await this.sendCreateExchangeMenu(config, ctx);
+    }
+  }
+
+  buildQrCaption(exchange: {
+    id: string;
+    fromAmount: number;
+    fromCurrency: string;
+    toAmount: number;
+    toCurrency: string;
+    payment?: { paymentUrl?: string | null; qrUrl?: string | null } | null;
+  }) {
+    return [
+      `QR обмена #${shortId(exchange.id)}`,
+      `${formatAmount(exchange.fromAmount)} ${exchange.fromCurrency} → ${exchange.toAmount} ${exchange.toCurrency}`,
+      exchange.payment?.paymentUrl
+        ? `Ссылка на оплату: ${exchange.payment.paymentUrl}`
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  shortId(id?: string | null) {
+    return id ? id.slice(0, 8) : "";
+  }
+
+  async cancel(config: TelegramBot, ctx: Context) {
+    if (!ctx.from) return;
+    this.states.delete(this.stateKey(config, ctx.from.id));
+    await ctx.reply("Создание обмена отменено.");
+    await this.sendCreateExchangeMenu(config, ctx);
+  }
+
+  async beginCreateManager(config: TelegramBot, ctx: Context) {
+    if (!ctx.from) return;
+    const access = await this.getQrAccess(config, ctx);
+    if (!access?.canCreateManager) {
+      await ctx.reply(
+        "Создавать менеджеров может только админ или супер-админ.",
+      );
+      return;
+    }
+    this.states.set(this.stateKey(config, ctx.from.id), {
+      step: "managerTelegramId",
+    });
+    await ctx.reply(
+      "Введите Telegram ID менеджера. Пользователь должен сначала нажать /start в этом боте.\n/cancel — отмена",
+    );
+  }
+
+  async beginCreateSeller(config: TelegramBot, ctx: Context) {
+    if (!ctx.from) return;
+    const access = await this.getQrAccess(config, ctx);
+    if (!access?.canCreateSeller || !access.staff) {
+      await ctx.reply("Создавать продавцов может только менеджер с доступом.");
+      return;
+    }
+    this.states.set(this.stateKey(config, ctx.from.id), {
+      step: "sellerTelegramId",
+      creatorStaffId: access.staff.id,
+    });
+    await ctx.reply(
+      "Введите Telegram ID продавца. Пользователь должен сначала нажать /start в этом боте.\n/cancel — отмена",
+    );
+  }
+
+  async handleManagerTelegramId(
+    config: TelegramBot,
+    ctx: Context,
+    _key: string,
+    state: TelegramBotWizardState,
+    value: string,
+  ) {
+    const telegramId = value.replace(/^@/, "").trim();
+    if (!/^\d+$/.test(telegramId)) {
+      await ctx.reply("Telegram ID должен состоять только из цифр.");
+      return;
+    }
+    const user = await this.prisma.user.findUnique({ where: { telegramId } });
+    if (!user) {
+      await ctx.reply(
+        "Пользователь не найден. Он должен сначала нажать /start в этом боте.",
+      );
+      return;
+    }
+    state.newStaffTelegramId = telegramId;
+    state.newStaffUsername = user.username || undefined;
+    state.step = "managerPercent";
+    await ctx.reply(
+      "Введите процент надбавки к курсу админки для минимального курса менеджера. Например: 2",
+    );
+  }
+
+  async handleManagerPercent(
+    config: TelegramBot,
+    ctx: Context,
+    key: string,
+    state: TelegramBotWizardState,
+    value: string,
+  ) {
+    const percent = parsePercent(value);
+    if (percent === null) {
+      await ctx.reply("Введите число от 0 до 100.");
+      return;
+    }
+    const access = await this.getQrAccess(config, ctx);
+    const staff = await this.upsertQrStaff({
+      botId: config.id,
+      role: QR_BOT_STAFF_ROLE.MANAGER,
+      telegramId: state.newStaffTelegramId!,
+      username: state.newStaffUsername,
+      minRatePercent: percent,
+      createdByAdminId: access?.adminId,
+    });
+    await this.qrStaff.notifyChanged(
+      staff,
+      "Вам назначена роль менеджера в QR-боте.",
+    );
+    this.states.delete(key);
+    await ctx.reply(
+      `Менеджер добавлен: ${formatQrStaffLine(staff)}\nМинимальный курс: курс админки + ${formatAmount(percent)}%`,
+    );
+    await this.sendCreateExchangeMenu(config, ctx);
+  }
+
+  async handleSellerTelegramId(
+    config: TelegramBot,
+    ctx: Context,
+    _key: string,
+    state: TelegramBotWizardState,
+    value: string,
+  ) {
+    const telegramId = value.replace(/^@/, "").trim();
+    if (!/^\d+$/.test(telegramId)) {
+      await ctx.reply("Telegram ID должен состоять только из цифр.");
+      return;
+    }
+    const user = await this.prisma.user.findUnique({ where: { telegramId } });
+    if (!user) {
+      await ctx.reply(
+        "Пользователь не найден. Он должен сначала нажать /start в этом боте.",
+      );
+      return;
+    }
+    state.newStaffTelegramId = telegramId;
+    state.newStaffUsername = user.username || undefined;
+    state.step = "sellerPercent";
+    await ctx.reply(
+      "Введите процент надбавки к курсу менеджера для минимального курса продавца. Например: 1",
+    );
+  }
+
+  async handleSellerPercent(
+    config: TelegramBot,
+    ctx: Context,
+    key: string,
+    state: TelegramBotWizardState,
+    value: string,
+  ) {
+    const percent = parsePercent(value);
+    if (percent === null || !state.creatorStaffId) {
+      await ctx.reply("Введите число от 0 до 100.");
+      return;
+    }
+    const staff = await this.upsertQrStaff({
+      botId: config.id,
+      role: QR_BOT_STAFF_ROLE.SELLER,
+      telegramId: state.newStaffTelegramId!,
+      username: state.newStaffUsername,
+      minRatePercent: percent,
+      parentStaffId: state.creatorStaffId,
+    });
+    await this.qrStaff.notifyChanged(
+      staff,
+      "Вам назначена роль продавца в QR-боте.",
+    );
+    this.states.delete(key);
+    await ctx.reply(
+      `Продавец добавлен: ${formatQrStaffLine(staff)}\nМинимальный курс: курс менеджера + ${formatAmount(percent)}%`,
+    );
+    await this.sendCreateExchangeMenu(config, ctx);
+  }
+
+  async showQrStaff(config: TelegramBot, ctx: Context) {
+    if (!ctx.from) return;
+    const access = await this.getQrAccess(config, ctx);
+    if (!access) {
+      await ctx.reply("Недостаточно прав");
+      return;
+    }
+    const where =
+      access.level === "ADMIN"
+        ? await this.qrStaff.buildVisibilityWhere(config.id, access)
+        : { botId: config.id, parentStaffId: access.staff?.id };
+    const staff = await this.prisma.qrBotStaff.findMany({
+      where,
+      orderBy: [{ role: "asc" }, { createdAt: "desc" }],
+    });
+    if (!staff.length) {
+      await ctx.reply("Сотрудников пока нет.");
+      return;
+    }
+    await ctx.reply(
+      staff.map((item) => formatQrStaffLine(item)).join("\n"),
+      Markup.inlineKeyboard(
+        staff.map((item) => [
+          Markup.button.callback(
+            `${item.hasAccess ? "Отключить" : "Включить"} ${formatQrStaffButtonName(item)}`,
+            item.hasAccess && item.role === QR_BOT_STAFF_ROLE.MANAGER
+              ? `staff:disable-manager:${item.id}`
+              : `staff:toggle:${item.id}`,
+          ),
+          Markup.button.callback(
+            `Изменить % ${formatQrStaffButtonName(item)}`,
+            `staff:percent:${item.id}`,
+          ),
+        ]),
+      ),
+    );
+  }
+
+  async toggleQrStaffAccess(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from) return;
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const staffId = data.replace("staff:toggle:", "");
+    const staff = await this.getManageableQrStaff(config, ctx, staffId);
+    if (!staff) return;
+    const updated = await this.prisma.qrBotStaff.update({
+      where: { id: staff.id },
+      data: { hasAccess: !staff.hasAccess },
+    });
+    await this.qrStaff.notifyChanged(
+      updated,
+      updated.hasAccess
+        ? "Доступ к QR-боту включён."
+        : "Доступ к QR-боту временно отключён.",
+    );
+    await ctx.reply(
+      `${updated.hasAccess ? "Доступ включён" : "Доступ отключён"}: ${formatQrStaffLine(updated)}`,
+    );
+    await this.showQrStaff(config, ctx);
+  }
+
+  async beginUpdateQrStaffPercent(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from) return;
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const staffId = data.replace("staff:percent:", "");
+    const staff = await this.getManageableQrStaff(config, ctx, staffId);
+    if (!staff) return;
+    this.states.set(this.stateKey(config, ctx.from.id), {
+      step: "staffUpdatePercent",
+      updateStaffPercentId: staff.id,
+    });
+    await ctx.reply(
+      [
+        `Сотрудник: ${formatQrStaffButtonName(staff)}`,
+        `Текущий процент: +${formatAmount(staff.minRatePercent)}%`,
+        "Введите новый процент надбавки к курсу.",
+      ].join("\n"),
+    );
+  }
+
+  async handleUpdateQrStaffPercent(
+    config: TelegramBot,
+    ctx: Context,
+    key: string,
+    state: TelegramBotWizardState,
+    value: string,
+  ) {
+    const percent = parsePercent(value);
+    if (percent === null || !state.updateStaffPercentId) {
+      await ctx.reply("Введите число от 0 до 100.");
+      return;
+    }
+    const staff = await this.getManageableQrStaff(
+      config,
+      ctx,
+      state.updateStaffPercentId,
+    );
+    if (!staff) {
+      this.states.delete(key);
+      return;
+    }
+    const updated = await this.prisma.qrBotStaff.update({
+      where: { id: staff.id },
+      data: { minRatePercent: percent },
+    });
+    await this.qrStaff.notifyChanged(updated, "Ваш процент в QR-боте изменён.");
+    this.states.delete(key);
+    await ctx.reply(`Процент изменён: ${formatQrStaffLine(updated)}`);
+    await this.showQrStaff(config, ctx);
+  }
+
+  async askDisableManagerStrategy(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from) return;
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const managerId = data.replace("staff:disable-manager:", "");
+    const manager = await this.getManageableQrStaff(config, ctx, managerId);
+    if (!manager) return;
+
+    if (manager.role !== QR_BOT_STAFF_ROLE.MANAGER) {
+      await this.toggleQrStaffAccess(config, ctx);
+      return;
+    }
+
+    const sellersCount = await this.prisma.qrBotStaff.count({
+      where: { botId: config.id, parentStaffId: manager.id },
+    });
+
+    if (!sellersCount) {
+      await this.disableManagerAndKeepSellersById(config, ctx, manager.id);
+      return;
+    }
+
+    await ctx.reply(
+      [
+        `У менеджера ${formatQrStaffButtonName(manager)} есть продавцы: ${sellersCount}.`,
+        "Что сделать с продавцами после отключения менеджера?",
+      ].join("\n"),
+      Markup.inlineKeyboard([
+        [
+          Markup.button.callback(
+            "Отключить продавцов",
+            `staff:disable-manager-sellers:${manager.id}`,
+          ),
+        ],
+        [
+          Markup.button.callback(
+            "Передать другому менеджеру",
+            `staff:disable-manager-transfer:${manager.id}`,
+          ),
+        ],
+        [
+          Markup.button.callback(
+            "Оставить как есть",
+            `staff:disable-manager-keep:${manager.id}`,
+          ),
+        ],
+      ]),
+    );
+  }
+
+  async disableManagerAndKeepSellers(
+    config: TelegramBot,
+    ctx: Context,
+  ) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from) return;
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const managerId = data.replace("staff:disable-manager-keep:", "");
+    await this.disableManagerAndKeepSellersById(config, ctx, managerId);
+  }
+
+  async disableManagerAndKeepSellersById(
+    config: TelegramBot,
+    ctx: Context,
+    managerId: string,
+  ) {
+    const manager = await this.getManageableQrStaff(config, ctx, managerId);
+    if (!manager) return;
+    const updated = await this.prisma.qrBotStaff.update({
+      where: { id: manager.id },
+      data: { hasAccess: false },
+    });
+    await this.qrStaff.notifyChanged(
+      updated,
+      "Доступ к QR-боту временно отключён.",
+    );
+    await ctx.reply(`Менеджер отключён: ${formatQrStaffLine(updated)}`);
+    await this.showQrStaff(config, ctx);
+  }
+
+  async disableManagerAndSellers(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from) return;
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const managerId = data.replace("staff:disable-manager-sellers:", "");
+    const manager = await this.getManageableQrStaff(config, ctx, managerId);
+    if (!manager) return;
+
+    const sellers = await this.prisma.qrBotStaff.findMany({
+      where: { botId: config.id, parentStaffId: manager.id, hasAccess: true },
+    });
+    const [updatedManager] = await this.prisma.$transaction([
+      this.prisma.qrBotStaff.update({
+        where: { id: manager.id },
+        data: { hasAccess: false },
+      }),
+      this.prisma.qrBotStaff.updateMany({
+        where: { botId: config.id, parentStaffId: manager.id },
+        data: { hasAccess: false },
+      }),
+    ]);
+    await this.qrStaff.notifyChanged(
+      updatedManager,
+      "Доступ к QR-боту временно отключён.",
+    );
+    await Promise.all(
+      sellers.map((seller) =>
+        this.qrStaff.notifyChanged(
+          { ...seller, hasAccess: false },
+          "Доступ к QR-боту временно отключён вместе с менеджером.",
+        ),
+      ),
+    );
+    await ctx.reply(
+      `Менеджер и продавцы отключены. Продавцов: ${sellers.length}.`,
+    );
+    await this.showQrStaff(config, ctx);
+  }
+
+  async askTransferManager(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from) return;
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const managerId = data.replace("staff:disable-manager-transfer:", "");
+    const manager = await this.getManageableQrStaff(config, ctx, managerId);
+    if (!manager) return;
+    const managers = await this.prisma.qrBotStaff.findMany({
+      where: {
+        botId: config.id,
+        role: QR_BOT_STAFF_ROLE.MANAGER,
+        hasAccess: true,
+        id: { not: manager.id },
+      },
+      orderBy: [{ createdAt: "desc" }],
+    });
+
+    if (!managers.length) {
+      await ctx.reply(
+        "Нет другого активного менеджера для передачи продавцов.",
+      );
+      await this.showQrStaff(config, ctx);
+      return;
+    }
+
+    await ctx.reply(
+      "Выберите менеджера, которому передать продавцов:",
+      Markup.inlineKeyboard(
+        managers.map((target) => [
+          Markup.button.callback(
+            formatQrStaffButtonName(target),
+            `staff:disable-manager-transfer-to:${manager.id}:${target.id}`,
+          ),
+        ]),
+      ),
+    );
+  }
+
+  async disableManagerAndTransferSellers(
+    config: TelegramBot,
+    ctx: Context,
+  ) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from) return;
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const match = data.match(
+      /^staff:disable-manager-transfer-to:([^:]+):([^:]+)$/,
+    );
+    if (!match) return;
+    const [, managerId, targetManagerId] = match;
+    const manager = await this.getManageableQrStaff(config, ctx, managerId);
+    if (!manager) return;
+    const targetManager = await this.prisma.qrBotStaff.findFirst({
+      where: {
+        id: targetManagerId,
+        botId: config.id,
+        role: QR_BOT_STAFF_ROLE.MANAGER,
+      },
+    });
+    if (!targetManager) {
+      await ctx.reply("Менеджер для передачи не найден.");
+      return;
+    }
+    const sellers = await this.prisma.qrBotStaff.findMany({
+      where: { botId: config.id, parentStaffId: manager.id },
+    });
+    const [updatedManager] = await this.prisma.$transaction([
+      this.prisma.qrBotStaff.update({
+        where: { id: manager.id },
+        data: { hasAccess: false },
+      }),
+      this.prisma.qrBotStaff.updateMany({
+        where: { botId: config.id, parentStaffId: manager.id },
+        data: { parentStaffId: targetManager.id },
+      }),
+    ]);
+    await this.qrStaff.notifyChanged(
+      updatedManager,
+      "Доступ к QR-боту временно отключён.",
+    );
+    await Promise.all(
+      sellers.map((seller) =>
+        this.qrStaff.notifyChanged(
+          seller,
+          `Вы переданы менеджеру ${formatQrStaffButtonName(targetManager)}.`,
+        ),
+      ),
+    );
+    await ctx.reply(
+      `Менеджер отключён, продавцы переданы: ${formatQrStaffButtonName(targetManager)}.`,
+    );
+    await this.showQrStaff(config, ctx);
+  }
+
+  async sendQrSalesReport(config: TelegramBot, ctx: Context) {
+    if (!ctx.from) return;
+    const access = await this.getQrAccess(config, ctx);
+    if (!access) {
+      await ctx.reply("Недостаточно прав");
+      return;
+    }
+    const staffIds = await this.getVisibleQrStaffIds(config.id, access);
+    const staffWhere =
+      access.level === "ADMIN" && !access.adminId
+        ? {}
+        : { qrBotStaffId: { in: staffIds.length ? staffIds : ["__none__"] } };
+    const report = await this.qrStaff.buildSalesReport(config.id, staffWhere);
+    await ctx.reply(
+      [
+        "<b>Продажи QR</b>",
+        `Всего обменов: ${report.exchangesCount}`,
+        `Оплаченных: ${report.paidCount}`,
+        `Оплачено RUB: ${formatAmount(report.totalRub)}`,
+        `Сконвертировано: ${formatAmount(report.totalTo)}`,
+      ].join("\n"),
+      { parse_mode: "HTML" },
+    );
+    await ctx.replyWithDocument({
+      source: report.buffer,
+      filename: `qr-sales-${new Date().toISOString().slice(0, 10)}.xlsx`,
+    });
+  }
+  async downloadQr(qrUrl: string, providerPayload: unknown) {
+    const payload =
+      providerPayload &&
+      typeof providerPayload === "object" &&
+      !Array.isArray(providerPayload)
+        ? (providerPayload as Record<string, unknown>)
+        : undefined;
+    const cookie =
+      typeof payload?.__setCookie === "string"
+        ? payload.__setCookie
+        : undefined;
+    const response = await axios.get<ArrayBuffer>(qrUrl, {
+      responseType: "arraybuffer",
+      timeout: 15000,
+      headers: {
+        Accept: "image/*,*/*",
+        ...(cookie ? { Cookie: cookie } : {}),
+      },
+    });
+
+    return {
+      source: Buffer.from(response.data),
+      filename: "exchange-qr.jpg",
+    };
+  }
+
+  getSafeErrorMessage(error: unknown) {
+    if (error instanceof HttpException) {
+      const response = error.getResponse();
+
+      if (response && typeof response === "object") {
+        const details = response as {
+          message?: unknown;
+          error?: unknown;
+          code?: unknown;
+        };
+        const message =
+          typeof details.message === "string"
+            ? details.message.trim()
+            : Array.isArray(details.message)
+              ? details.message
+                  .filter((item) => typeof item === "string")
+                  .join("; ")
+              : "";
+        const providerMessage =
+          typeof details.error === "string" ? details.error.trim() : "";
+        const code =
+          typeof details.code === "string" && details.code.trim()
+            ? ` (${details.code.trim()})`
+            : "";
+
+        if (message) return `${message}${code}`;
+        if (providerMessage) return `${providerMessage}${code}`;
+      }
+    }
+
+    return error instanceof Error ? error.message : "неизвестная ошибка";
+  }
+
+  async createExchangeTopic(
+    config: TelegramBot,
+    ctx: Context,
+    exchangeId: string,
+    state: TelegramBotWizardState,
+    toAmount: number,
+  ) {
+    if (!config.adminChatId) {
+      throw new BadRequestException(
+        "Для QR-бота не указан TELEGRAM_ADMIN_CHAT_ID",
+      );
+    }
+    const chatId = this.normalizeGroupChatId(config.adminChatId);
+    const topic = await ctx.telegram.createForumTopic(
+      chatId,
+      `Обмен #${shortId(exchangeId)}`.slice(0, 128),
+    );
+    const threadId = topic.message_thread_id;
+    await this.prisma.exchange.update({
+      where: { id: exchangeId },
+      data: {
+        notificationChatId: String(chatId),
+        notificationThreadId: threadId,
+      },
+    });
+    await ctx.telegram.sendMessage(
+      chatId,
+      [
+        `<b>Создан обмен #${shortId(exchangeId)}</b>`,
+        `Telegram ID: <code>${state.userTelegramId}</code>`,
+        `${state.fromAmount} ${state.fromCurrency} → ${toAmount} ${state.toCurrency}`,
+      ].join("\n"),
+      { message_thread_id: threadId, parse_mode: "HTML" },
+    );
+    return { chatId, threadId };
+  }
+
+  normalizeGroupChatId(chatId: string) {
+    const normalized = chatId
+      .trim()
+      .replace(/^['"]+|['"]+$/g, "")
+      .replace(/\s/g, "");
+    return /^\d{10,}$/.test(normalized) ? `-100${normalized}` : normalized;
+  }
+
+  assertRequiredChannel(config: {
+    functionality: TELEGRAM_BOT_FUNCTIONALITY;
+    adminChatId?: string | null;
+  }) {
+    if (
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR &&
+      !config.adminChatId?.trim()
+    ) {
+      throw new BadRequestException(
+        "TELEGRAM_ADMIN_CHAT_ID обязателен для бота создания QR",
+      );
+    }
+  }
+
+  async upsertQrStaff(data: {
+    botId: string;
+    role: QR_BOT_STAFF_ROLE;
+    telegramId: string;
+    username?: string | null;
+    name?: string | null;
+    minRatePercent: number;
+    createdByAdminId?: string | null;
+    parentStaffId?: string | null;
+  }) {
+    return this.prisma.qrBotStaff.upsert({
+      where: {
+        botId_telegramId: {
+          botId: data.botId,
+          telegramId: data.telegramId,
+        },
+      },
+      create: {
+        botId: data.botId,
+        role: data.role,
+        telegramId: data.telegramId,
+        username: data.username,
+        name: data.name,
+        minRatePercent: data.minRatePercent,
+        createdByAdminId: data.createdByAdminId,
+        parentStaffId: data.parentStaffId,
+        hasAccess: true,
+      },
+      update: {
+        role: data.role,
+        username: data.username,
+        name: data.name,
+        minRatePercent: data.minRatePercent,
+        createdByAdminId: data.createdByAdminId,
+        parentStaffId: data.parentStaffId,
+        hasAccess: true,
+      },
+    });
+  }
+
+  async enforceQrStaffMinimumRate(state: TelegramBotWizardState) {
+    const percent = Number(state.creatorMinPercent || 0);
+    if (!percent || !state.fromAmount || !state.toAmount) {
+      return;
+    }
+    const range = await this.findQrRangeForState(state);
+    if (!range) return;
+    const baseRate = getExchangeRate(range);
+    const currentRate = state.toAmount / state.fromAmount;
+    const staffMaxRate = this.applyQrStaffRateValue(baseRate, state);
+
+    if (currentRate > staffMaxRate + Number.EPSILON) {
+      const previousToAmount = state.toAmount;
+      state.toAmount = this.roundCalculatedAmountForQrStaff(
+        state.fromAmount * staffMaxRate,
+        state.fromAmount * staffMaxRate,
+        range.rounded,
+        range.roundingStep,
+        state,
+      );
+      state.rate = buildManualRate(state.fromAmount, state.toAmount);
+      state.rateAdjustedByRole = true;
+    }
+
+    state.rateId = range.id;
+  }
+
+  async getManageableQrStaff(
+    config: TelegramBot,
+    ctx: Context,
+    staffId: string,
+  ) {
+    const access = await this.getQrAccess(config, ctx);
+    if (!access) return null;
+    const staff = await this.prisma.qrBotStaff.findUnique({
+      where: { id: staffId },
+      include: { parent: true },
+    });
+    if (!staff || staff.botId !== config.id) return null;
+
+    const canManage =
+      access.level === "ADMIN"
+        ? access.isSuperAdmin ||
+          !access.adminId ||
+          staff.createdByAdminId === access.adminId ||
+          staff.parent?.createdByAdminId === access.adminId
+        : access.staff?.role === QR_BOT_STAFF_ROLE.MANAGER &&
+          staff.parentStaffId === access.staff.id;
+
+    if (!canManage) {
+      await ctx.reply("Недостаточно прав");
+      return null;
+    }
+
+    return staff;
+  }
+
+  async getVisibleQrStaffIds(
+    botId: string,
+    access: Awaited<ReturnType<TelegramQrBotService["getQrAccess"]>>,
+  ) {
+    if (!access) return [];
+    if (access.level === "ADMIN") {
+      if (!access.adminId) return [];
+      const managers = await this.prisma.qrBotStaff.findMany({
+        where: { botId, createdByAdminId: access.adminId },
+        select: { id: true },
+      });
+      const managerIds = managers.map((manager) => manager.id);
+      const sellers = managerIds.length
+        ? await this.prisma.qrBotStaff.findMany({
+            where: { botId, parentStaffId: { in: managerIds } },
+            select: { id: true },
+          })
+        : [];
+      return [...managerIds, ...sellers.map((seller) => seller.id)];
+    }
+    if (!access.staff) return [];
+    if (access.staff.role === QR_BOT_STAFF_ROLE.MANAGER) {
+      const sellers = await this.prisma.qrBotStaff.findMany({
+        where: { botId, parentStaffId: access.staff.id },
+        select: { id: true },
+      });
+      return [access.staff.id, ...sellers.map((seller) => seller.id)];
+    }
+    return [access.staff.id];
+  }
+
+  groupQrBotRates(rates: CurrencyRate[]) {
+    const grouped = new Map<string, CurrencyRate>();
+
+    for (const rate of rates) {
+      const key = [
+        normalizeCurrencyCode(rate.fromCurrency),
+        normalizeCurrencyCode(rate.toCurrency),
+        rate.receiveMethodId || "",
+      ].join(":");
+      const current = grouped.get(key);
+
+      if (!current || rate.minAmount < current.minAmount) {
+        grouped.set(key, rate);
+      }
+    }
+
+    return [...grouped.values()];
+  }
+
+  applyQrStaffRate(
+    fromAmount: number,
+    toAmount: number,
+    state: TelegramBotWizardState,
+  ) {
+    const baseRate = toAmount / fromAmount;
+    return fromAmount * this.applyQrStaffRateValue(baseRate, state);
+  }
+
+  applyQrStaffRateValue(baseRate: number, state: TelegramBotWizardState) {
+    const percent = Number(state.creatorMinPercent || 0);
+    return baseRate / (1 + percent / 100);
+  }
+
+  logQrCalculation(step: string, payload: Record<string, unknown>) {
+    console.log("[qr-create]", step, payload);
+  }
+
+  roundCalculatedAmountForQrStaff(
+    value: number,
+    maximumValue: number,
+    rounded: boolean,
+    roundingStep: number,
+    state: TelegramBotWizardState,
+  ) {
+    const { result, log } = roundQrStaffToAmount(
+      value,
+      maximumValue,
+      rounded,
+      roundingStep,
+      state,
+    );
+    this.logQrCalculation("round to amount", log);
+
+    return result;
+  }
+
+  roundCalculatedFromAmount(
+    value: number,
+    rounded: boolean,
+    roundingStep: number,
+    staffMaxRate: number,
+    toAmount: number,
+  ) {
+    const { result, log } = roundQrStaffFromAmount(
+      value,
+      rounded,
+      roundingStep,
+      staffMaxRate,
+      toAmount,
+    );
+    if (log) this.logQrCalculation("round from amount", log);
+
+    return result;
+  }
+
+  async findQrRangeForState(state: TelegramBotWizardState) {
+    if (!state.fromCurrency || !state.toCurrency || !state.fromAmount) {
+      return null;
+    }
+    const ranges = await this.prisma.currencyRate.findMany({
+      where: {
+        fromCurrency: state.fromCurrency,
+        toCurrency: state.toCurrency,
+        showInQrBot: true,
+        receiveMethodId: state.receiveMethodId || null,
+      },
+      orderBy: { minAmount: "asc" },
+    });
+
+    return (
+      ranges.find((range) => isAmountInRange(state.fromAmount!, range)) ||
+      ranges[0] ||
+      null
+    );
+  }
+
+  findQrRangeByToAmount(
+    ranges: CurrencyRate[],
+    toAmount: number,
+    state: TelegramBotWizardState,
+  ) {
+    const rangeDistances = ranges
+      .map((range) => {
+        const exchangeRate = this.applyQrStaffRateValue(
+          getExchangeRate(range),
+          state,
+        );
+
+        if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
+          return undefined;
+        }
+
+        const fromAmount = toAmount / exchangeRate;
+
+        return {
+          range,
+          distance: getDistanceToRange(fromAmount, range),
+        };
+      })
+      .filter(
+        (item): item is { range: CurrencyRate; distance: number } => !!item,
+      );
+    const matchedRange = rangeDistances.find((item) => item.distance === 0);
+
+    if (matchedRange) {
+      return matchedRange.range;
+    }
+
+    return rangeDistances.sort((first, second) => {
+      if (first.distance !== second.distance) {
+        return first.distance - second.distance;
+      }
+
+      return first.range.minAmount - second.range.minAmount;
+    })[0]?.range;
+  }
+
+  findRangeByToAmount(ranges: CurrencyRate[], toAmount: number) {
+    const rangeDistances = ranges
+      .map((range) => {
+        const exchangeRate = getExchangeRate(range);
+
+        if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
+          return undefined;
+        }
+
+        const fromAmount = toAmount / exchangeRate;
+
+        return {
+          range,
+          distance: getDistanceToRange(fromAmount, range),
+        };
+      })
+      .filter(
+        (item): item is { range: CurrencyRate; distance: number } => !!item,
+      );
+    const matchedRange = rangeDistances.find((item) => item.distance === 0);
+
+    if (matchedRange) {
+      return matchedRange.range;
+    }
+
+    return rangeDistances.sort((first, second) => {
+      if (first.distance !== second.distance) {
+        return first.distance - second.distance;
+      }
+
+      return first.range.minAmount - second.range.minAmount;
+    })[0]?.range;
+  }
+
+
+
+}
