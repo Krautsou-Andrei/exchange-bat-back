@@ -1,0 +1,89 @@
+import { QR_BOT_STAFF_ROLE } from "@prisma/client";
+
+export type TelegramBotWizardState = {
+  step:
+    | "user"
+    | "pair"
+    | "from"
+    | "confirm"
+    | "editFrom"
+    | "editTo"
+    | "creating"
+    | "managerTelegramId"
+    | "managerPercent"
+    | "sellerTelegramId"
+    | "sellerPercent"
+    | "staffUpdatePercent"
+    | "thai_count"
+    | "post_custom_message"
+    | "post_custom_button";
+  userId?: string;
+  rateId?: string;
+  receiveMethodId?: string | null;
+  fromCurrency?: string;
+  toCurrency?: string;
+  fromAmount?: number;
+  useCurrentUser?: boolean;
+  userTelegramId?: string;
+  toAmount?: number;
+  rate?: string;
+  amountMode?: "from" | "to";
+  creatorStaffId?: string;
+  creatorMinPercent?: number;
+  rateAdjustedByRole?: boolean;
+  newStaffTelegramId?: string;
+  newStaffUsername?: string;
+  updateStaffPercentId?: string;
+  postChannelChatIds?: string[];
+  postSourceChatId?: number | string;
+  postSourceMessageId?: number;
+};
+
+export type QrStaffPayload = {
+  botId: string;
+  role: QR_BOT_STAFF_ROLE;
+  telegramId: string;
+  username?: string | null;
+  name?: string | null;
+  minRatePercent?: number | string | null;
+  hasAccess?: boolean | string | null;
+  createdByAdminId?: string | null;
+  parentStaffId?: string | null;
+};
+
+export type QrStaffUpdatePayload = Partial<{
+  botId: string;
+  role: QR_BOT_STAFF_ROLE;
+  telegramId: string;
+  username: string | null;
+  name: string | null;
+  minRatePercent: number | string | null;
+  hasAccess: boolean | string | null;
+  createdByAdminId: string | null;
+  parentStaffId: string | null;
+}>;
+
+export type QrStaffAccess = {
+  level: "ADMIN" | QR_BOT_STAFF_ROLE;
+  adminId?: string;
+  isSuperAdmin?: boolean;
+  staff?: {
+    id: string;
+    botId: string;
+    role: QR_BOT_STAFF_ROLE;
+    telegramId: string;
+    username: string | null;
+    name: string | null;
+    minRatePercent: number;
+    hasAccess: boolean;
+    createdByAdminId: string | null;
+    parentStaffId: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+  } | null;
+  canPost: boolean;
+  canCreateManager: boolean;
+  canCreateSeller: boolean;
+  canCreateQr: boolean;
+  minPercent: number;
+};
