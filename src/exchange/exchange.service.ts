@@ -4,7 +4,12 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { Prisma, STATUS_EXCHANGE, TYPE_EXCHANGE } from "@prisma/client";
+import {
+  Prisma,
+  START_VERIFY,
+  STATUS_EXCHANGE,
+  TYPE_EXCHANGE,
+} from "@prisma/client";
 import { randomUUID } from "crypto";
 import { NotificationService } from "src/notification/notification.service";
 import { PrismaService } from "src/prisma/prisma.service";
@@ -183,6 +188,16 @@ export class ExchangeService {
 
     if (!user) {
       throw new BadRequestException("User not found");
+    }
+
+    if (
+      this.isUserMiniAppExchange(deliveryOptions) &&
+      this.normalizeCurrency(dto.fromCurrency) === CURRENCIES.RUB &&
+      user.startVerify !== START_VERIFY.SUCCESS
+    ) {
+      throw new BadRequestException(
+        "Для обмена из RUB нужно пройти верификацию",
+      );
     }
 
     await this.assertExchangeMinAmount(dto);
@@ -702,6 +717,10 @@ export class ExchangeService {
 
   private normalizeCurrency(currency: string) {
     return currency.trim().toUpperCase();
+  }
+
+  private isUserMiniAppExchange(deliveryOptions?: ExchangeDeliveryOptions) {
+    return !deliveryOptions?.telegramBotId && !deliveryOptions?.qrBotStaffId;
   }
 
   private normalizeRange<T extends CalculationRateRange>(range: T) {

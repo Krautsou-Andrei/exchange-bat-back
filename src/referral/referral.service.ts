@@ -35,10 +35,11 @@ export class ReferralService {
 
     const chain: { referral: User; level: number }[] = [];
     let currentUser = user;
+    const maxLevel = (await this.isSecondLevelEnabled()) ? 2 : 1;
 
     let level = 1;
 
-    while (level <= 2) {
+    while (level <= maxLevel) {
       const referral = await this.prisma.user.findUnique({
         where: { referralCode: currentUser.inviterCode || "" },
       });
@@ -95,6 +96,15 @@ export class ReferralService {
         `Реферальная выплата ${referral.id} - level ${level} - ${amount}`,
       );
     }
+  }
+
+  private async isSecondLevelEnabled() {
+    const config = await this.prisma.diditConfig.findUnique({
+      where: { id: "default" },
+      select: { referralSecondLevelEnabled: true },
+    });
+
+    return config?.referralSecondLevelEnabled ?? true;
   }
 
   async processTransactionReferralPayment(transaction: Transaction) {

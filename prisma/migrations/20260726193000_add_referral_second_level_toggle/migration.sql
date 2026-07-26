@@ -1,0 +1,2 @@
+ALTER TABLE "DiditConfig"
+ADD COLUMN IF NOT EXISTS "referralSecondLevelEnabled" BOOLEAN NOT NULL DEFAULT true;

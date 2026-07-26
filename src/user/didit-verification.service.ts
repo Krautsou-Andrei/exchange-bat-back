@@ -7,6 +7,7 @@ import {
 import { START_VERIFY, STATUS_VERIFY, User } from "@prisma/client";
 import axios from "axios";
 import { createHmac, timingSafeEqual } from "crypto";
+import { Telegraf } from "telegraf";
 
 import { NotificationService } from "src/notification/notification.service";
 import { PrismaService } from "src/prisma/prisma.service";
@@ -40,6 +41,12 @@ type DiditWorkflowListResponse = {
   results?: DiditWorkflow[];
 };
 
+type DiditMediaFile = {
+  label: string;
+  url: string;
+  filename: string;
+};
+
 @Injectable()
 export class DiditVerificationService {
   private readonly baseUrl =
@@ -65,38 +72,50 @@ export class DiditVerificationService {
     }
 
     try {
-      const response = await axios.post<DiditSessionResponse>(
-        `${this.baseUrl.replace(/\/$/, "")}/session/`,
-        {
-          workflow_id: await this.getWorkflowId(),
-          vendor_data: user.id,
-          callback: this.getCallbackUrl(),
-          callback_method: "both",
-          metadata: {
-            userId: user.id,
-            telegramId: user.telegramId,
-            phone: user.phone,
-          },
-          language: "ru",
-          contact_details: {
-            email: user.email || undefined,
-            phone: user.phone || undefined,
-          },
-        },
-        {
-          headers: {
-            "Content-Type": "application/json",
-            "x-api-key": await this.getApiKey(),
-          },
-          timeout: Number(process.env.DIDIT_TIMEOUT_MS || 15000),
-        },
-      );
+      if (user.diditSessionId) {
+        const existingSession = await this.retrieveSession(user.diditSessionId)
+          .catch(() => null);
 
-      const session = response.data;
+        if (existingSession) {
+          const existingStatus = this.mapStatus(this.getStatus(existingSession));
+          const updatedUser = await this.updateUserStatus(
+            user,
+            existingStatus,
+            existingSession,
+          );
+          const sessionUrl =
+            this.firstString(existingSession, ["session_url", "url"]) ||
+            updatedUser.diditSessionUrl;
 
-      if (!session.session_id || !session.url) {
-        throw new BadRequestException("Didit did not return verification URL");
+          if (
+            this.shouldReuseSession(existingSession) &&
+            updatedUser.startVerify !== START_VERIFY.SUCCESS &&
+            sessionUrl
+          ) {
+            return {
+              data: {
+                sessionId: user.diditSessionId,
+                url: sessionUrl,
+                status: this.getStatus(existingSession),
+                alreadyVerified: false,
+              },
+            };
+          }
+
+          if (updatedUser.startVerify === START_VERIFY.SUCCESS) {
+            return {
+              data: {
+                sessionId: updatedUser.diditSessionId,
+                url: updatedUser.diditSessionUrl,
+                status: updatedUser.diditStatus,
+                alreadyVerified: true,
+              },
+            };
+          }
+        }
       }
+
+      const session = await this.createFreshSession(user);
 
       await this.prisma.user.update({
         where: { id: user.id },
@@ -107,6 +126,9 @@ export class DiditVerificationService {
           diditSessionUrl: session.url,
           diditStatus: session.status || null,
           diditPayload: this.toJson(this.sanitizePayload(session)),
+          diditExportedAt: null,
+          diditExportError: null,
+          diditExportChatId: null,
           error: null,
         },
       });
@@ -132,6 +154,43 @@ export class DiditVerificationService {
         this.getDiditErrorMessage(error, "Failed to create Didit session"),
       );
     }
+  }
+
+  private async createFreshSession(user: User) {
+    const response = await axios.post<DiditSessionResponse>(
+      `${this.baseUrl.replace(/\/$/, "")}/session/`,
+      {
+        workflow_id: await this.getWorkflowId(),
+        vendor_data: user.id,
+        callback: this.getCallbackUrl(),
+        callback_method: "both",
+        metadata: {
+          userId: user.id,
+          telegramId: user.telegramId,
+          phone: user.phone,
+        },
+        language: "ru",
+        contact_details: {
+          email: user.email || undefined,
+          phone: user.phone || undefined,
+        },
+      },
+      {
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": await this.getApiKey(),
+        },
+        timeout: Number(process.env.DIDIT_TIMEOUT_MS || 15000),
+      },
+    );
+
+    const session = response.data;
+
+    if (!session.session_id || !session.url) {
+      throw new BadRequestException("Didit did not return verification URL");
+    }
+
+    return session;
   }
 
   async handleCallback(
@@ -212,10 +271,34 @@ export class DiditVerificationService {
     }
 
     try {
-      const decision = await this.retrieveDecision(user.diditSessionId);
+      const decision = await this.retrieveSession(user.diditSessionId);
       const status = this.mapStatus(this.getStatus(decision));
 
       const updatedUser = await this.updateUserStatus(user, status, decision);
+
+      if (
+        status.startVerify === START_VERIFY.FAILED &&
+        !this.shouldReuseSession(decision)
+      ) {
+        const session = await this.createFreshSession(updatedUser);
+        const refreshedUser = await this.prisma.user.update({
+          where: { id: user.id },
+          data: {
+            startVerify: START_VERIFY.START,
+            verify: STATUS_VERIFY.NOT,
+            diditSessionId: session.session_id,
+            diditSessionUrl: session.url,
+            diditStatus: session.status || null,
+            diditPayload: this.toJson(this.sanitizePayload(session)),
+            error: null,
+            diditExportedAt: null,
+            diditExportError: null,
+            diditExportChatId: null,
+          },
+        });
+
+        return { data: refreshedUser };
+      }
 
       return { data: updatedUser };
     } catch (error) {
@@ -227,6 +310,122 @@ export class DiditVerificationService {
         this.getDiditErrorMessage(error, "Failed to sync Didit session"),
       );
     }
+  }
+
+  async exportNotExportedUsersToTelegram() {
+    const users = await this.prisma.user.findMany({
+      where: {
+        startVerify: START_VERIFY.SUCCESS,
+        diditExportedAt: null,
+        diditSessionId: { not: null },
+      },
+      orderBy: { updatedAt: "asc" },
+      take: 50,
+    });
+    const result = {
+      total: users.length,
+      exported: 0,
+      failed: 0,
+      errors: [] as Array<{ userId: string; error: string }>,
+    };
+
+    for (const user of users) {
+      try {
+        await this.exportUserKycToTelegram(user);
+        result.exported += 1;
+      } catch (error) {
+        result.failed += 1;
+        const message = this.getDiditErrorMessage(
+          error,
+          "Failed to export Didit KYC to Telegram",
+        );
+        console.error("[didit] export failed", {
+          userId: user.id,
+          message,
+          error,
+        });
+        result.errors.push({ userId: user.id, error: message });
+        await this.prisma.user.update({
+          where: { id: user.id },
+          data: { diditExportError: message },
+        });
+      }
+    }
+
+    return { data: result };
+  }
+
+  async exportUserKycToTelegram(user: User) {
+    if (user.diditExportedAt) {
+      return { skipped: true, reason: "already_exported" };
+    }
+    if (!user.diditSessionId) {
+      throw new BadRequestException("User has no Didit session");
+    }
+
+    const config = await this.getDiditConfig();
+    const chatId = config?.diditExportTelegramChatId?.trim();
+
+    if (!chatId) {
+      throw new BadRequestException("Didit KYC export Telegram chat is not configured");
+    }
+
+    const payload = await this.retrieveUserSession(user);
+    const status = this.mapStatus(this.getStatus(payload));
+
+    if (status.startVerify !== START_VERIFY.SUCCESS) {
+      throw new BadRequestException("User Didit verification is not approved");
+    }
+
+    const bot = this.createTelegramBot();
+    const normalizedChatId = this.normalizeTelegramChatId(chatId);
+    const profile = this.extractKycExportProfile(user, payload);
+    const media = this.extractKycMedia(payload);
+    const mediaCaption = this.formatKycExportCaption(profile);
+    const downloadedMedia = await Promise.all(
+      media.slice(0, 10).map(async (file) => ({
+        file,
+        downloaded: await this.downloadDiditMedia(file.url, file.filename),
+      })),
+    );
+
+    if (downloadedMedia.length > 1) {
+      await bot.telegram.sendMediaGroup(
+        normalizedChatId,
+        downloadedMedia.map(({ downloaded }, index) => ({
+          type: "photo",
+          media: { source: downloaded.buffer, filename: downloaded.filename },
+          caption:
+            index === 0
+              ? this.truncateTelegramCaption(mediaCaption)
+              : undefined,
+        })) as any,
+      );
+    } else if (downloadedMedia.length === 1) {
+      const [{ downloaded }] = downloadedMedia;
+      await bot.telegram.sendPhoto(
+        normalizedChatId,
+        { source: downloaded.buffer, filename: downloaded.filename },
+        {
+          caption: this.truncateTelegramCaption(mediaCaption),
+        } as any,
+      );
+    } else {
+      await bot.telegram.sendMessage(normalizedChatId, mediaCaption, {
+        disable_web_page_preview: true,
+      } as any);
+    }
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        diditExportedAt: new Date(),
+        diditExportError: null,
+        diditExportChatId: normalizedChatId,
+      },
+    });
+
+    return { skipped: false, exported: true };
   }
 
   private async updateUserStatus(
@@ -244,7 +443,7 @@ export class DiditVerificationService {
       });
     }
 
-    return this.prisma.user.update({
+    const updatedUser = await this.prisma.user.update({
       where: { id: user.id },
       data: {
         startVerify: status.startVerify,
@@ -256,6 +455,9 @@ export class DiditVerificationService {
             "decision",
             "verification_status",
           ]) || null,
+        diditSessionUrl:
+          this.firstString(payload, ["session_url", "url"]) ||
+          user.diditSessionUrl,
         diditPayload: this.toJson(this.sanitizePayload(payload)),
         error:
           status.startVerify === START_VERIFY.FAILED
@@ -267,6 +469,22 @@ export class DiditVerificationService {
             : null,
       },
     });
+
+    if (status.startVerify === START_VERIFY.SUCCESS) {
+      await this.exportUserKycToTelegram(updatedUser).catch(async (error) => {
+        await this.prisma.user.update({
+          where: { id: updatedUser.id },
+          data: {
+            diditExportError: this.getDiditErrorMessage(
+              error,
+              "Failed to export Didit KYC to Telegram",
+            ),
+          },
+        });
+      });
+    }
+
+    return updatedUser;
   }
 
   private extractUserProfile(payload: Record<string, unknown>) {
@@ -360,8 +578,24 @@ export class DiditVerificationService {
     return phone.trim().replace(/[^\d+]/g, "");
   }
 
+  private shouldReuseSession(payload: Record<string, unknown>) {
+    const normalizedStatus = this.normalizeDiditStatus(this.getStatus(payload));
+
+    return [
+      "NOT_STARTED",
+      "IN_PROGRESS",
+      "AWAITING_USER",
+      "RESUBMITTED",
+      "IN_REVIEW",
+    ].includes(normalizedStatus);
+  }
+
+  private normalizeDiditStatus(status?: string) {
+    return status?.toUpperCase().replace(/[\s-]/g, "_") || "";
+  }
+
   private mapStatus(status?: string): DiditStatus {
-    const normalizedStatus = status?.toUpperCase().replace(/[\s-]/g, "_");
+    const normalizedStatus = this.normalizeDiditStatus(status);
 
     if (
       normalizedStatus &&
@@ -399,6 +633,166 @@ export class DiditVerificationService {
     return this.prisma.diditConfig.findUnique({
       where: { id: "default" },
     });
+  }
+
+  private createTelegramBot() {
+    const token = process.env.BOT_TOKEN;
+
+    if (!token) {
+      throw new BadRequestException("BOT_TOKEN is not configured");
+    }
+
+    return new Telegraf(token);
+  }
+
+  private normalizeTelegramChatId(value: string) {
+    let chatId = String(value || "").trim();
+    if (!chatId) return "";
+
+    chatId = chatId
+      .replace(/^https?:\/\/(www\.)?t\.me\//i, "")
+      .replace(/^t\.me\//i, "")
+      .split("?")[0]
+      .replace(/\s+/g, "");
+
+    if (chatId.startsWith("@") || chatId.startsWith("+")) {
+      return chatId;
+    }
+
+    if (/^c\/\d+/i.test(chatId)) {
+      const id = chatId.split("/")[1];
+      return id ? `-100${id}` : "";
+    }
+
+    if (/^-100\d+$/.test(chatId)) {
+      return chatId;
+    }
+
+    if (/^-\d+$/.test(chatId)) {
+      return `-100${chatId.replace(/^-/, "")}`;
+    }
+
+    if (/^\d+$/.test(chatId)) {
+      return `-100${chatId}`;
+    }
+
+    if (/^[a-zA-Z][\w\d_]{4,}$/.test(chatId)) {
+      return `@${chatId}`;
+    }
+
+    return chatId;
+  }
+
+  private extractKycExportProfile(user: User, payload: Record<string, unknown>) {
+    const fullName =
+      this.firstNestedString(payload, [
+        "full_name",
+        "fullName",
+        "document_full_name",
+      ]) || this.getUserDisplayName(user);
+    const phone =
+      this.firstNestedString(payload, [
+        "phone",
+        "phone_number",
+        "phoneNumber",
+        "mobile",
+        "mobile_phone",
+      ]) || user.phone;
+    const documentNumber = this.firstNestedString(payload, [
+      "document_number",
+      "documentNumber",
+      "passport_number",
+      "passportNumber",
+      "personal_number",
+    ]);
+    const dateOfBirth = this.firstNestedString(payload, [
+      "date_of_birth",
+      "dateOfBirth",
+      "birth_date",
+    ]);
+
+    return {
+      userId: user.id,
+      telegramId: user.telegramId,
+      username: user.username,
+      accountId: user.accountId,
+      email: user.email,
+      address: user.address,
+      fullName,
+      phone,
+      documentNumber,
+      dateOfBirth,
+      status: this.getStatus(payload) || user.diditStatus,
+      sessionId: user.diditSessionId,
+    };
+  }
+
+  private formatKycExportCaption(
+    profile: ReturnType<typeof this.extractKycExportProfile>,
+  ) {
+    return [
+      `Пользователь: ${profile.userId}`,
+      profile.telegramId ? `Telegram ID: ${profile.telegramId}` : undefined,
+      `Username: ${profile.username ? `@${profile.username}` : "-"}`,
+      `ФИО: ${profile.fullName || "-"}`,
+      `Телефон: ${profile.phone || "-"}`,
+      `Документ: ${profile.documentNumber || "-"}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  private extractKycMedia(payload: Record<string, unknown>): DiditMediaFile[] {
+    const files: DiditMediaFile[] = [];
+    const used = new Set<string>();
+    const firstId = this.firstObjectFromArray(payload["id_verifications"]);
+    const firstLiveness = this.firstObjectFromArray(payload["liveness_checks"]);
+
+    const add = (label: string, url: unknown, filename: string) => {
+      if (typeof url !== "string" || !/^https?:\/\//i.test(url) || used.has(url)) {
+        return;
+      }
+      used.add(url);
+      files.push({ label, url, filename });
+    };
+
+    add("Паспорт / документ: лицевая сторона", firstId?.front_image, "didit-document-front.jpg");
+    add("Паспорт / документ: обратная сторона", firstId?.back_image, "didit-document-back.jpg");
+    add("Селфи / liveness", firstLiveness?.reference_image, "didit-selfie.jpg");
+
+    return files;
+  }
+
+  private firstObjectFromArray(value: unknown) {
+    return Array.isArray(value) && value[0] && typeof value[0] === "object"
+      ? (value[0] as Record<string, unknown>)
+      : undefined;
+  }
+
+  private truncateTelegramCaption(text: string) {
+    return text.length <= 1024 ? text : `${text.slice(0, 980).trim()}\n\n…обрезано`;
+  }
+
+  private async downloadDiditMedia(url: string, filename: string) {
+    const response = await axios.get<ArrayBuffer>(url, {
+      responseType: "arraybuffer",
+      timeout: Number(process.env.DIDIT_MEDIA_TIMEOUT_MS || 20000),
+      headers: { Accept: "image/*,*/*" },
+    });
+
+    return {
+      buffer: Buffer.from(response.data),
+      filename,
+    };
+  }
+
+  private getUserDisplayName(user: Pick<User, "firstName" | "lastName" | "username" | "telegramId">) {
+    return (
+      [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
+      user.username ||
+      user.telegramId ||
+      "user"
+    );
   }
 
   private async getApiKey() {
@@ -559,6 +953,156 @@ export class DiditVerificationService {
     );
 
     return response.data;
+  }
+
+  private async retrieveSession(sessionId: string) {
+    try {
+      const response = await axios.get<Record<string, unknown>>(
+        `${this.baseUrl.replace(/\/$/, "")}/session/${sessionId}/`,
+        {
+          headers: {
+            "x-api-key": await this.getApiKey(),
+          },
+          timeout: Number(process.env.DIDIT_TIMEOUT_MS || 15000),
+        },
+      );
+
+      return response.data;
+    } catch (error) {
+      if (!axios.isAxiosError(error) || error.response?.status !== 404) {
+        throw error;
+      }
+
+      return this.retrieveDecision(sessionId);
+    }
+  }
+
+  private async retrieveUserSession(user: User) {
+    if (user.diditSessionId) {
+      try {
+        return await this.retrieveSession(user.diditSessionId);
+      } catch (error) {
+        if (!this.isDiditNotFoundError(error)) {
+          throw error;
+        }
+      }
+    }
+
+    const sessions = await this.findSessionsByVendorData(user.id);
+    const session = this.pickBestUserSession(sessions);
+    const sessionId = this.firstString(session, [
+      "session_id",
+      "sessionId",
+      "id",
+      "uuid",
+    ]);
+
+    if (!sessionId) {
+      throw new BadRequestException(
+        `Didit session was not found for user ${user.id}`,
+      );
+    }
+
+    const payload = await this.retrieveSession(sessionId);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        diditSessionId: sessionId,
+        diditSessionUrl:
+          this.firstString(payload, ["session_url", "url"]) ||
+          this.firstString(session, ["session_url", "url"]) ||
+          user.diditSessionUrl,
+        diditStatus: this.getStatus(payload) || user.diditStatus,
+        diditPayload: this.toJson(this.sanitizePayload(payload)),
+      },
+    });
+
+    return payload;
+  }
+
+  private async findSessionsByVendorData(vendorData: string) {
+    const options = {
+      params: {
+        vendor_data: vendorData,
+        session_kind: "user",
+      },
+      headers: {
+        "x-api-key": await this.getApiKey(),
+      },
+      timeout: Number(process.env.DIDIT_TIMEOUT_MS || 15000),
+    };
+    const baseUrl = this.baseUrl.replace(/\/$/, "");
+    const response = await axios
+      .get<Record<string, unknown>>(`${baseUrl}/sessions/`, options)
+      .catch((error) => {
+        if (!this.isDiditNotFoundError(error)) {
+          throw error;
+        }
+
+        return axios.get<Record<string, unknown>>(`${baseUrl}/session/`, options);
+      });
+
+    return this.extractDiditRows(response.data);
+  }
+
+  private extractDiditRows(payload: Record<string, unknown>) {
+    const candidates = [
+      payload.results,
+      payload.sessions,
+      payload.data,
+      payload.items,
+      payload,
+    ];
+
+    for (const candidate of candidates) {
+      if (Array.isArray(candidate)) {
+        return candidate.filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) && typeof item === "object",
+        );
+      }
+    }
+
+    return [];
+  }
+
+  private pickBestUserSession(sessions: Array<Record<string, unknown>>) {
+    const score = (session: Record<string, unknown>) => {
+      const status = this.mapStatus(this.getStatus(session)).startVerify;
+      if (status === START_VERIFY.SUCCESS) return 3;
+      if (status === START_VERIFY.PROCESSING || status === START_VERIFY.START) {
+        return 2;
+      }
+      return 1;
+    };
+
+    return [...sessions].sort((first, second) => {
+      const scoreDiff = score(second) - score(first);
+      if (scoreDiff) return scoreDiff;
+
+      return (
+        Date.parse(
+          this.firstString(second, [
+            "updated_at",
+            "updatedAt",
+            "created_at",
+            "createdAt",
+          ]) || "",
+        ) -
+        Date.parse(
+          this.firstString(first, [
+            "updated_at",
+            "updatedAt",
+            "created_at",
+            "createdAt",
+          ]) || "",
+        )
+      );
+    })[0];
+  }
+
+  private isDiditNotFoundError(error: unknown) {
+    return axios.isAxiosError(error) && error.response?.status === 404;
   }
 
   private getStatus(payload: Record<string, unknown>) {
@@ -786,6 +1330,10 @@ export class DiditVerificationService {
       if (error.response?.status) {
         return `Didit request failed with status ${error.response.status}: ${JSON.stringify(responseData)}`;
       }
+    }
+
+    if (error instanceof Error && error.message) {
+      return error.message;
     }
 
     return fallback;

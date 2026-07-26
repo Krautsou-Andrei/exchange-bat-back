@@ -151,6 +151,9 @@ model User {
   diditSessionUrl   String?
   diditStatus       String?
   diditPayload      Json?
+  diditExportedAt   DateTime?
+  diditExportError  String?
+  diditExportChatId String?
   altunWallet       String?
   wallet            String?
   error             String?
@@ -193,6 +196,8 @@ model DiditConfig {
   webhookSecret                   String?
   workflowId                      String?
   telegramChannelUrl              String?
+  diditExportTelegramChatId       String?
+  referralSecondLevelEnabled      Boolean  @default(true)
   supportContactUsername          String?
   aboutUrl                        String?
   aboutLabel                      String?

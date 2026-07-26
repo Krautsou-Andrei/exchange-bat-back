@@ -794,6 +794,9 @@ export class AdminService {
         workflowId:
           process.env.DIDIT_WORKFLOW_ID || process.env.DIDIT_KYC_WORKFLOW_ID,
         telegramChannelUrl: this.getDefaultTelegramChannelUrl(),
+        diditExportTelegramChatId:
+          process.env.DIDIT_EXPORT_TELEGRAM_CHAT_ID || null,
+        referralSecondLevelEnabled: true,
         supportContactUsername: this.getDefaultSupportContactUsername(),
         aboutUrl: this.getDefaultAboutUrl(),
         aboutLabel: this.getDefaultAboutLabel(),
@@ -840,6 +843,8 @@ export class AdminService {
     webhookSecret?: string;
     workflowId?: string;
     telegramChannelUrl?: string | null;
+    diditExportTelegramChatId?: string | null;
+    referralSecondLevelEnabled?: boolean | string | null;
     supportContactUsername?: string | null;
     aboutUrl?: string | null;
     aboutLabel?: string | null;
@@ -862,6 +867,13 @@ export class AdminService {
     usdThbMethodDelta?: number | string | null;
   }) {
     const hasTelegramChannelUrl = dto.telegramChannelUrl !== undefined;
+    const hasDiditExportTelegramChatId =
+      dto.diditExportTelegramChatId !== undefined;
+    const hasReferralSecondLevelEnabled =
+      dto.referralSecondLevelEnabled !== undefined;
+    const referralSecondLevelEnabled = hasReferralSecondLevelEnabled
+      ? this.normalizeBoolean(dto.referralSecondLevelEnabled, true)
+      : true;
     const hasSupportContactUsername = dto.supportContactUsername !== undefined;
     const hasAboutUrl = dto.aboutUrl !== undefined;
     const hasAboutLabel = dto.aboutLabel !== undefined;
@@ -965,6 +977,8 @@ export class AdminService {
         webhookSecret: encryptedWebhookSecret || null,
         workflowId: dto.workflowId || null,
         telegramChannelUrl: dto.telegramChannelUrl || null,
+        diditExportTelegramChatId: dto.diditExportTelegramChatId || null,
+        referralSecondLevelEnabled,
         supportContactUsername: dto.supportContactUsername || null,
         aboutUrl: dto.aboutUrl || null,
         aboutLabel: this.normalizeLabel(
@@ -999,6 +1013,15 @@ export class AdminService {
           ? {
               telegramChannelUrl: dto.telegramChannelUrl || null,
             }
+          : {}),
+        ...(hasDiditExportTelegramChatId
+          ? {
+              diditExportTelegramChatId:
+                dto.diditExportTelegramChatId || null,
+            }
+          : {}),
+        ...(hasReferralSecondLevelEnabled
+          ? { referralSecondLevelEnabled }
           : {}),
         ...(hasSupportContactUsername
           ? {

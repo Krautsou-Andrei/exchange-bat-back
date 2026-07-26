@@ -57,6 +57,7 @@ import {
 } from "src/transaction/dto/transaction.dto";
 import { PublicRoute } from "src/auth/decorators/public-route.decorator";
 import { TelegramBotRegistryService } from "src/telegram/telegram-bot-registry.service";
+import { DiditVerificationService } from "src/user/didit-verification.service";
 import {
   CreateTelegramBotDto,
   UpdateTelegramBotDto,
@@ -83,6 +84,7 @@ export class AdminController {
     private readonly telegramBots: TelegramBotRegistryService,
     private readonly telegramPosts: TelegramPostSchedulerService,
     private readonly exchangeApiAccounts: ExchangeApiAccountsService,
+    private readonly diditVerificationService: DiditVerificationService,
   ) {}
 
   @Get("/exchange-api-accounts")
@@ -873,6 +875,8 @@ export class AdminController {
       webhookSecret?: string;
       workflowId?: string;
       telegramChannelUrl?: string | null;
+      diditExportTelegramChatId?: string | null;
+      referralSecondLevelEnabled?: boolean | string | null;
       supportContactUsername?: string | null;
       aboutUrl?: string | null;
       aboutLabel?: string | null;
@@ -916,6 +920,22 @@ export class AdminController {
       throw new BadRequestException({
         success: false,
         message: "Ошибка обновления Didit настроек",
+        error: errorMessage,
+      });
+    }
+  }
+
+  @Post("/didit/export-unexported")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async exportUnexportedDiditUsers() {
+    try {
+      return await this.diditVerificationService.exportNotExportedUsersToTelegram();
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка выгрузки Didit данных",
         error: errorMessage,
       });
     }

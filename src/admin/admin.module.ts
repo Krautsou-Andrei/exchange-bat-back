@@ -14,6 +14,7 @@ import { TelegramModule } from "src/telegram/telegram.module";
 import { ExchangeApiAccountsModule } from "src/exchange-api-accounts/exchange-api-accounts.module";
 import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-api-accounts.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import { UserModule } from "src/user/user.module";
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
     TelegramModule,
     ExchangeApiAccountsModule,
     RatesModule,
+    UserModule,
   ],
   controllers: [AdminController],
   providers: [
