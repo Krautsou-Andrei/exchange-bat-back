@@ -72,49 +72,38 @@ export class DiditVerificationService {
     }
 
     try {
-      if (user.diditSessionId) {
-        const existingSession = await this.retrieveSession(
-          user.diditSessionId,
-        ).catch(() => null);
+      if (user.startVerify === START_VERIFY.PROCESSING && user.diditSessionId) {
+        const existingSession = await this.retrieveSession(user.diditSessionId);
+        const existingStatus = this.mapStatus(this.getStatus(existingSession));
+        const updatedUser = await this.updateUserStatus(
+          user,
+          existingStatus,
+          existingSession,
+        );
+        const sessionUrl =
+          this.firstString(existingSession, ["session_url", "url"]) ||
+          updatedUser.diditSessionUrl;
 
-        if (existingSession) {
-          const existingStatus = this.mapStatus(
-            this.getStatus(existingSession),
-          );
-          const updatedUser = await this.updateUserStatus(
-            user,
-            existingStatus,
-            existingSession,
-          );
-          const sessionUrl =
-            this.firstString(existingSession, ["session_url", "url"]) ||
-            updatedUser.diditSessionUrl;
+        if (updatedUser.startVerify === START_VERIFY.SUCCESS) {
+          return {
+            data: {
+              sessionId: updatedUser.diditSessionId,
+              url: updatedUser.diditSessionUrl,
+              status: updatedUser.diditStatus,
+              alreadyVerified: true,
+            },
+          };
+        }
 
-          if (
-            this.shouldReuseSession(existingSession) &&
-            updatedUser.startVerify !== START_VERIFY.SUCCESS &&
-            sessionUrl
-          ) {
-            return {
-              data: {
-                sessionId: user.diditSessionId,
-                url: sessionUrl,
-                status: this.getStatus(existingSession),
-                alreadyVerified: false,
-              },
-            };
-          }
-
-          if (updatedUser.startVerify === START_VERIFY.SUCCESS) {
-            return {
-              data: {
-                sessionId: updatedUser.diditSessionId,
-                url: updatedUser.diditSessionUrl,
-                status: updatedUser.diditStatus,
-                alreadyVerified: true,
-              },
-            };
-          }
+        if (this.shouldReuseSession(existingSession) && sessionUrl) {
+          return {
+            data: {
+              sessionId: updatedUser.diditSessionId,
+              url: sessionUrl,
+              status: this.getStatus(existingSession),
+              alreadyVerified: false,
+            },
+          };
         }
       }
 
@@ -130,9 +119,30 @@ export class DiditVerificationService {
           sessionToken: session.session_token,
           url: session.url,
           status: session.status,
+          alreadyVerified: false,
+          refreshed: true,
         },
       };
     } catch (error) {
+      if (this.isDiditNotFoundError(error)) {
+        const { session } = await this.refreshUserSession(user);
+
+        await this.notification.verifyStatus(START_VERIFY.START, user, {
+          userIds: [user.id],
+        });
+
+        return {
+          data: {
+            sessionId: session.session_id,
+            sessionToken: session.session_token,
+            url: session.url,
+            status: session.status,
+            alreadyVerified: false,
+            refreshed: true,
+          },
+        };
+      }
+
       if (error instanceof HttpException) {
         throw error;
       }
