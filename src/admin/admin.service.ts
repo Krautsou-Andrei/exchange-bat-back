@@ -349,7 +349,9 @@ export class AdminService {
       await this.assertOperatorRateLimit(dto);
     }
 
-    return this.exchangeService.create(userId, dto);
+    return this.exchangeService.create(userId, dto, {
+      skipUserVerificationCheck: true,
+    });
   }
 
   private async assertOperatorRateLimit(dto: CreateExchangeDto) {
@@ -603,23 +605,27 @@ export class AdminService {
       throw new BadRequestException("Only completed exchange can be copied");
     }
 
-    return this.exchangeService.create(exchange.userId, {
-      type: exchange.type,
-      fromCurrency: exchange.fromCurrency,
-      toCurrency: exchange.toCurrency,
-      fromAmount: exchange.fromAmount,
-      toAmount: exchange.toAmount,
-      rate: exchange.rate || "",
-      rateId: exchange.rateId || undefined,
-      bank: exchange.bank || undefined,
-      bankId: exchange.bankId || undefined,
-      phone: exchange.phone || undefined,
-      wallet: exchange.wallet || undefined,
-      card: exchange.card || undefined,
-      commission: exchange.commission || undefined,
-      commissionBlockChein: exchange.commissionBlockChein || undefined,
-      paymentMethod: exchange.payment?.paymentMethod || undefined,
-    });
+    return this.exchangeService.create(
+      exchange.userId,
+      {
+        type: exchange.type,
+        fromCurrency: exchange.fromCurrency,
+        toCurrency: exchange.toCurrency,
+        fromAmount: exchange.fromAmount,
+        toAmount: exchange.toAmount,
+        rate: exchange.rate || "",
+        rateId: exchange.rateId || undefined,
+        bank: exchange.bank || undefined,
+        bankId: exchange.bankId || undefined,
+        phone: exchange.phone || undefined,
+        wallet: exchange.wallet || undefined,
+        card: exchange.card || undefined,
+        commission: exchange.commission || undefined,
+        commissionBlockChein: exchange.commissionBlockChein || undefined,
+        paymentMethod: exchange.payment?.paymentMethod || undefined,
+      },
+      { skipUserVerificationCheck: true },
+    );
   }
 
   async sendExchangeQuickReply(exchangeId: string, action: QuickReplyAction) {

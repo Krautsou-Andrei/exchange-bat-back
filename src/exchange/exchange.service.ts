@@ -34,6 +34,7 @@ type ExchangeDeliveryOptions = {
   telegramBotId?: string;
   qrBotStaffId?: string;
   notificationChatId?: string;
+  skipUserVerificationCheck?: boolean;
 };
 
 type CalculationRateRange = {
@@ -191,6 +192,7 @@ export class ExchangeService {
     }
 
     if (
+      !deliveryOptions?.skipUserVerificationCheck &&
       this.isUserMiniAppExchange(deliveryOptions) &&
       this.normalizeCurrency(dto.fromCurrency) === CURRENCIES.RUB &&
       user.startVerify !== START_VERIFY.SUCCESS
