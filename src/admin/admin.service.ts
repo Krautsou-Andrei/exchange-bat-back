@@ -44,6 +44,32 @@ import {
 import { NotificationService } from "src/notification/notification.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 
+type ReferralDefaultTarget = "refLevel1" | "refLevel2" | "refTransaction";
+
+const REFERRAL_DEFAULT_TARGETS: Record<
+  ReferralDefaultTarget,
+  {
+    configField:
+      | "defaultReferralExchangeLevel1Percent"
+      | "defaultReferralExchangeLevel2Percent"
+      | "defaultReferralTransferPercent";
+    fallback: number;
+  }
+> = {
+  refLevel1: {
+    configField: "defaultReferralExchangeLevel1Percent",
+    fallback: 0.4,
+  },
+  refLevel2: {
+    configField: "defaultReferralExchangeLevel2Percent",
+    fallback: 0.1,
+  },
+  refTransaction: {
+    configField: "defaultReferralTransferPercent",
+    fallback: 20,
+  },
+};
+
 type QuickReplyAction =
   | "HELLO"
   | "WAIT_RECEIPT"
@@ -252,6 +278,8 @@ export class AdminService {
   }
 
   async createUser(dto: UpdateUserDto): Promise<User> {
+    const referralDefaults = await this.getReferralDefaultRates();
+
     return this.prisma.user.create({
       data: {
         telegramId: dto.telegramId || undefined,
@@ -269,9 +297,9 @@ export class AdminService {
         referralCode: dto.referralCode || generateReferralCode(),
         inviterCode: dto.inviterCode || undefined,
         balance: dto.balance,
-        refLevel1: dto.refLevel1,
-        refLevel2: dto.refLevel2,
-        refTransaction: dto.refTransaction,
+        refLevel1: dto.refLevel1 ?? referralDefaults.refLevel1,
+        refLevel2: dto.refLevel2 ?? referralDefaults.refLevel2,
+        refTransaction: dto.refTransaction ?? referralDefaults.refTransaction,
       },
     });
   }
@@ -797,6 +825,9 @@ export class AdminService {
         diditExportTelegramChatId:
           process.env.DIDIT_EXPORT_TELEGRAM_CHAT_ID || null,
         referralSecondLevelEnabled: true,
+        defaultReferralExchangeLevel1Percent: 0.4,
+        defaultReferralExchangeLevel2Percent: 0.1,
+        defaultReferralTransferPercent: 20,
         supportContactUsername: this.getDefaultSupportContactUsername(),
         aboutUrl: this.getDefaultAboutUrl(),
         aboutLabel: this.getDefaultAboutLabel(),
@@ -845,6 +876,9 @@ export class AdminService {
     telegramChannelUrl?: string | null;
     diditExportTelegramChatId?: string | null;
     referralSecondLevelEnabled?: boolean | string | null;
+    defaultReferralExchangeLevel1Percent?: number | string | null;
+    defaultReferralExchangeLevel2Percent?: number | string | null;
+    defaultReferralTransferPercent?: number | string | null;
     supportContactUsername?: string | null;
     aboutUrl?: string | null;
     aboutLabel?: string | null;
@@ -874,6 +908,23 @@ export class AdminService {
     const referralSecondLevelEnabled = hasReferralSecondLevelEnabled
       ? this.normalizeBoolean(dto.referralSecondLevelEnabled, true)
       : true;
+    const hasDefaultReferralExchangeLevel1Percent =
+      dto.defaultReferralExchangeLevel1Percent !== undefined;
+    const defaultReferralExchangeLevel1Percent =
+      hasDefaultReferralExchangeLevel1Percent
+        ? this.normalizePercent(dto.defaultReferralExchangeLevel1Percent, 0.4)
+        : 0.4;
+    const hasDefaultReferralExchangeLevel2Percent =
+      dto.defaultReferralExchangeLevel2Percent !== undefined;
+    const defaultReferralExchangeLevel2Percent =
+      hasDefaultReferralExchangeLevel2Percent
+        ? this.normalizePercent(dto.defaultReferralExchangeLevel2Percent, 0.1)
+        : 0.1;
+    const hasDefaultReferralTransferPercent =
+      dto.defaultReferralTransferPercent !== undefined;
+    const defaultReferralTransferPercent = hasDefaultReferralTransferPercent
+      ? this.normalizePercent(dto.defaultReferralTransferPercent, 20)
+      : 20;
     const hasSupportContactUsername = dto.supportContactUsername !== undefined;
     const hasAboutUrl = dto.aboutUrl !== undefined;
     const hasAboutLabel = dto.aboutLabel !== undefined;
@@ -917,7 +968,11 @@ export class AdminService {
       : this.getDefaultSupportAutoReplyIntervalMinutes();
     const hasBitazzaRateUpdateTimes = dto.bitazzaRateUpdateTimes !== undefined;
     const bitazzaRateUpdateTimes = hasBitazzaRateUpdateTimes
-      ? this.normalizeTimes(dto.bitazzaRateUpdateTimes, ["08:00", "15:00", "19:00"])
+      ? this.normalizeTimes(dto.bitazzaRateUpdateTimes, [
+          "08:00",
+          "15:00",
+          "19:00",
+        ])
       : ["08:00", "15:00", "19:00"];
     const hasCbrRateUpdateTimes = dto.cbrRateUpdateTimes !== undefined;
     const cbrRateUpdateTimes = hasCbrRateUpdateTimes
@@ -948,8 +1003,7 @@ export class AdminService {
     const vexoMarginPercent = hasVexoMarginPercent
       ? this.normalizePercent(dto.vexoMarginPercent, 4)
       : 4;
-    const hasReverseDiscountPercent =
-      dto.reverseDiscountPercent !== undefined;
+    const hasReverseDiscountPercent = dto.reverseDiscountPercent !== undefined;
     const reverseDiscountPercent = hasReverseDiscountPercent
       ? this.normalizePercent(dto.reverseDiscountPercent, 15)
       : 15;
@@ -979,6 +1033,9 @@ export class AdminService {
         telegramChannelUrl: dto.telegramChannelUrl || null,
         diditExportTelegramChatId: dto.diditExportTelegramChatId || null,
         referralSecondLevelEnabled,
+        defaultReferralExchangeLevel1Percent,
+        defaultReferralExchangeLevel2Percent,
+        defaultReferralTransferPercent,
         supportContactUsername: dto.supportContactUsername || null,
         aboutUrl: dto.aboutUrl || null,
         aboutLabel: this.normalizeLabel(
@@ -1016,12 +1073,20 @@ export class AdminService {
           : {}),
         ...(hasDiditExportTelegramChatId
           ? {
-              diditExportTelegramChatId:
-                dto.diditExportTelegramChatId || null,
+              diditExportTelegramChatId: dto.diditExportTelegramChatId || null,
             }
           : {}),
         ...(hasReferralSecondLevelEnabled
           ? { referralSecondLevelEnabled }
+          : {}),
+        ...(hasDefaultReferralExchangeLevel1Percent
+          ? { defaultReferralExchangeLevel1Percent }
+          : {}),
+        ...(hasDefaultReferralExchangeLevel2Percent
+          ? { defaultReferralExchangeLevel2Percent }
+          : {}),
+        ...(hasDefaultReferralTransferPercent
+          ? { defaultReferralTransferPercent }
           : {}),
         ...(hasSupportContactUsername
           ? {
@@ -1054,9 +1119,7 @@ export class AdminService {
         ...(hasRateAutoUpdateEnabled ? { rateAutoUpdateEnabled } : {}),
         ...(hasCbrCostMarkupPercent ? { cbrCostMarkupPercent } : {}),
         ...(hasCbrMarginPercent ? { cbrMarginPercent } : {}),
-        ...(hasBinanceCostMarkupPercent
-          ? { binanceCostMarkupPercent }
-          : {}),
+        ...(hasBinanceCostMarkupPercent ? { binanceCostMarkupPercent } : {}),
         ...(hasBinanceMarginPercent ? { binanceMarginPercent } : {}),
         ...(hasVexoMarginPercent ? { vexoMarginPercent } : {}),
         ...(hasReverseDiscountPercent ? { reverseDiscountPercent } : {}),
@@ -1066,6 +1129,63 @@ export class AdminService {
     });
 
     return this.maskDiditConfig(updatedConfig);
+  }
+
+  async applyReferralDefaultToAllUsers(
+    target: ReferralDefaultTarget,
+    value?: number | string | null,
+  ) {
+    const targetConfig = REFERRAL_DEFAULT_TARGETS[target];
+
+    if (!targetConfig) {
+      throw new BadRequestException("Unknown referral default target");
+    }
+
+    const currentConfig = await this.prisma.diditConfig.upsert({
+      where: { id: "default" },
+      create: { id: "default" },
+      update: {},
+      select: { [targetConfig.configField]: true },
+    });
+    const rawValue =
+      value !== undefined
+        ? value
+        : (currentConfig[targetConfig.configField] ?? targetConfig.fallback);
+    const nextValue = this.normalizePercent(rawValue, targetConfig.fallback);
+
+    const [updatedConfig, users] = await this.prisma.$transaction([
+      this.prisma.diditConfig.update({
+        where: { id: "default" },
+        data: { [targetConfig.configField]: nextValue },
+      }),
+      this.prisma.user.updateMany({
+        data: { [target]: nextValue },
+      }),
+    ]);
+
+    return {
+      target,
+      value: nextValue,
+      updatedUsers: users.count,
+      config: this.maskDiditConfig(updatedConfig),
+    };
+  }
+
+  private async getReferralDefaultRates() {
+    const config = await this.prisma.diditConfig.findUnique({
+      where: { id: "default" },
+      select: {
+        defaultReferralExchangeLevel1Percent: true,
+        defaultReferralExchangeLevel2Percent: true,
+        defaultReferralTransferPercent: true,
+      },
+    });
+
+    return {
+      refLevel1: config?.defaultReferralExchangeLevel1Percent ?? 0.4,
+      refLevel2: config?.defaultReferralExchangeLevel2Percent ?? 0.1,
+      refTransaction: config?.defaultReferralTransferPercent ?? 20,
+    };
   }
 
   private encryptSecret(value?: string | null) {
@@ -1166,7 +1286,10 @@ export class AdminService {
     return /^([01]\d|2[0-3]):[0-5]\d$/.test(candidate) ? candidate : fallback;
   }
 
-  private normalizeTimes(value: string[] | null | undefined, fallback: string[]) {
+  private normalizeTimes(
+    value: string[] | null | undefined,
+    fallback: string[],
+  ) {
     const items = Array.isArray(value) ? value : [];
     const times = items
       .map((item) => this.normalizeTime(item, ""))
@@ -1311,7 +1434,9 @@ export class AdminService {
     fallback: boolean,
   ) {
     if (typeof value === "boolean") return value;
-    const normalized = String(value ?? "").trim().toLowerCase();
+    const normalized = String(value ?? "")
+      .trim()
+      .toLowerCase();
 
     if (["true", "1", "yes", "да", "on"].includes(normalized)) return true;
     if (["false", "0", "no", "нет", "off"].includes(normalized)) return false;

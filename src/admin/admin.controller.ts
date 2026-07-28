@@ -177,7 +177,9 @@ export class AdminController {
 
   @Post("/qr-bot-staff")
   @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
-  createQrBotStaff(@Body() dto: Parameters<TelegramBotRegistryService["createQrStaff"]>[0]) {
+  createQrBotStaff(
+    @Body() dto: Parameters<TelegramBotRegistryService["createQrStaff"]>[0],
+  ) {
     return this.telegramBots.createQrStaff(dto);
   }
 
@@ -877,6 +879,9 @@ export class AdminController {
       telegramChannelUrl?: string | null;
       diditExportTelegramChatId?: string | null;
       referralSecondLevelEnabled?: boolean | string | null;
+      defaultReferralExchangeLevel1Percent?: number | string | null;
+      defaultReferralExchangeLevel2Percent?: number | string | null;
+      defaultReferralTransferPercent?: number | string | null;
       supportContactUsername?: string | null;
       aboutUrl?: string | null;
       aboutLabel?: string | null;
@@ -925,6 +930,35 @@ export class AdminController {
     }
   }
 
+  @Post("/didit-config/referral-defaults/apply")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async applyReferralDefaultToAllUsers(
+    @Body()
+    dto: {
+      target?: "refLevel1" | "refLevel2" | "refTransaction";
+      value?: number | string | null;
+    },
+  ) {
+    try {
+      if (!dto.target) {
+        throw new BadRequestException("Не выбран тип реферального процента");
+      }
+
+      return await this.adminService.applyReferralDefaultToAllUsers(
+        dto.target,
+        dto.value,
+      );
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка массового обновления реферального процента",
+        error: errorMessage,
+      });
+    }
+  }
+
   @Post("/didit/export-unexported")
   @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
   async exportUnexportedDiditUsers() {
@@ -941,7 +975,9 @@ export class AdminController {
     }
   }
 
-  private async hasChangedRateCalculationSettings(dto: Record<string, unknown>) {
+  private async hasChangedRateCalculationSettings(
+    dto: Record<string, unknown>,
+  ) {
     const current = await this.adminService.getDiditConfig();
     const keys = [
       "cbrCostMarkupPercent",

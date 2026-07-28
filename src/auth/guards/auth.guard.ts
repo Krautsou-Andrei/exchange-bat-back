@@ -2,6 +2,7 @@ import {
   CanActivate,
   ExecutionContext,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -59,10 +60,18 @@ export class AuthGuard implements CanActivate {
 
     let user: User | Omit<Admin, "password">;
 
-    if (Object.values(ADMIN_ROLES).includes(payload.role)) {
-      user = await this.adminService.getAdminById(payload.id);
-    } else {
-      user = await this.userService.getUserById(payload.id);
+    try {
+      if (Object.values(ADMIN_ROLES).includes(payload.role)) {
+        user = await this.adminService.getAdminById(payload.id);
+      } else {
+        user = await this.userService.getUserById(payload.id);
+      }
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        throw new UnauthorizedException("Token user was deleted");
+      }
+
+      throw error;
     }
 
     request["currentUser"] = user;

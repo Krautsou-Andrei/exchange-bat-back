@@ -20,7 +20,9 @@ export class ReferralService {
     });
 
     if (existingPayments > 0) {
-      this.logger.log(`Referral payment for exchange ${exchange.id} already exists`);
+      this.logger.log(
+        `Referral payment for exchange ${exchange.id} already exists`,
+      );
       return;
     }
 
@@ -98,6 +100,17 @@ export class ReferralService {
     }
   }
 
+  private async getReferralDefaultRates() {
+    const config = await this.prisma.diditConfig.findUnique({
+      where: { id: "default" },
+      select: { defaultReferralTransferPercent: true },
+    });
+
+    return {
+      refTransaction: config?.defaultReferralTransferPercent ?? 20,
+    };
+  }
+
   private async isSecondLevelEnabled() {
     const config = await this.prisma.diditConfig.findUnique({
       where: { id: "default" },
@@ -124,7 +137,9 @@ export class ReferralService {
     });
 
     if (!user?.inviterCode) {
-      this.logger.warn(`No transaction referral found for user ${transaction.userId}`);
+      this.logger.warn(
+        `No transaction referral found for user ${transaction.userId}`,
+      );
       return;
     }
 
@@ -139,7 +154,10 @@ export class ReferralService {
       return;
     }
 
-    const rate = Number(referral.refTransaction || 20);
+    const referralDefaults = await this.getReferralDefaultRates();
+    const rate = Number(
+      referral.refTransaction ?? referralDefaults.refTransaction,
+    );
     const baseAmount = Math.max(transaction.commission, 0);
     const amount = Number((baseAmount * (rate / 100)).toFixed(5));
 

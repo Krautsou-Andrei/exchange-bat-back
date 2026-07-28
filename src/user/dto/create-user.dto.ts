@@ -8,4 +8,7 @@ export type CreateUserDto = {
   lastName?: string;
   photo?: string;
   inviterCode?: string;
+  refLevel1?: number;
+  refLevel2?: number;
+  refTransaction?: number;
 };

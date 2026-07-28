@@ -64,6 +64,23 @@ export class UserService {
     }
   }
 
+  private async getReferralDefaultRates() {
+    const config = await this.prisma.diditConfig.findUnique({
+      where: { id: "default" },
+      select: {
+        defaultReferralExchangeLevel1Percent: true,
+        defaultReferralExchangeLevel2Percent: true,
+        defaultReferralTransferPercent: true,
+      },
+    });
+
+    return {
+      refLevel1: config?.defaultReferralExchangeLevel1Percent ?? 0.4,
+      refLevel2: config?.defaultReferralExchangeLevel2Percent ?? 0.1,
+      refTransaction: config?.defaultReferralTransferPercent ?? 20,
+    };
+  }
+
   private normalizePhone(phone: string) {
     const trimmedPhone = phone.trim();
 
@@ -88,9 +105,13 @@ export class UserService {
   }
 
   async createUser(dto: CreateUserDto): Promise<User> {
+    const referralDefaults = await this.getReferralDefaultRates();
     const data: CreateUserDto = {
       ...dto,
       referralCode: dto.referralCode || generateReferralCode(),
+      refLevel1: dto.refLevel1 ?? referralDefaults.refLevel1,
+      refLevel2: dto.refLevel2 ?? referralDefaults.refLevel2,
+      refTransaction: dto.refTransaction ?? referralDefaults.refTransaction,
     };
 
     return this.prisma.user.create({
@@ -112,6 +133,7 @@ export class UserService {
       where: { telegramId },
     });
 
+    const referralDefaults = await this.getReferralDefaultRates();
     const userData: CreateUserDto = {
       username,
       telegramId,
@@ -122,6 +144,9 @@ export class UserService {
         ? { telegramLanguage: profile.telegramLanguage }
         : {}),
       referralCode,
+      refLevel1: referralDefaults.refLevel1,
+      refLevel2: referralDefaults.refLevel2,
+      refTransaction: referralDefaults.refTransaction,
     };
 
     if (!user) {
@@ -188,7 +213,11 @@ export class UserService {
     return this.findOrCreateByTelegram(telegramId, username, inviterCode);
   }
 
-  async linkTelegramToUser(userId: string, telegramId: string, username?: string) {
+  async linkTelegramToUser(
+    userId: string,
+    telegramId: string,
+    username?: string,
+  ) {
     const existingTelegramUser = await this.prisma.user.findUnique({
       where: { telegramId },
     });
