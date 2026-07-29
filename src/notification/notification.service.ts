@@ -113,6 +113,13 @@ export class NotificationService {
     }
 
     if (exchangeRoute) {
+      if (
+        status === STATUS_EXCHANGE.IN_PROGRESS ||
+        status === STATUS_EXCHANGE.WAIT_BANK
+      ) {
+        return;
+      }
+
       const keyboard =
         status === STATUS_EXCHANGE.OK || status === STATUS_EXCHANGE.CANCELED
           ? undefined
