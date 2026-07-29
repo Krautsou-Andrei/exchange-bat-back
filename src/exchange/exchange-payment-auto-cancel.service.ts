@@ -1,0 +1,190 @@
+import { Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { Prisma, STATUS_EXCHANGE } from "@prisma/client";
+import { NotificationService } from "src/notification/notification.service";
+import { PrismaService } from "src/prisma/prisma.service";
+import { PAYMENT_PROVIDERS } from "src/shared/constants/currencies";
+import { mapCallbackStatus } from "src/shared/lib/map-callback-status";
+import {
+  NspkPaymentStatusItem,
+  RubPaymentProviderService,
+} from "./rub-payment-provider.service";
+
+const NSPK_AUTO_CANCEL_AFTER_MS = 12 * 60 * 1000;
+const NSPK_AUTO_CANCEL_TICK_MS = 60 * 1000;
+
+type PaymentWithExchange = Prisma.PaymentGetPayload<{
+  include: { exchange: true };
+}>;
+
+@Injectable()
+export class ExchangePaymentAutoCancelService
+  implements OnModuleInit, OnModuleDestroy
+{
+  private timer?: NodeJS.Timeout;
+  private running = false;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly rubPaymentProvider: RubPaymentProviderService,
+    private readonly notification: NotificationService,
+  ) {}
+
+  onModuleInit() {
+    this.timer = setInterval(
+      () => void this.processExpiredNspkPayments(),
+      NSPK_AUTO_CANCEL_TICK_MS,
+    );
+    void this.processExpiredNspkPayments();
+  }
+
+  onModuleDestroy() {
+    if (this.timer) {
+      clearInterval(this.timer);
+    }
+  }
+
+  private async processExpiredNspkPayments() {
+    if (this.running) {
+      return;
+    }
+
+    this.running = true;
+
+    try {
+      const cutoff = new Date(Date.now() - NSPK_AUTO_CANCEL_AFTER_MS);
+      const payments = await this.prisma.payment.findMany({
+        where: {
+          provider: PAYMENT_PROVIDERS.RUB_NSPK,
+          statusPayment: {
+            in: [STATUS_EXCHANGE.IN_PROGRESS, STATUS_EXCHANGE.WAIT_BANK],
+          },
+          updatedAt: { lte: cutoff },
+          OR: [{ qrUrl: { not: null } }, { paymentUrl: { not: null } }],
+        },
+        include: { exchange: true },
+        orderBy: { updatedAt: "asc" },
+        take: 50,
+      });
+
+      for (const payment of payments) {
+        await this.processExpiredNspkPayment(payment).catch((error) => {
+          console.error("[rub-payment:nspk] auto cancel failed", {
+            paymentId: payment.id,
+            externalId: payment.externalId,
+            providerPaymentId: payment.providerPaymentId,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        });
+      }
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async processExpiredNspkPayment(payment: PaymentWithExchange) {
+    const currentPayment = await this.prisma.payment.findUnique({
+      where: { id: payment.id },
+      include: { exchange: true },
+    });
+
+    if (
+      !currentPayment ||
+      (currentPayment.statusPayment !== STATUS_EXCHANGE.IN_PROGRESS &&
+        currentPayment.statusPayment !== STATUS_EXCHANGE.WAIT_BANK)
+    ) {
+      return;
+    }
+
+    const providerStatus = await this.rubPaymentProvider.getNspkPaymentStatus(
+      currentPayment.externalId,
+    );
+    const status = this.mapProviderStatus(providerStatus);
+
+    if (status === STATUS_EXCHANGE.OK) {
+      await this.applyPaymentStatus(currentPayment, status, {
+        status: providerStatus?.raw || null,
+      });
+      return;
+    }
+
+    if (
+      status === STATUS_EXCHANGE.CANCELED ||
+      status === STATUS_EXCHANGE.TIMEOUT ||
+      status === STATUS_EXCHANGE.ERROR_BANK ||
+      status === STATUS_EXCHANGE.ERROR_ANTIFRAUD
+    ) {
+      await this.applyPaymentStatus(currentPayment, status, {
+        status: providerStatus?.raw || null,
+      });
+      return;
+    }
+
+    const providerPaymentId =
+      providerStatus?.id ||
+      currentPayment.providerPaymentId ||
+      currentPayment.paymentId;
+    let cancelResponse: Record<string, unknown> | null = null;
+
+    if (providerPaymentId) {
+      cancelResponse =
+        await this.rubPaymentProvider.cancelNspkPayment(providerPaymentId);
+    }
+
+    await this.applyPaymentStatus(
+      currentPayment,
+      STATUS_EXCHANGE.CANCELED,
+      {
+        status: providerStatus?.raw || null,
+        cancel: cancelResponse,
+        reason: "auto_cancel_after_15_minutes_without_success_status",
+      },
+      providerPaymentId || undefined,
+    );
+  }
+
+  private mapProviderStatus(statusItem: NspkPaymentStatusItem | null) {
+    const status = mapCallbackStatus(
+      statusItem?.status || statusItem?.providerStatus || undefined,
+    );
+
+    if (!statusItem || statusItem.error) {
+      return STATUS_EXCHANGE.IN_PROGRESS;
+    }
+
+    return status;
+  }
+
+  private async applyPaymentStatus(
+    payment: PaymentWithExchange,
+    status: STATUS_EXCHANGE,
+    payload: Record<string, unknown>,
+    providerPaymentId?: string,
+  ) {
+    const updatedPayment = await this.prisma.payment.update({
+      where: { id: payment.id },
+      data: {
+        statusPayment: status,
+        callbackPayload: this.toJsonInput(payload),
+        ...(providerPaymentId
+          ? { paymentId: providerPaymentId, providerPaymentId }
+          : {}),
+      },
+      include: { exchange: true },
+    });
+
+    if (updatedPayment.exchange) {
+      await this.prisma.exchange.update({
+        where: { id: updatedPayment.exchange.id },
+        data: { statusExchange: status },
+      });
+    }
+
+    await this.notification.updatePaymentByStatus(updatedPayment, status, {
+      userIds: [updatedPayment.userId],
+    });
+  }
+
+  private toJsonInput(value: unknown): Prisma.InputJsonValue {
+    return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+  }
+}

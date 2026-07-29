@@ -2215,8 +2215,7 @@ export class TelegramUpdate implements OnModuleInit {
           },
         } as any,
       );
-    } catch (error) {
-      console.log("error", error);
+    } catch {
       await ctx.telegram.sendMessage(
         ctx.from.id,
         await this.telegramMessageService.authMobileFailed(),

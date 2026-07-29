@@ -112,7 +112,6 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     this.executed.add(key);
     try {
       await task();
-      console.log("[rates:auto-update] done", { source, time: now.time });
     } catch (error) {
       console.error("[rates:auto-update] failed", {
         source,

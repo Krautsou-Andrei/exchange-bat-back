@@ -658,7 +658,11 @@ export class TelegramQrBotService {
     ]);
   }
 
-  async createQr(config: TelegramBot, ctx: Context, state: TelegramBotWizardState) {
+  async createQr(
+    config: TelegramBot,
+    ctx: Context,
+    state: TelegramBotWizardState,
+  ) {
     if (!ctx.from || !state.fromAmount || !state.toAmount || !state.rate)
       return;
     const key = this.stateKey(config, ctx.from.id);
@@ -1087,10 +1091,7 @@ export class TelegramQrBotService {
     );
   }
 
-  async disableManagerAndKeepSellers(
-    config: TelegramBot,
-    ctx: Context,
-  ) {
+  async disableManagerAndKeepSellers(config: TelegramBot, ctx: Context) {
     await this.answerCallbackQuerySafe(ctx);
     if (!ctx.from) return;
     const data = (ctx.callbackQuery as { data?: string }).data || "";
@@ -1194,10 +1195,7 @@ export class TelegramQrBotService {
     );
   }
 
-  async disableManagerAndTransferSellers(
-    config: TelegramBot,
-    ctx: Context,
-  ) {
+  async disableManagerAndTransferSellers(config: TelegramBot, ctx: Context) {
     await this.answerCallbackQuerySafe(ctx);
     if (!ctx.from) return;
     const data = (ctx.callbackQuery as { data?: string }).data || "";
@@ -1279,6 +1277,12 @@ export class TelegramQrBotService {
     });
   }
   async downloadQr(qrUrl: string, providerPayload: unknown) {
+    const dataUrlFile = this.getDataUrlFile(qrUrl);
+
+    if (dataUrlFile) {
+      return dataUrlFile;
+    }
+
     const payload =
       providerPayload &&
       typeof providerPayload === "object" &&
@@ -1301,6 +1305,21 @@ export class TelegramQrBotService {
     return {
       source: Buffer.from(response.data),
       filename: "exchange-qr.jpg",
+    };
+  }
+
+  private getDataUrlFile(value: string) {
+    const match = value.match(/^data:image\/([a-z0-9.+-]+);base64,(.+)$/i);
+
+    if (!match) {
+      return null;
+    }
+
+    const extension = match[1].replace(/[^a-z0-9]/gi, "") || "png";
+
+    return {
+      source: Buffer.from(match[2], "base64"),
+      filename: `exchange-qr.${extension}`,
     };
   }
 
@@ -1557,10 +1576,6 @@ export class TelegramQrBotService {
     return baseRate / (1 + percent / 100);
   }
 
-  logQrCalculation(step: string, payload: Record<string, unknown>) {
-    console.log("[qr-create]", step, payload);
-  }
-
   roundCalculatedAmountForQrStaff(
     value: number,
     maximumValue: number,
@@ -1568,14 +1583,13 @@ export class TelegramQrBotService {
     roundingStep: number,
     state: TelegramBotWizardState,
   ) {
-    const { result, log } = roundQrStaffToAmount(
+    const { result } = roundQrStaffToAmount(
       value,
       maximumValue,
       rounded,
       roundingStep,
       state,
     );
-    this.logQrCalculation("round to amount", log);
 
     return result;
   }
@@ -1587,14 +1601,13 @@ export class TelegramQrBotService {
     staffMaxRate: number,
     toAmount: number,
   ) {
-    const { result, log } = roundQrStaffFromAmount(
+    const { result } = roundQrStaffFromAmount(
       value,
       rounded,
       roundingStep,
       staffMaxRate,
       toAmount,
     );
-    if (log) this.logQrCalculation("round from amount", log);
 
     return result;
   }
@@ -1694,7 +1707,4 @@ export class TelegramQrBotService {
       return first.range.minAmount - second.range.minAmount;
     })[0]?.range;
   }
-
-
-
 }

@@ -97,29 +97,7 @@ export class NotificationService {
       ? await this.getBotExchangeRoute(payment.exchange)
       : null;
 
-    if (exchangeRoute) {
-      const userMessage =
-        await this.telegramMessageService.updateUserMessagePayment(
-          amount,
-          status,
-          user?.telegramLanguage,
-        );
-      if (user?.telegramId) {
-        await exchangeRoute.bot.telegram
-          .sendMessage(user.telegramId, userMessage, {
-            parse_mode: "HTML",
-            reply_markup: Markup.inlineKeyboard([
-              [Markup.button.callback("Создать обмен", "create:begin")],
-            ]).reply_markup,
-          })
-          .catch((error) =>
-            console.error("[notification] QR bot user status failed", {
-              exchangeId: payment.exchange?.id,
-              message: error instanceof Error ? error.message : String(error),
-            }),
-          );
-      }
-    } else {
+    if (!exchangeRoute) {
       await this.sendMessages({
         messageUser: (language) =>
           this.telegramMessageService.updateUserMessagePayment(

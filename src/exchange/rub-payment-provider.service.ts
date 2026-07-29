@@ -1,10 +1,13 @@
-import { BadRequestException, Injectable, ServiceUnavailableException } from "@nestjs/common";
+import {
+  BadRequestException,
+  Injectable,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import axios, { AxiosError } from "axios";
 import { Buffer } from "buffer";
-import {
-  ENV_KEYS,
-  PAYMENT_PROVIDERS,
-} from "src/shared/constants/currencies";
+import { createHash, createHmac } from "crypto";
+import { PrismaService } from "src/prisma/prisma.service";
+import { ENV_KEYS, PAYMENT_PROVIDERS } from "src/shared/constants/currencies";
 import { sleep } from "src/shared/lib/sleep";
 
 type CreateRubPaymentParams = {
@@ -20,7 +23,15 @@ type RubPaymentEnv = {
   terminalKey: string;
 };
 
+type NspkPaymentEnv = {
+  apiUrl: string;
+  name: string;
+  merchant: string;
+  secret: string;
+};
+
 type RubPaymentProviderResponse = {
+  provider: string;
   providerPaymentId?: string;
   paymentUrl?: string;
   qrUrl?: string;
@@ -31,24 +42,127 @@ type RubPaymentProviderResponse = {
   raw: Record<string, unknown>;
 };
 
+export type NspkPaymentStatusItem = {
+  id?: string;
+  externalPaymentId?: string;
+  status?: string;
+  providerStatus?: string | null;
+  providerExpectedAmount?: number | null;
+  providerActualAmount?: number | null;
+  updatedAt?: string;
+  error?: unknown;
+  raw: Record<string, unknown>;
+};
+
 @Injectable()
 export class RubPaymentProviderService {
+  constructor(private readonly prisma: PrismaService) {}
+
   getProviderName() {
     return PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
   }
 
-  getCallbackUrl() {
-    return (
-      process.env[ENV_KEYS.RUB_PAYMENT_CALLBACK_URL] ||
-      `${this.getPublicApiUrl()}/api/exchange/payment/callback`
-    );
+  async getCallbackUrl() {
+    const callbackUrl = (await this.isNspkProviderEnabled())
+      ? this.getNspkCallbackUrl()
+      : this.getSbpBusinessCallbackUrl();
+
+    if (!/^https?:\/\//i.test(callbackUrl)) {
+      throw new BadRequestException(
+        "RUB payment callback url must be an absolute HTTP(S) URL",
+      );
+    }
+
+    return callbackUrl;
   }
 
   async createPayment(
     params: CreateRubPaymentParams,
   ): Promise<RubPaymentProviderResponse> {
-    const env = this.getEnv();
+    if (await this.isNspkProviderEnabled()) {
+      return this.createNspkPayment(params);
+    }
 
+    return this.createSbpBusinessPayment(params);
+  }
+
+  async isNspkProviderEnabled() {
+    const config = await this.prisma.diditConfig.upsert({
+      where: { id: "default" },
+      create: { id: "default" },
+      update: {},
+    });
+
+    return String(config.rubUsdtRateSource || "").toUpperCase() === "RAPIRA";
+  }
+
+  async getNspkPaymentStatus(
+    externalPaymentId: string,
+  ): Promise<NspkPaymentStatusItem | null> {
+    const env = this.getNspkEnv();
+    const pathWithQuery = "/api/v1/payments/statuses";
+    const body = { externalIds: [externalPaymentId] };
+    const rawBody = JSON.stringify(body);
+
+    const response = await axios.post<Record<string, unknown>>(
+      `${env.apiUrl.replace(/\/$/, "")}${pathWithQuery}`,
+      rawBody,
+      {
+        headers: this.getNspkSignedHeaders(env, "POST", pathWithQuery, rawBody),
+        timeout: Number(process.env[ENV_KEYS.RUB_PAYMENT_TIMEOUT_MS] || 15000),
+      },
+    );
+
+    const data = this.getObject(response.data, "value") || response.data;
+    const items = Array.isArray(data.items) ? data.items : [];
+    const item = items[0];
+
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return null;
+    }
+
+    const statusItem = item as Record<string, unknown>;
+
+    return {
+      id: this.firstString(statusItem, ["id"]),
+      externalPaymentId: this.firstString(statusItem, ["externalPaymentId"]),
+      status: this.firstString(statusItem, ["status"]),
+      providerStatus: this.firstString(statusItem, ["providerStatus"]),
+      providerExpectedAmount: this.firstNumber(statusItem, [
+        "providerExpectedAmount",
+      ]),
+      providerActualAmount: this.firstNumber(statusItem, [
+        "providerActualAmount",
+      ]),
+      updatedAt: this.firstString(statusItem, ["updatedAt"]),
+      error: statusItem.error,
+      raw: statusItem,
+    };
+  }
+
+  async cancelNspkPayment(paymentId: string) {
+    const env = this.getNspkEnv();
+    const pathWithQuery = `/api/v1/payments/${encodeURIComponent(
+      paymentId,
+    )}/cancel`;
+    const rawBody = "";
+
+    const response = await axios.post<Record<string, unknown>>(
+      `${env.apiUrl.replace(/\/$/, "")}${pathWithQuery}`,
+      rawBody,
+      {
+        headers: this.getNspkSignedHeaders(env, "POST", pathWithQuery, rawBody),
+        timeout: Number(process.env[ENV_KEYS.RUB_PAYMENT_TIMEOUT_MS] || 15000),
+      },
+    );
+
+    return response.data;
+  }
+
+  private async createSbpBusinessPayment(
+    params: CreateRubPaymentParams,
+  ): Promise<RubPaymentProviderResponse> {
+    const env = this.getEnv();
     const json = {
       rub: this.formatAmount(params.amount),
       type: "3",
@@ -58,7 +172,6 @@ export class RubPaymentProviderService {
     const auth = Buffer.from(`${env.terminalName}:${env.terminalKey}`).toString(
       "base64",
     );
-
     const maxAttempts = 3;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -77,7 +190,8 @@ export class RubPaymentProviderService {
             ),
           },
         );
-        return this.normalizeResponse(
+
+        return this.normalizeSbpBusinessResponse(
           response.data,
           response.headers["set-cookie"],
         );
@@ -110,15 +224,97 @@ export class RubPaymentProviderService {
     throw new ServiceUnavailableException("Failed to create RUB payment");
   }
 
+  private async createNspkPayment(
+    params: CreateRubPaymentParams,
+  ): Promise<RubPaymentProviderResponse> {
+    const env = this.getNspkEnv();
+    const pathWithQuery = "/api/v1/payments";
+    const body = {
+      externalPaymentId: params.externalId,
+      amount: Number(this.formatAmount(params.amount)),
+      currency: "RUB",
+      paymentType: "nspk",
+      callbackUrl: params.callbackUrl,
+    };
+    const rawBody = JSON.stringify(body);
+
+    try {
+      const response = await axios.post<Record<string, unknown>>(
+        `${env.apiUrl.replace(/\/$/, "")}${pathWithQuery}`,
+        rawBody,
+        {
+          headers: this.getNspkSignedHeaders(
+            env,
+            "POST",
+            pathWithQuery,
+            rawBody,
+          ),
+          timeout: Number(
+            process.env[ENV_KEYS.RUB_PAYMENT_TIMEOUT_MS] || 15000,
+          ),
+        },
+      );
+
+      return this.normalizeNspkResponse(response.data, env.name, body);
+    } catch (error) {
+      const details = this.getProviderErrorDetails(error);
+      console.error("[rub-payment:nspk] create payment failed", {
+        ...details,
+        merchant: env.merchant,
+        name: env.name,
+      });
+
+      throw new ServiceUnavailableException({
+        message: "Failed to create RUB payment",
+        error: details.message,
+        code: details.code,
+      });
+    }
+  }
+
+  private getNspkSignedHeaders(
+    env: NspkPaymentEnv,
+    method: string,
+    pathWithQuery: string,
+    rawBody: string,
+  ) {
+    const timestamp = Math.floor(Date.now() / 1000).toString();
+    const bodyHash = createHash("sha256").update(rawBody).digest("hex");
+    const signaturePayload = [
+      timestamp,
+      method.toUpperCase(),
+      pathWithQuery,
+      bodyHash,
+    ].join(";");
+    const signature = createHmac("sha512", env.secret)
+      .update(signaturePayload)
+      .digest("hex");
+
+    return {
+      "Content-Type": "application/json",
+      MERCHANT: env.merchant,
+      TIMESTAMP: timestamp,
+      SIGNATURE: signature,
+    };
+  }
+
   private getProviderErrorDetails(error: unknown) {
     if (axios.isAxiosError(error)) {
-      const axiosError = error as AxiosError<{ message?: unknown; error?: unknown }>;
+      const axiosError = error as AxiosError<{
+        message?: unknown;
+        error?: unknown;
+        failures?: Array<{ id?: unknown; description?: unknown }>;
+      }>;
+      const firstFailure = axiosError.response?.data?.failures?.[0];
       const responseMessage =
         this.valueToString(axiosError.response?.data?.message) ||
-        this.valueToString(axiosError.response?.data?.error);
+        this.valueToString(axiosError.response?.data?.error) ||
+        this.valueToString(firstFailure?.description) ||
+        this.valueToString(firstFailure?.id);
 
       return {
-        message: responseMessage || axiosError.message || "Provider request failed",
+        message:
+          responseMessage || axiosError.message || "Provider request failed",
         code: axiosError.code || String(axiosError.cause?.["code"] || ""),
         status: axiosError.response?.status,
       };
@@ -151,7 +347,7 @@ export class RubPaymentProviderService {
     return "";
   }
 
-  private normalizeResponse(
+  private normalizeSbpBusinessResponse(
     response: Record<string, unknown>,
     setCookie?: string[] | string,
   ): RubPaymentProviderResponse {
@@ -176,6 +372,7 @@ export class RubPaymentProviderService {
     }
 
     return {
+      provider: PAYMENT_PROVIDERS.RUB_SBP_BUSINESS,
       providerPaymentId,
       paymentUrl,
       qrUrl,
@@ -190,6 +387,95 @@ export class RubPaymentProviderService {
     };
   }
 
+  private normalizeNspkResponse(
+    response: Record<string, unknown>,
+    merchantName: string,
+    requestBody: Record<string, unknown>,
+  ): RubPaymentProviderResponse {
+    const data = this.getObject(response, "value") || response;
+    const paymentDetails =
+      this.getObject(data, "paymentDetails") ||
+      this.getObject(data, "details") ||
+      data;
+    const providerDetails =
+      this.getObject(paymentDetails, "provider") || paymentDetails;
+    const paymentUrl =
+      this.firstString(providerDetails, ["paymentUrl", "url"]) ||
+      this.firstString(data, ["paymentUrl", "url"]);
+    const qrPayload =
+      this.firstString(providerDetails, ["qrPayload"]) ||
+      this.firstString(data, ["qrPayload"]);
+    const qrImageUrl =
+      this.firstString(providerDetails, ["qrImageUrl", "qrUrl"]) ||
+      this.firstString(data, ["qrImageUrl", "qrUrl"]);
+    const qrImageBase64 =
+      this.firstString(providerDetails, ["qrImageBase64"]) ||
+      this.firstString(data, ["qrImageBase64"]);
+    const qrUrl =
+      qrImageUrl ||
+      this.normalizeBase64Qr(qrImageBase64) ||
+      (qrPayload ? this.buildQrImageUrl(qrPayload) : undefined);
+    const providerPaymentId = this.firstString(data, [
+      "id",
+      "paymentId",
+      "providerPaymentId",
+      "externalPaymentId",
+    ]);
+    const status = this.firstString(data, ["status", "providerStatus"]);
+
+    if (response.isFailure === true || response.isSuccess === false) {
+      throw new BadRequestException(this.formatNspkFailures(response));
+    }
+
+    if (!paymentUrl && !qrUrl && !qrPayload) {
+      throw new BadRequestException(
+        "NSPK payment provider returned no payment data",
+      );
+    }
+
+    return {
+      provider: PAYMENT_PROVIDERS.RUB_NSPK,
+      providerPaymentId,
+      paymentUrl,
+      qrUrl,
+      status,
+      raw: {
+        provider: PAYMENT_PROVIDERS.RUB_NSPK,
+        merchantName,
+        request: requestBody,
+        response,
+        ...(qrPayload ? { qrPayload } : {}),
+      },
+    };
+  }
+
+  private formatNspkFailures(response: Record<string, unknown>) {
+    const failures = Array.isArray(response.failures) ? response.failures : [];
+    const message = failures
+      .map((failure) => {
+        if (!failure || typeof failure !== "object") return "";
+        const row = failure as Record<string, unknown>;
+        return [row.id, row.description].filter(Boolean).join(": ");
+      })
+      .filter(Boolean)
+      .join("; ");
+
+    return message || "NSPK payment provider returned failure";
+  }
+
+  private normalizeBase64Qr(value?: string) {
+    if (!value) return undefined;
+    if (/^data:image\//i.test(value)) return value;
+
+    return `data:image/png;base64,${value}`;
+  }
+
+  private buildQrImageUrl(qrPayload: string) {
+    return `https://api.qrserver.com/v1/create-qr-code/?size=480x480&data=${encodeURIComponent(
+      qrPayload,
+    )}`;
+  }
+
   private formatAmount(amount: number) {
     return amount.toFixed(2);
   }
@@ -197,7 +483,8 @@ export class RubPaymentProviderService {
   private getEnv(): RubPaymentEnv {
     const apiUrl = process.env[ENV_KEYS.RUB_PAYMENT_API_URL]?.trim();
     const apiKeyAuth = process.env[ENV_KEYS.RUB_PAYMENT_API_KEY_AUTH]?.trim();
-    const terminalName = process.env[ENV_KEYS.RUB_PAYMENT_TERMINAL_NAME]?.trim();
+    const terminalName =
+      process.env[ENV_KEYS.RUB_PAYMENT_TERMINAL_NAME]?.trim();
     const terminalKey = process.env[ENV_KEYS.RUB_PAYMENT_TERMINAL_KEY]?.trim();
 
     if (!apiUrl || !apiKeyAuth || !terminalName || !terminalKey) {
@@ -205,6 +492,35 @@ export class RubPaymentProviderService {
     }
 
     return { apiUrl, apiKeyAuth, terminalName, terminalKey };
+  }
+
+  private getSbpBusinessCallbackUrl() {
+    return (
+      process.env[ENV_KEYS.RUB_PAYMENT_CALLBACK_URL]?.trim() ||
+      `${this.getPublicApiUrl()}/api/exchange/payment/callback`
+    );
+  }
+
+  private getNspkEnv(): NspkPaymentEnv {
+    const apiUrl =
+      process.env[ENV_KEYS.NSPK_PAYMENT_API_URL]?.trim() ||
+      "https://adm-obmenka.bot";
+    const name = process.env[ENV_KEYS.NSPK_PAYMENT_NAME]?.trim();
+    const merchant = process.env[ENV_KEYS.NSPK_PAYMENT_MERCHANT]?.trim();
+    const secret = process.env[ENV_KEYS.NSPK_PAYMENT_SECRET]?.trim();
+
+    if (!apiUrl || !name || !merchant || !secret) {
+      throw new BadRequestException("NSPK payment env is not configured");
+    }
+
+    return { apiUrl, name, merchant, secret };
+  }
+
+  private getNspkCallbackUrl() {
+    return (
+      process.env[ENV_KEYS.NSPK_PAYMENT_CALLBACK_URL]?.trim() ||
+      this.getSbpBusinessCallbackUrl()
+    );
   }
 
   private getPublicApiUrl() {
@@ -229,6 +545,26 @@ export class RubPaymentProviderService {
 
       if (typeof value === "number") {
         return String(value);
+      }
+    }
+
+    return undefined;
+  }
+
+  private firstNumber(source: Record<string, unknown>, keys: string[]) {
+    for (const key of keys) {
+      const value = source[key];
+
+      if (typeof value === "number" && Number.isFinite(value)) {
+        return value;
+      }
+
+      if (typeof value === "string" && value.trim()) {
+        const numberValue = Number(value);
+
+        if (Number.isFinite(numberValue)) {
+          return numberValue;
+        }
       }
     }
 

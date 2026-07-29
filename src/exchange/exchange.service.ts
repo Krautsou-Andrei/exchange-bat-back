@@ -271,7 +271,8 @@ export class ExchangeService {
   }
 
   async handlePaymentCallback(body: PaymentCallbackBody) {
-    const lookupId = this.firstString(body, [
+    const payload = this.getPaymentCallbackPayload(body);
+    const lookupId = this.firstString(payload, [
       "id_order",
       "idOrder",
       "external_id",
@@ -280,6 +281,8 @@ export class ExchangeService {
       "orderId",
       "payment_id",
       "paymentId",
+      "externalPaymentId",
+      "external_payment_id",
       "transaction_id",
       "transactionId",
       "id",
@@ -290,11 +293,12 @@ export class ExchangeService {
     }
 
     const status = mapCallbackStatus(
-      this.firstString(body, [
+      this.firstString(payload, [
         "Status",
         "status",
         "state",
         "payment_status",
+        "providerStatus",
         "result",
       ]),
     );
@@ -313,7 +317,7 @@ export class ExchangeService {
       throw new BadRequestException("Payment was not found");
     }
 
-    const providerPaymentId = this.firstString(body, [
+    const providerPaymentId = this.firstString(payload, [
       "id_order_glob",
       "payment_id",
       "paymentId",
@@ -956,7 +960,7 @@ export class ExchangeService {
       where: { id: exchangeId },
       include: { user: true },
     });
-    const callbackUrl = this.rubPaymentProvider.getCallbackUrl();
+    const callbackUrl = await this.rubPaymentProvider.getCallbackUrl();
 
     let providerPayment: Awaited<
       ReturnType<RubPaymentProviderService["createPayment"]>
@@ -981,7 +985,7 @@ export class ExchangeService {
     const updatedPayment = await this.prisma.payment.update({
       where: { id: paymentId },
       data: {
-        provider: this.rubPaymentProvider.getProviderName(),
+        provider: providerPayment.provider,
         paymentId: providerPayment.providerPaymentId,
         providerPaymentId: providerPayment.providerPaymentId,
         paymentUrl: providerPayment.paymentUrl,
@@ -1082,6 +1086,43 @@ export class ExchangeService {
     }
 
     return undefined;
+  }
+
+  private getPaymentCallbackPayload(body: PaymentCallbackBody) {
+    const directItem = this.getFirstObject(body, "items");
+
+    if (directItem) {
+      return directItem;
+    }
+
+    const nestedPayload =
+      this.getObject(body, "value") ||
+      this.getObject(body, "payment") ||
+      this.getObject(body, "data") ||
+      this.getObject(body, "payload");
+
+    if (!nestedPayload) {
+      return body;
+    }
+
+    return this.getFirstObject(nestedPayload, "items") || nestedPayload;
+  }
+
+  private getObject(source: PaymentCallbackBody, key: string) {
+    const value = source[key];
+
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as PaymentCallbackBody)
+      : null;
+  }
+
+  private getFirstObject(source: PaymentCallbackBody, key: string) {
+    const value = source[key];
+    const item = Array.isArray(value) ? value[0] : null;
+
+    return item && typeof item === "object" && !Array.isArray(item)
+      ? (item as PaymentCallbackBody)
+      : null;
   }
 
   private toJsonInput(value: unknown): Prisma.InputJsonValue {

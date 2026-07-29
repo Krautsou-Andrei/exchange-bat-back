@@ -435,7 +435,6 @@ export class UserService {
         },
       });
 
-      console.log("requesCreateClient", files);
       const uploadResults = await Promise.all(
         files.map(
           async (file) =>
@@ -468,8 +467,6 @@ export class UserService {
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         resultDownloadFiles = await Promise.all(downloadFiles);
 
-        console.log("resultDownloadFiles", resultDownloadFiles);
-
         const allExists = resultDownloadFiles.every((file) => file.exists);
 
         if (allExists) {
@@ -477,9 +474,6 @@ export class UserService {
         }
 
         if (attempt < maxRetries) {
-          console.log(
-            `Attempt ${attempt + 1} failed. Retrying in 3 minutes...`,
-          );
           await sleep(interval);
         } else {
           throw new BadRequestException(
@@ -510,15 +504,11 @@ export class UserService {
         "Content-Type": "application/json",
       };
 
-      console.log("requesCreateClient", requesCreateClient);
-
       const response = await axios.post<ClientResponseDto>(
         url,
         requesCreateClient,
         { headers },
       );
-      const currentTime = new Date().toLocaleString();
-      console.log(`response :::: ${currentTime} :::::  `, response.data);
 
       if (response.data && response.status === 200) {
         this.updateClient(user, response.data, true);
@@ -541,7 +531,6 @@ export class UserService {
           error: `Bad Request`,
         },
       });
-      console.log("error start :::::: ", error);
     }
   }
 
@@ -564,20 +553,15 @@ export class UserService {
         "Content-Type": "application/json",
       };
 
-      const currentTime = new Date().toLocaleString();
-
       try {
         const response = await axios.get<ClientResponseDto>(url, { headers });
         if (response.data && response.status === 200) {
           await this.updateClient(user, response.data);
         }
 
-        console.log(
-          `response.data check :::::: ${currentTime} :::::::: `,
-          response.data,
-        );
         return response.data;
       } catch (error) {
+        const currentTime = new Date().toLocaleString();
         console.error(`Error fetching data for user ${user.phone}:`, error);
         this.notification.errorApp(
           `Ошибка при получении данных для пользователя ${user.phone} при проверке статуса верификации в ${currentTime} `,
