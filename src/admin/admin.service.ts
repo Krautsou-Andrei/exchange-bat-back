@@ -846,6 +846,11 @@ export class AdminService {
           this.getDefaultSupportAutoReplyIntervalMinutes(),
         bitazzaRateUpdateTimes: ["08:00", "15:00", "19:00"],
         cbrRateUpdateTimes: ["06:00", "10:00"],
+        rapiraRateUpdateTimes: ["06:00", "10:00"],
+        cbrRateUpdateSchedule: "CUSTOM",
+        rapiraRateUpdateSchedule: "CUSTOM",
+        binanceRateUpdateSchedule: "CUSTOM",
+        rateAutoUpdateAllSourcesTogether: true,
         rateAutoUpdateEnabled: true,
         rubUsdtRateSource: "CBR",
         cbrCostMarkupPercent: 5,
@@ -899,6 +904,11 @@ export class AdminService {
     supportAutoReplyIntervalMinutes?: number | string | null;
     bitazzaRateUpdateTimes?: string[] | null;
     cbrRateUpdateTimes?: string[] | null;
+    rapiraRateUpdateTimes?: string[] | null;
+    cbrRateUpdateSchedule?: string | null;
+    rapiraRateUpdateSchedule?: string | null;
+    binanceRateUpdateSchedule?: string | null;
+    rateAutoUpdateAllSourcesTogether?: boolean | string | null;
     rateAutoUpdateEnabled?: boolean | string | null;
     rubUsdtRateSource?: string | null;
     cbrCostMarkupPercent?: number | string | null;
@@ -990,6 +1000,29 @@ export class AdminService {
     const cbrRateUpdateTimes = hasCbrRateUpdateTimes
       ? this.normalizeTimes(dto.cbrRateUpdateTimes, ["06:00", "10:00"])
       : ["06:00", "10:00"];
+    const hasRapiraRateUpdateTimes = dto.rapiraRateUpdateTimes !== undefined;
+    const rapiraRateUpdateTimes = hasRapiraRateUpdateTimes
+      ? this.normalizeTimes(dto.rapiraRateUpdateTimes, ["06:00", "10:00"])
+      : ["06:00", "10:00"];
+    const hasCbrRateUpdateSchedule = dto.cbrRateUpdateSchedule !== undefined;
+    const cbrRateUpdateSchedule = hasCbrRateUpdateSchedule
+      ? this.normalizeRateUpdateSchedule(dto.cbrRateUpdateSchedule)
+      : "CUSTOM";
+    const hasRapiraRateUpdateSchedule =
+      dto.rapiraRateUpdateSchedule !== undefined;
+    const rapiraRateUpdateSchedule = hasRapiraRateUpdateSchedule
+      ? this.normalizeRateUpdateSchedule(dto.rapiraRateUpdateSchedule)
+      : "CUSTOM";
+    const hasBinanceRateUpdateSchedule =
+      dto.binanceRateUpdateSchedule !== undefined;
+    const binanceRateUpdateSchedule = hasBinanceRateUpdateSchedule
+      ? this.normalizeRateUpdateSchedule(dto.binanceRateUpdateSchedule)
+      : "CUSTOM";
+    const hasRateAutoUpdateAllSourcesTogether =
+      dto.rateAutoUpdateAllSourcesTogether !== undefined;
+    const rateAutoUpdateAllSourcesTogether = hasRateAutoUpdateAllSourcesTogether
+      ? this.normalizeBoolean(dto.rateAutoUpdateAllSourcesTogether, true)
+      : true;
     const hasRateAutoUpdateEnabled = dto.rateAutoUpdateEnabled !== undefined;
     const rateAutoUpdateEnabled = hasRateAutoUpdateEnabled
       ? this.normalizeBoolean(dto.rateAutoUpdateEnabled, true)
@@ -1075,6 +1108,11 @@ export class AdminService {
         supportAutoReplyIntervalMinutes,
         bitazzaRateUpdateTimes,
         cbrRateUpdateTimes,
+        rapiraRateUpdateTimes,
+        cbrRateUpdateSchedule,
+        rapiraRateUpdateSchedule,
+        binanceRateUpdateSchedule,
+        rateAutoUpdateAllSourcesTogether,
         rateAutoUpdateEnabled,
         rubUsdtRateSource,
         cbrCostMarkupPercent,
@@ -1144,6 +1182,13 @@ export class AdminService {
           : {}),
         ...(hasBitazzaRateUpdateTimes ? { bitazzaRateUpdateTimes } : {}),
         ...(hasCbrRateUpdateTimes ? { cbrRateUpdateTimes } : {}),
+        ...(hasRapiraRateUpdateTimes ? { rapiraRateUpdateTimes } : {}),
+        ...(hasCbrRateUpdateSchedule ? { cbrRateUpdateSchedule } : {}),
+        ...(hasRapiraRateUpdateSchedule ? { rapiraRateUpdateSchedule } : {}),
+        ...(hasBinanceRateUpdateSchedule ? { binanceRateUpdateSchedule } : {}),
+        ...(hasRateAutoUpdateAllSourcesTogether
+          ? { rateAutoUpdateAllSourcesTogether }
+          : {}),
         ...(hasRateAutoUpdateEnabled ? { rateAutoUpdateEnabled } : {}),
         ...(hasRubUsdtRateSource ? { rubUsdtRateSource } : {}),
         ...(hasCbrCostMarkupPercent ? { cbrCostMarkupPercent } : {}),
@@ -1276,6 +1321,12 @@ export class AdminService {
         "19:00",
       ],
       cbrRateUpdateTimes: config.cbrRateUpdateTimes || ["06:00", "10:00"],
+      rapiraRateUpdateTimes: config.rapiraRateUpdateTimes || ["06:00", "10:00"],
+      cbrRateUpdateSchedule: config.cbrRateUpdateSchedule || "CUSTOM",
+      rapiraRateUpdateSchedule: config.rapiraRateUpdateSchedule || "CUSTOM",
+      binanceRateUpdateSchedule: config.binanceRateUpdateSchedule || "CUSTOM",
+      rateAutoUpdateAllSourcesTogether:
+        config.rateAutoUpdateAllSourcesTogether ?? true,
       rateAutoUpdateEnabled: config.rateAutoUpdateEnabled ?? true,
       rubUsdtRateSource: config.rubUsdtRateSource || "CBR",
       cbrCostMarkupPercent: config.cbrCostMarkupPercent ?? 5,
@@ -1449,6 +1500,16 @@ export class AdminService {
       .toUpperCase() === "RAPIRA"
       ? "RAPIRA"
       : "CBR";
+  }
+
+  private normalizeRateUpdateSchedule(value: string | null | undefined) {
+    const candidate = String(value || "")
+      .trim()
+      .toUpperCase();
+
+    return candidate === "DAILY" || candidate === "HOURLY"
+      ? candidate
+      : "CUSTOM";
   }
 
   private normalizePercent(

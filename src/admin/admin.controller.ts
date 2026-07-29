@@ -893,6 +893,11 @@ export class AdminController {
       supportAutoReplyIntervalMinutes?: number | string | null;
       bitazzaRateUpdateTimes?: string[] | null;
       cbrRateUpdateTimes?: string[] | null;
+      rapiraRateUpdateTimes?: string[] | null;
+      cbrRateUpdateSchedule?: string | null;
+      rapiraRateUpdateSchedule?: string | null;
+      binanceRateUpdateSchedule?: string | null;
+      rateAutoUpdateAllSourcesTogether?: boolean | string | null;
       rateAutoUpdateEnabled?: boolean | string | null;
       rubUsdtRateSource?: string | null;
       cbrCostMarkupPercent?: number | string | null;

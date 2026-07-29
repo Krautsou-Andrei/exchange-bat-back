@@ -37,23 +37,23 @@ model TelegramBot {
 }
 
 model QrBotStaff {
-  id                 String           @id @default(cuid())
-  botId              String
-  role               QR_BOT_STAFF_ROLE
-  telegramId         String
-  username           String?
-  name               String?
-  minRatePercent     Float            @default(0)
-  hasAccess          Boolean          @default(true)
-  createdByAdminId   String?
-  parentStaffId      String?
-  createdAt          DateTime         @default(now())
-  updatedAt          DateTime         @updatedAt
+  id               String            @id @default(cuid())
+  botId            String
+  role             QR_BOT_STAFF_ROLE
+  telegramId       String
+  username         String?
+  name             String?
+  minRatePercent   Float             @default(0)
+  hasAccess        Boolean           @default(true)
+  createdByAdminId String?
+  parentStaffId    String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 
-  bot                TelegramBot      @relation(fields: [botId], references: [id], onDelete: Cascade)
-  parent             QrBotStaff?      @relation("QrBotStaffTree", fields: [parentStaffId], references: [id], onDelete: Cascade)
-  children           QrBotStaff[]     @relation("QrBotStaffTree")
-  exchanges          Exchange[]
+  bot       TelegramBot  @relation(fields: [botId], references: [id], onDelete: Cascade)
+  parent    QrBotStaff?  @relation("QrBotStaffTree", fields: [parentStaffId], references: [id], onDelete: Cascade)
+  children  QrBotStaff[] @relation("QrBotStaffTree")
+  exchanges Exchange[]
 
   @@unique([botId, telegramId])
   @@index([botId, role, hasAccess])
@@ -62,27 +62,27 @@ model QrBotStaff {
 }
 
 model TelegramPost {
-  id               String    @id @default(cuid())
-  title            String
-  text             String
-  image            Bytes?
-  imageMimeType    String?
-  templateKey      String?
-  botId            String
-  channelChatId    String
-  scheduleType     String    @default("NONE")
-  weekdays         Int[]     @default([])
-  dates            String[]  @default([])
-  timeOfDay        String?
-  intervalHours    Int?
-  timeZone         String    @default("UTC+7")
-  isActive         Boolean   @default(true)
+  id                  String    @id @default(cuid())
+  title               String
+  text                String
+  image               Bytes?
+  imageMimeType       String?
+  templateKey         String?
+  botId               String
+  channelChatId       String
+  scheduleType        String    @default("NONE")
+  weekdays            Int[]     @default([])
+  dates               String[]  @default([])
+  timeOfDay           String?
+  intervalHours       Int?
+  timeZone            String    @default("UTC+7")
+  isActive            Boolean   @default(true)
   createButtonForPost Boolean   @default(false)
-  lastSentAt       DateTime?
-  lastManualSentAt DateTime?
-  nextRunAt        DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  lastSentAt          DateTime?
+  lastManualSentAt    DateTime?
+  nextRunAt           DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   bot TelegramBot @relation(fields: [botId], references: [id], onDelete: Cascade)
 
@@ -91,17 +91,17 @@ model TelegramPost {
 }
 
 model ExchangeApiAccount {
-  id            String                @id @default(cuid())
-  title         String
-  exchangeId    EXCHANGE_API_PROVIDER
-  apiBaseUrl    String                @default("https://api.bybit.com")
-  apiKey        String
-  apiSecret     String
-  apiPassphrase String?
+  id             String                @id @default(cuid())
+  title          String
+  exchangeId     EXCHANGE_API_PROVIDER
+  apiBaseUrl     String                @default("https://api.bybit.com")
+  apiKey         String
+  apiSecret      String
+  apiPassphrase  String?
   balanceHoldUsd Float                 @default(0)
-  isActive      Boolean               @default(true)
-  createdAt     DateTime              @default(now())
-  updatedAt     DateTime              @updatedAt
+  isActive       Boolean               @default(true)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
 
   @@index([exchangeId, isActive])
 }
@@ -130,15 +130,15 @@ enum EXCHANGE_API_PROVIDER {
 }
 
 model User {
-  id                String   @id @default(cuid())
-  telegramId        String?  @unique
-  telegramLanguage  String   @default("ru")
+  id                String    @id @default(cuid())
+  telegramId        String?   @unique
+  telegramLanguage  String    @default("ru")
   accountId         String?
   username          String?
-  email             String?  @unique
+  email             String?   @unique
   firstName         String?
   lastName          String?
-  role              ROLE     @default(USER)
+  role              ROLE      @default(USER)
   phone             String?
   photo             String?
   address           String?
@@ -146,21 +146,21 @@ model User {
   addressPhoto      String?
   selfiePhoto       String?
   passportPhoto     String?
-  verifyPhones      String[] @default([])
+  verifyPhones      String[]  @default([])
   diditSessionId    String?
   diditSessionUrl   String?
   diditStatus       String?
   diditPayload      Json?
-  diditVerifiedAt  DateTime?
+  diditVerifiedAt   DateTime?
   diditExportedAt   DateTime?
   diditExportError  String?
   diditExportChatId String?
   altunWallet       String?
   wallet            String?
   error             String?
-  isExamplePassport Boolean  @default(false)
-  isExampleRegister Boolean  @default(false)
-  isExampleSelfy    Boolean  @default(false)
+  isExamplePassport Boolean   @default(false)
+  isExampleRegister Boolean   @default(false)
+  isExampleSelfy    Boolean   @default(false)
 
   referralCode      String?    @unique
   inviterCode       String?
@@ -192,45 +192,50 @@ model User {
 }
 
 model DiditConfig {
-  id                              String   @id @default("default")
-  apiKey                          String?
-  webhookSecret                   String?
-  workflowId                      String?
-  telegramChannelUrl              String?
-  diditExportTelegramChatId             String?
-  referralSecondLevelEnabled            Boolean  @default(true)
-  defaultReferralExchangeLevel1Percent  Float    @default(0.4)
-  defaultReferralExchangeLevel2Percent  Float    @default(0.1)
-  defaultReferralTransferPercent        Float    @default(20)
-  supportContactUsername                String?
-  aboutUrl                        String?
-  aboutLabel                      String?
-  transactionMinCommission        Float    @default(0)
-  amlCheckCost                    Float    @default(0)
-  exchangeWorkStartTime           String   @default("10:00")
-  exchangeWorkEndTime             String   @default("23:30")
-  exchangeWorkTimeZone            String   @default("UTC+7")
-  supportAutoReplyIntervalMinutes Int      @default(15)
-  bitazzaRateUpdateTimes          String[] @default(["08:00", "15:00", "19:00"])
-  cbrRateUpdateTimes              String[] @default(["06:00", "10:00"])
-  rateAutoUpdateEnabled           Boolean  @default(true)
-  rubUsdtRateSource               String   @default("CBR")
-  cbrCostMarkupPercent            Float    @default(5)
-  rapiraCostMarkupPercent         Float    @default(3)
-  cbrMarginPercent                Float    @default(2)
-  rapiraMarginPercent             Float    @default(2)
-  binanceCostMarkupPercent        Float    @default(0.25)
-  binanceMarginPercent            Float    @default(2)
-  vexoMarginPercent               Float    @default(4)
-  reverseDiscountPercent          Float    @default(15)
-  rubThbMethodDelta               Float    @default(0.03)
-  usdThbMethodDelta               Float    @default(-0.3)
-  lastCbrUsdRubRate               Float?
-  lastRapiraUsdtRubRate           Float?
-  lastBinanceUsdtThbRate          Float?
-  lastVexoUsdtVndRate             Float?
-  createdAt                       DateTime @default(now())
-  updatedAt                       DateTime @updatedAt
+  id                                   String   @id @default("default")
+  apiKey                               String?
+  webhookSecret                        String?
+  workflowId                           String?
+  telegramChannelUrl                   String?
+  diditExportTelegramChatId            String?
+  referralSecondLevelEnabled           Boolean  @default(true)
+  defaultReferralExchangeLevel1Percent Float    @default(0.4)
+  defaultReferralExchangeLevel2Percent Float    @default(0.1)
+  defaultReferralTransferPercent       Float    @default(20)
+  supportContactUsername               String?
+  aboutUrl                             String?
+  aboutLabel                           String?
+  transactionMinCommission             Float    @default(0)
+  amlCheckCost                         Float    @default(0)
+  exchangeWorkStartTime                String   @default("10:00")
+  exchangeWorkEndTime                  String   @default("23:30")
+  exchangeWorkTimeZone                 String   @default("UTC+7")
+  supportAutoReplyIntervalMinutes      Int      @default(15)
+  bitazzaRateUpdateTimes               String[] @default(["08:00", "15:00", "19:00"])
+  cbrRateUpdateTimes                   String[] @default(["06:00", "10:00"])
+  rapiraRateUpdateTimes                String[] @default(["06:00", "10:00"])
+  cbrRateUpdateSchedule                String   @default("CUSTOM")
+  rapiraRateUpdateSchedule             String   @default("CUSTOM")
+  binanceRateUpdateSchedule            String   @default("CUSTOM")
+  rateAutoUpdateAllSourcesTogether     Boolean  @default(true)
+  rateAutoUpdateEnabled                Boolean  @default(true)
+  rubUsdtRateSource                    String   @default("CBR")
+  cbrCostMarkupPercent                 Float    @default(5)
+  rapiraCostMarkupPercent              Float    @default(3)
+  cbrMarginPercent                     Float    @default(2)
+  rapiraMarginPercent                  Float    @default(2)
+  binanceCostMarkupPercent             Float    @default(0.25)
+  binanceMarginPercent                 Float    @default(2)
+  vexoMarginPercent                    Float    @default(4)
+  reverseDiscountPercent               Float    @default(15)
+  rubThbMethodDelta                    Float    @default(0.03)
+  usdThbMethodDelta                    Float    @default(-0.3)
+  lastCbrUsdRubRate                    Float?
+  lastRapiraUsdtRubRate                Float?
+  lastBinanceUsdtThbRate               Float?
+  lastVexoUsdtVndRate                  Float?
+  createdAt                            DateTime @default(now())
+  updatedAt                            DateTime @updatedAt
 }
 
 model Office {

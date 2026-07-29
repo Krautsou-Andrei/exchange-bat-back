@@ -4,7 +4,8 @@ import axios from "axios";
 import { PrismaService } from "src/prisma/prisma.service";
 import { RatesService } from "./rates.service";
 
-type RateSource = "BINANCE_TH" | "RUB_USDT";
+type RateSource = "BINANCE_TH" | "CBR" | "RAPIRA";
+type RateScheduleMode = "CUSTOM" | "DAILY" | "HOURLY";
 export type RubUsdtRateSource = "CBR" | "RAPIRA";
 export type RatePercentSetting =
   | "cbrCostMarkupPercent"
@@ -85,56 +86,130 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    await this.runIfDue(
-      "BINANCE_TH",
-      config.bitazzaRateUpdateTimes || ["08:00", "15:00", "19:00"],
-      "UTC+7",
-      () => this.updateAllExchangeRates(),
-    );
-    await this.runIfDue(
-      "RUB_USDT",
-      config.cbrRateUpdateTimes || ["06:00", "10:00"],
-      "UTC+3",
-      () => this.updateAllExchangeRates(),
+    const dueSources = [
+      this.isSourceDue(
+        "BINANCE_TH",
+        this.normalizeScheduleMode(config.binanceRateUpdateSchedule),
+        config.bitazzaRateUpdateTimes || ["08:00", "15:00", "19:00"],
+        "UTC+7",
+      ),
+      this.isSourceDue(
+        "CBR",
+        this.normalizeScheduleMode(config.cbrRateUpdateSchedule),
+        config.cbrRateUpdateTimes || ["06:00", "10:00"],
+        "UTC+3",
+      ),
+      this.isSourceDue(
+        "RAPIRA",
+        this.normalizeScheduleMode(config.rapiraRateUpdateSchedule),
+        config.rapiraRateUpdateTimes || ["06:00", "10:00"],
+        "UTC+3",
+      ),
+    ].filter((source): source is RateSource => Boolean(source));
+
+    if (!dueSources.length) {
+      return;
+    }
+
+    if (config.rateAutoUpdateAllSourcesTogether ?? true) {
+      await this.runTask("ALL", () => this.updateAllExchangeRates());
+      return;
+    }
+
+    await this.runTask(dueSources.join("+"), () =>
+      this.updateSelectedExchangeRates(dueSources),
     );
   }
 
-  private async runIfDue(
+  private isSourceDue(
     source: RateSource,
+    scheduleMode: RateScheduleMode,
     times: string[],
     timeZone: string,
-    task: () => Promise<unknown>,
-  ) {
+  ): RateSource | null {
     const now = this.getLocalDateParts(timeZone);
-    if (!times.includes(now.time)) return;
+    const dueTimes = this.getScheduleTimes(scheduleMode, times, now.time);
+
+    if (!dueTimes.includes(now.time)) return null;
+
     const key = `${source}:${now.date}:${now.time}`;
-    if (this.executed.has(key)) return;
+    if (this.executed.has(key)) return null;
     this.executed.add(key);
+
+    return source;
+  }
+
+  private async runTask(source: string, task: () => Promise<unknown>) {
     try {
       await task();
     } catch (error) {
       console.error("[rates:auto-update] failed", {
         source,
-        time: now.time,
         message: error instanceof Error ? error.message : String(error),
       });
     }
     this.cleanupExecuted();
   }
 
+  private getScheduleTimes(
+    scheduleMode: RateScheduleMode,
+    times: string[],
+    currentTime: string,
+  ) {
+    if (scheduleMode === "HOURLY") {
+      return [`${currentTime.slice(0, 2)}:00`];
+    }
+
+    if (scheduleMode === "DAILY") {
+      return [times[0] || "00:00"];
+    }
+
+    return times;
+  }
+
+  private normalizeScheduleMode(value?: string | null): RateScheduleMode {
+    return value === "DAILY" || value === "HOURLY" ? value : "CUSTOM";
+  }
+
   async updateAllExchangeRates() {
-    const [config, settings, rubUsdtResults, binanceRate, vexoRate] =
-      await Promise.all([
-        this.prisma.diditConfig.upsert({
-          where: { id: "default" },
-          create: { id: "default" },
-          update: {},
-        }),
+    return this.updateSelectedExchangeRates([
+      "CBR",
+      "RAPIRA",
+      "BINANCE_TH",
+      "VEXO",
+    ]);
+  }
+
+  private async updateSelectedExchangeRates(
+    sources: Array<RateSource | "VEXO">,
+  ) {
+    const sourceSet = new Set(sources);
+    const config = await this.prisma.diditConfig.upsert({
+      where: { id: "default" },
+      create: { id: "default" },
+      update: {},
+    });
+    const [settings, rubUsdtResults, binanceRate, vexoRate] = await Promise.all(
+      [
         this.getRatePercentSettings(),
-        Promise.allSettled([this.fetchCbrUsdRub(), this.fetchRapiraUsdtRub()]),
-        this.fetchBinanceThUsdtThb(),
-        this.fetchVexoUsdtVnd(),
-      ]);
+        Promise.allSettled([
+          sourceSet.has("CBR") || !Number.isFinite(config.lastCbrUsdRubRate)
+            ? this.fetchCbrUsdRub()
+            : Promise.resolve(config.lastCbrUsdRubRate),
+          sourceSet.has("RAPIRA") ||
+          !Number.isFinite(config.lastRapiraUsdtRubRate)
+            ? this.fetchRapiraUsdtRub()
+            : Promise.resolve(config.lastRapiraUsdtRubRate),
+        ]),
+        sourceSet.has("BINANCE_TH") ||
+        !Number.isFinite(config.lastBinanceUsdtThbRate)
+          ? this.fetchBinanceThUsdtThb()
+          : Promise.resolve(config.lastBinanceUsdtThbRate),
+        sourceSet.has("VEXO") || !Number.isFinite(config.lastVexoUsdtVndRate)
+          ? this.fetchVexoUsdtVnd()
+          : Promise.resolve(config.lastVexoUsdtVndRate),
+      ],
+    );
 
     const cbrRate =
       this.getFulfilledRate(rubUsdtResults[0], "CBR USD/RUB") ??
@@ -147,6 +222,14 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
 
     if (!Number.isFinite(selectedRubUsdtRate)) {
       throw new Error("Selected RUB/USDT rate was not found");
+    }
+
+    if (!Number.isFinite(binanceRate)) {
+      throw new Error("Binance TH USDT/THB rate was not found");
+    }
+
+    if (!Number.isFinite(vexoRate)) {
+      throw new Error("Vexo USDT/VND rate was not found");
     }
 
     await this.prisma.diditConfig.upsert({
@@ -173,8 +256,8 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     return this.applyCalculatedRates(
       cbrRate ?? selectedRubUsdtRate!,
       rapiraRate ?? selectedRubUsdtRate!,
-      binanceRate,
-      vexoRate,
+      binanceRate!,
+      vexoRate!,
       settings,
     );
   }
@@ -527,20 +610,22 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
   }
 
   private getFulfilledRate(
-    result: PromiseSettledResult<number>,
+    result: PromiseSettledResult<number | null | undefined>,
     source: string,
   ) {
-    if (result.status === "fulfilled") {
+    if (result.status === "fulfilled" && Number.isFinite(result.value)) {
       return result.value;
     }
 
-    console.warn("[rates:auto-update] source failed", {
-      source,
-      message:
-        result.reason instanceof Error
-          ? result.reason.message
-          : String(result.reason),
-    });
+    if (result.status === "rejected") {
+      console.warn("[rates:auto-update] source failed", {
+        source,
+        message:
+          result.reason instanceof Error
+            ? result.reason.message
+            : String(result.reason),
+      });
+    }
 
     return null;
   }
