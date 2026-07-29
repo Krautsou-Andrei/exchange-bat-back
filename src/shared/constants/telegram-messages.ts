@@ -1,4 +1,4 @@
-import { START_VERIFY, STATUS_EXCHANGE, User } from "@prisma/client";
+import { START_VERIFY, STATUS_EXCHANGE } from "@prisma/client";
 
 export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
   string,

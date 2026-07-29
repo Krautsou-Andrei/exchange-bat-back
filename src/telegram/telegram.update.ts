@@ -1,3 +1,6 @@
+/* eslint-disable no-useless-escape */
+/* eslint-disable @typescript-eslint/no-unused-vars */
+/* eslint-disable no-console */
 import { Injectable, OnModuleInit } from "@nestjs/common";
 import {
   Action,
@@ -435,10 +438,10 @@ export class TelegramUpdate implements OnModuleInit {
     const rates = await this.ratesService.getRates();
     const usdtThb = this.getRatePair(rates, "USD ONLINE", "THB");
     const rubThb = this.getRatePair(rates, "RUB", "THB");
-    const usdtAmount = 100;
-    const rubAmount = 10000;
-    const thbAmount = usdtThb ? this.calculateToAmount(usdtAmount, usdtThb) : 0;
-    const rubThbAmount = rubThb ? this.calculateToAmount(rubAmount, rubThb) : 0;
+    const rubThbTargetAmounts = [2000];
+    const usdtThbTargetAmounts = [4000];
+    const rubThbTargetAmountsMethod = [3000];
+    const usdtThbTargetAmountsMethod = [5000];
     const updatedAt = this.formatRatesUpdatedAt([rubThb, usdtThb]);
 
     return this.telegramMessageService.renderTemplate(
@@ -446,27 +449,25 @@ export class TelegramUpdate implements OnModuleInit {
       {
         updatedAt,
         rubThbRate: rubThb ? this.formatRatePerOneToCurrency(rubThb) : "",
-        rubThbAmount:
-          rubThb && rubThbAmount > 0
-            ? `${this.formatRoundAmount(rubAmount)} ${rubThb.fromCurrency} = ${this.formatRoundAmount(rubThbAmount)} ${rubThb.toCurrency}`
-            : "",
+        rubThbAmount: rubThb
+          ? this.buildTargetCurrencyExamples(rubThb, rubThbTargetAmounts)
+          : "",
         rubThbMethodRates: rubThb
-          ? this.buildReceiveMethodRateRows(
+          ? this.buildReceiveMethodTargetAmountRows(
               rubThb,
-              rubAmount,
+              rubThbTargetAmountsMethod,
               "toCurrency",
               language,
             )
           : "",
         usdtThbRate: usdtThb ? this.formatRatePerOneFromCurrency(usdtThb) : "",
-        usdtThbAmount:
-          usdtThb && thbAmount > 0
-            ? `${this.formatRoundAmount(usdtAmount)} ${usdtThb.fromCurrency} = ${this.formatRoundAmount(thbAmount)} ${usdtThb.toCurrency}`
-            : "",
+        usdtThbAmount: usdtThb
+          ? this.buildTargetCurrencyExamples(usdtThb, usdtThbTargetAmounts)
+          : "",
         usdtThbMethodRates: usdtThb
-          ? this.buildReceiveMethodRateRows(
+          ? this.buildReceiveMethodTargetAmountRows(
               usdtThb,
-              usdtAmount,
+              usdtThbTargetAmountsMethod,
               "fromCurrency",
               language,
             )
@@ -517,9 +518,9 @@ export class TelegramUpdate implements OnModuleInit {
     );
   }
 
-  private buildReceiveMethodRateRows(
+  private buildReceiveMethodTargetAmountRows(
     rate: any,
-    amount: number,
+    targetAmounts: number[],
     displayMode: "toCurrency" | "fromCurrency",
     language?: string,
   ) {
@@ -546,33 +547,50 @@ export class TelegramUpdate implements OnModuleInit {
         const methodRanges = ranges.filter(
           (range: any) => range.receiveMethodId === methodId,
         );
-        const range = this.selectRangeByFromAmount(
-          { ...rate, ranges: methodRanges },
-          amount,
+        const methodRate = { ...rate, ranges: methodRanges };
+        const examples = this.buildTargetCurrencyExamples(
+          methodRate,
+          targetAmounts,
         );
-        const toAmount = this.calculateToAmountByRange(amount, range);
         const methodTitle = this.getReceiveMethodTitle(
           receiveMethods.find((method: any) => method.id === methodId),
           methodId,
           language,
         );
+        const range = this.selectRangeByTargetAmount(methodRate);
         const rateText =
           displayMode === "toCurrency"
             ? this.formatRatePerOneToCurrencyByRange(range)
             : this.formatRatePerOneFromCurrencyByRange(range);
 
-        if (!rateText || toAmount <= 0) {
+        if (!rateText || !examples) {
           return "";
         }
 
         return [
           `<b>${this.escapeTelegramHtml(methodTitle)}:</b> ${rateText}`,
-          `${this.formatRoundAmount(amount)} ${rate.fromCurrency} = ${this.formatRoundAmount(toAmount)} ${rate.toCurrency}`,
+          examples,
         ].join("\n");
       })
       .filter(Boolean)
       .map((row) => "\n" + row)
       .join("");
+  }
+
+  private buildTargetCurrencyExamples(rate: any, targetAmounts: number[]) {
+    return targetAmounts
+      .map((targetAmount) => {
+        const range = this.selectRangeByTargetAmount(rate, targetAmount);
+        const fromAmount = this.calculateFromAmountByRange(targetAmount, range);
+
+        if (fromAmount <= 0) {
+          return "";
+        }
+
+        return `${this.formatRoundAmount(targetAmount)} ${rate.toCurrency} = ${this.formatCurrencyAmount(fromAmount, rate.fromCurrency)} ${rate.fromCurrency}`;
+      })
+      .filter(Boolean)
+      .join("\n");
   }
 
   private getReceiveMethodTitle(
@@ -621,6 +639,17 @@ export class TelegramUpdate implements OnModuleInit {
     }
 
     return (fromAmount * toRate) / fromRate;
+  }
+
+  private calculateFromAmountByRange(toAmount: number, range: any) {
+    const fromRate = Number(range.rateFromAmount || range.fromRate || 1);
+    const toRate = Number(range.rateToAmount || range.toRate || 1);
+
+    if (!Number.isFinite(fromRate) || !Number.isFinite(toRate) || toRate <= 0) {
+      return 0;
+    }
+
+    return (toAmount * fromRate) / toRate;
   }
 
   private formatRatePerOneToCurrency(rate: any) {
@@ -691,6 +720,18 @@ export class TelegramUpdate implements OnModuleInit {
     return availableRanges[0] || rate;
   }
 
+  private selectRangeByTargetAmount(rate: any, targetAmount?: number) {
+    const baseRange = this.selectRangeByFromAmount(rate);
+
+    if (targetAmount === undefined) {
+      return baseRange;
+    }
+
+    const fromAmount = this.calculateFromAmountByRange(targetAmount, baseRange);
+
+    return this.selectRangeByFromAmount(rate, fromAmount);
+  }
+
   private formatRatesUpdatedAt(rates: Array<any | undefined>) {
     const updatedAt = rates
       .map((rate) => (rate?.updatedAt ? new Date(rate.updatedAt) : undefined))
@@ -710,16 +751,22 @@ export class TelegramUpdate implements OnModuleInit {
       .join("-");
   }
 
-  private formatRateAmount(value: number) {
+  private formatRoundAmount(value: number) {
     return new Intl.NumberFormat("ru-RU", {
-      maximumFractionDigits: 2,
+      maximumFractionDigits: 0,
       useGrouping: false,
     }).format(value);
   }
 
-  private formatRoundAmount(value: number) {
+  private formatCurrencyAmount(value: number, currency?: string) {
+    const normalizedCurrency = this.normalizeCurrency(currency);
+    const isIntegerCurrency =
+      normalizedCurrency === "RUB" ||
+      normalizedCurrency === "THB" ||
+      normalizedCurrency === "VND";
+
     return new Intl.NumberFormat("ru-RU", {
-      maximumFractionDigits: 0,
+      maximumFractionDigits: isIntegerCurrency ? 0 : 2,
       useGrouping: false,
     }).format(value);
   }

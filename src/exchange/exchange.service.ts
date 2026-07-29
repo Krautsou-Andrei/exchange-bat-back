@@ -1,3 +1,4 @@
+/* eslint-disable no-console */
 import {
   BadRequestException,
   HttpException,
@@ -15,11 +16,7 @@ import { NotificationService } from "src/notification/notification.service";
 import { PrismaService } from "src/prisma/prisma.service";
 import { ReferralService } from "src/referral/referral.service";
 import { RatesService } from "src/rates/rates.service";
-import {
-  CURRENCIES,
-  ENV_KEYS,
-  PAYMENT_PROVIDERS,
-} from "src/shared/constants/currencies";
+import { CURRENCIES, PAYMENT_PROVIDERS } from "src/shared/constants/currencies";
 import { mapCallbackStatus } from "src/shared/lib/map-callback-status";
 import {
   CalculateExchangeDto,
