@@ -1,4 +1,9 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import {
+  HttpException,
+  Injectable,
+  OnModuleDestroy,
+  OnModuleInit,
+} from "@nestjs/common";
 import { Prisma, STATUS_EXCHANGE } from "@prisma/client";
 import { NotificationService } from "src/notification/notification.service";
 import { PrismaService } from "src/prisma/prisma.service";
@@ -72,7 +77,7 @@ export class ExchangePaymentAutoCancelService
             paymentId: payment.id,
             externalId: payment.externalId,
             providerPaymentId: payment.providerPaymentId,
-            message: error instanceof Error ? error.message : String(error),
+            ...this.getErrorSummary(error),
           });
         });
       }
@@ -126,8 +131,44 @@ export class ExchangePaymentAutoCancelService
     let cancelResponse: Record<string, unknown> | null = null;
 
     if (providerPaymentId) {
-      cancelResponse =
-        await this.rubPaymentProvider.cancelNspkPayment(providerPaymentId);
+      try {
+        cancelResponse =
+          await this.rubPaymentProvider.cancelNspkPayment(providerPaymentId);
+      } catch (error) {
+        const freshProviderStatus =
+          await this.rubPaymentProvider.getNspkPaymentStatus(
+            currentPayment.externalId,
+          );
+        const freshStatus = this.mapProviderStatus(freshProviderStatus);
+
+        if (freshStatus === STATUS_EXCHANGE.OK) {
+          await this.applyPaymentStatus(
+            currentPayment,
+            STATUS_EXCHANGE.OK,
+            {
+              status: freshProviderStatus?.raw || providerStatus?.raw || null,
+              cancelError: this.getErrorSummary(error),
+              reason: "provider_payment_was_paid_before_auto_cancel",
+            },
+            freshProviderStatus?.id || providerPaymentId,
+          );
+          return;
+        }
+
+        await this.applyPaymentStatus(
+          currentPayment,
+          freshStatus === STATUS_EXCHANGE.IN_PROGRESS
+            ? STATUS_EXCHANGE.CANCELED
+            : freshStatus,
+          {
+            status: freshProviderStatus?.raw || providerStatus?.raw || null,
+            cancelError: this.getErrorSummary(error),
+            reason: "auto_cancel_provider_cancel_rejected",
+          },
+          freshProviderStatus?.id || providerPaymentId,
+        );
+        return;
+      }
     }
 
     await this.applyPaymentStatus(
@@ -186,5 +227,19 @@ export class ExchangePaymentAutoCancelService
 
   private toJsonInput(value: unknown): Prisma.InputJsonValue {
     return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+  }
+
+  private getErrorSummary(error: unknown) {
+    if (error instanceof HttpException) {
+      return {
+        message: error.message,
+        response: error.getResponse(),
+        status: error.getStatus(),
+      };
+    }
+
+    return {
+      message: error instanceof Error ? error.message : String(error),
+    };
   }
 }

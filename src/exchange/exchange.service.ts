@@ -26,7 +26,10 @@ import {
   CreateExchangeDto,
   GetExchangeHistoryDto,
 } from "./dto/exchange.dto";
-import { RubPaymentProviderService } from "./rub-payment-provider.service";
+import {
+  NspkPaymentStatusItem,
+  RubPaymentProviderService,
+} from "./rub-payment-provider.service";
 
 type PaymentCallbackBody = Record<string, unknown>;
 type ExchangeDeliveryOptions = {
@@ -412,10 +415,61 @@ export class ExchangeService {
       return { success: true, status: STATUS_EXCHANGE.CANCELED };
     }
 
+    const providerCancelPayload =
+      await this.cancelProviderPaymentBeforeLocalCancel(exchange.payment);
+
+    if (providerCancelPayload?.status === STATUS_EXCHANGE.OK) {
+      const updatedPayment = await this.prisma.payment.update({
+        where: { id: exchange.payment.id },
+        data: {
+          statusPayment: STATUS_EXCHANGE.OK,
+          callbackPayload: this.toJsonInput(providerCancelPayload.payload),
+          ...(providerCancelPayload.providerPaymentId
+            ? {
+                paymentId: providerCancelPayload.providerPaymentId,
+                providerPaymentId: providerCancelPayload.providerPaymentId,
+              }
+            : {}),
+        },
+      });
+      const updatedExchange = await this.prisma.exchange.update({
+        where: { id: exchange.id },
+        data: { statusExchange: STATUS_EXCHANGE.OK },
+      });
+
+      await this.notification.updatePaymentByStatus(
+        { ...updatedPayment, exchange: updatedExchange },
+        STATUS_EXCHANGE.OK,
+        { userIds: [exchange.userId] },
+      );
+
+      return {
+        success: true,
+        status: STATUS_EXCHANGE.OK,
+        exchangeId: exchange.id,
+      };
+    }
+
     const [updatedPayment, updatedExchange] = await this.prisma.$transaction([
       this.prisma.payment.update({
         where: { id: exchange.payment.id },
-        data: { statusPayment: STATUS_EXCHANGE.CANCELED },
+        data: {
+          statusPayment: STATUS_EXCHANGE.CANCELED,
+          ...(providerCancelPayload
+            ? {
+                callbackPayload: this.toJsonInput(
+                  providerCancelPayload.payload,
+                ),
+                ...(providerCancelPayload.providerPaymentId
+                  ? {
+                      paymentId: providerCancelPayload.providerPaymentId,
+                      providerPaymentId:
+                        providerCancelPayload.providerPaymentId,
+                    }
+                  : {}),
+              }
+            : {}),
+        },
       }),
       this.prisma.exchange.update({
         where: { id: exchange.id },
@@ -434,6 +488,68 @@ export class ExchangeService {
       status: STATUS_EXCHANGE.CANCELED,
       exchangeId: exchange.id,
     };
+  }
+
+  private async cancelProviderPaymentBeforeLocalCancel(payment: {
+    id: string;
+    provider: string | null;
+    externalId: string;
+    paymentId: string | null;
+    providerPaymentId: string | null;
+  }): Promise<{
+    status?: STATUS_EXCHANGE;
+    providerPaymentId?: string;
+    payload: Record<string, unknown>;
+  } | null> {
+    if (payment.provider !== PAYMENT_PROVIDERS.RUB_NSPK) {
+      return null;
+    }
+
+    const providerStatus = await this.rubPaymentProvider.getNspkPaymentStatus(
+      payment.externalId,
+    );
+    const mappedStatus = this.mapNspkPaymentStatus(providerStatus);
+
+    if (mappedStatus === STATUS_EXCHANGE.OK) {
+      return {
+        status: STATUS_EXCHANGE.OK,
+        providerPaymentId: providerStatus?.id,
+        payload: {
+          status: providerStatus?.raw || null,
+          reason: "provider_payment_was_already_paid_before_cancel",
+        },
+      };
+    }
+
+    const providerPaymentId =
+      providerStatus?.id || payment.providerPaymentId || payment.paymentId;
+
+    if (!providerPaymentId) {
+      throw new BadRequestException("NSPK payment id is required for cancel");
+    }
+
+    const cancelResponse =
+      await this.rubPaymentProvider.cancelNspkPayment(providerPaymentId);
+
+    return {
+      status: STATUS_EXCHANGE.CANCELED,
+      providerPaymentId,
+      payload: {
+        status: providerStatus?.raw || null,
+        cancel: cancelResponse,
+        reason: "manual_cancel",
+      },
+    };
+  }
+
+  private mapNspkPaymentStatus(statusItem: NspkPaymentStatusItem | null) {
+    if (!statusItem || statusItem.error) {
+      return STATUS_EXCHANGE.IN_PROGRESS;
+    }
+
+    return mapCallbackStatus(
+      statusItem.status || statusItem.providerStatus || undefined,
+    );
   }
 
   async sendRubQr(

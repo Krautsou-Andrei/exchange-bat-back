@@ -147,16 +147,36 @@ export class RubPaymentProviderService {
     )}/cancel`;
     const rawBody = "";
 
-    const response = await axios.post<Record<string, unknown>>(
-      `${env.apiUrl.replace(/\/$/, "")}${pathWithQuery}`,
-      rawBody,
-      {
-        headers: this.getNspkSignedHeaders(env, "POST", pathWithQuery, rawBody),
-        timeout: Number(process.env[ENV_KEYS.RUB_PAYMENT_TIMEOUT_MS] || 15000),
-      },
-    );
+    try {
+      const response = await axios.post<Record<string, unknown>>(
+        `${env.apiUrl.replace(/\/$/, "")}${pathWithQuery}`,
+        undefined,
+        {
+          headers: this.getNspkSignedHeaders(
+            env,
+            "POST",
+            pathWithQuery,
+            rawBody,
+          ),
+          timeout: Number(
+            process.env[ENV_KEYS.RUB_PAYMENT_TIMEOUT_MS] || 15000,
+          ),
+        },
+      );
 
-    return response.data;
+      return response.data;
+    } catch (error) {
+      const details = this.getProviderErrorDetails(error);
+
+      throw new ServiceUnavailableException({
+        message: "Failed to cancel NSPK payment",
+        providerMessage: details.message,
+        code: details.code,
+        status: details.status,
+        failures: details.failures,
+        response: details.response,
+      });
+    }
   }
 
   private async createSbpBusinessPayment(
@@ -291,7 +311,7 @@ export class RubPaymentProviderService {
       .digest("hex");
 
     return {
-      "Content-Type": "application/json",
+      ...(rawBody ? { "Content-Type": "application/json" } : {}),
       MERCHANT: env.merchant,
       TIMESTAMP: timestamp,
       SIGNATURE: signature,
@@ -305,7 +325,10 @@ export class RubPaymentProviderService {
         error?: unknown;
         failures?: Array<{ id?: unknown; description?: unknown }>;
       }>;
-      const firstFailure = axiosError.response?.data?.failures?.[0];
+      const failures = Array.isArray(axiosError.response?.data?.failures)
+        ? axiosError.response.data.failures
+        : [];
+      const firstFailure = failures[0];
       const responseMessage =
         this.valueToString(axiosError.response?.data?.message) ||
         this.valueToString(axiosError.response?.data?.error) ||
@@ -317,6 +340,8 @@ export class RubPaymentProviderService {
           responseMessage || axiosError.message || "Provider request failed",
         code: axiosError.code || String(axiosError.cause?.["code"] || ""),
         status: axiosError.response?.status,
+        failures,
+        response: axiosError.response?.data,
       };
     }
 
