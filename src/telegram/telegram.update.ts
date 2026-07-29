@@ -21,8 +21,10 @@ import { SupportChatService } from "src/support-chat/support-chat.service";
 import { ADMIN_ROLES, STATUS_EXCHANGE } from "@prisma/client";
 import { ExchangeService } from "src/exchange/exchange.service";
 import {
+  RateCalculationSettings,
   RateAutoUpdateService,
   RatePercentSetting,
+  RubUsdtRateSource,
 } from "src/rates/rate-auto-update.service";
 import { RatesService } from "src/rates/rates.service";
 import {
@@ -64,7 +66,9 @@ type TelegramInlineKeyboard = Array<
 
 const RATE_PERCENT_LABELS: Record<RatePercentSetting, string> = {
   cbrCostMarkupPercent: "ЦБ: себестоимость",
+  rapiraCostMarkupPercent: "Rapira: себестоимость",
   cbrMarginPercent: "ЦБ: маржа",
+  rapiraMarginPercent: "Rapira: маржа",
   binanceCostMarkupPercent: "Binance TH: себестоимость",
   binanceMarginPercent: "Binance TH: маржа",
   vexoMarginPercent: "Vexo VND: маржа",
@@ -1534,7 +1538,7 @@ export class TelegramUpdate implements OnModuleInit {
 
   @Action(
     new RegExp(
-      "^admin_rates:edit:(cbrCostMarkupPercent|cbrMarginPercent|binanceCostMarkupPercent|binanceMarginPercent|vexoMarginPercent|reverseDiscountPercent|rubThbMethodDelta|usdThbMethodDelta)$",
+      "^admin_rates:edit:(cbrCostMarkupPercent|rapiraCostMarkupPercent|cbrMarginPercent|rapiraMarginPercent|binanceCostMarkupPercent|binanceMarginPercent|vexoMarginPercent|reverseDiscountPercent|rubThbMethodDelta|usdThbMethodDelta)$",
     ),
   )
   async adminRatesEdit(@Ctx() ctx: RateEditContext) {
@@ -1565,6 +1569,49 @@ export class TelegramUpdate implements OnModuleInit {
         ],
       },
     );
+  }
+
+  @Action(new RegExp("^admin_rates:source:(CBR|RAPIRA)$"))
+  async adminRatesSource(@Ctx() ctx: Context) {
+    if (!(await this.canEditRateSettings(ctx))) return;
+    const data =
+      (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
+    const source = data.replace("admin_rates:source:", "") as RubUsdtRateSource;
+
+    await this.answerCallbackQuerySafe(ctx);
+
+    try {
+      const result =
+        await this.rateAutoUpdateService.updateRubUsdtRateSource(source);
+      await this.sendOrEditRateMessage(
+        ctx,
+        this.buildRateUpdateReport(result),
+        {
+          parse_mode: "HTML",
+          inlineKeyboard: this.withBackButton(
+            await this.telegramButtonService.adminRateSettingsMenu(
+              await this.getTelegramLanguage(ctx.from!.id.toString()),
+            ),
+            "admin_rates:formulas",
+          ),
+        },
+      );
+    } catch (error) {
+      await this.sendOrEditRateMessage(
+        ctx,
+        `Не удалось переключить источник курса: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        {
+          inlineKeyboard: this.withBackButton(
+            await this.telegramButtonService.adminRateSettingsMenu(
+              await this.getTelegramLanguage(ctx.from!.id.toString()),
+            ),
+            "admin_rates:formulas",
+          ),
+        },
+      );
+    }
   }
 
   private async handleRatePercentInput(
@@ -1665,7 +1712,8 @@ export class TelegramUpdate implements OnModuleInit {
     try {
       const pair = await this.ratesService.getTelegramRatePair(pairId);
       const { fromAmount, toAmount } = this.parseRatePairInput(text, pair);
-      const settings = await this.rateAutoUpdateService.getRatePercentSettings();
+      const settings =
+        await this.rateAutoUpdateService.getRatePercentSettings();
       const methodDelta = this.getRatePairMethodDelta(pair, settings);
 
       delete ctx.session!.ratePairId;
@@ -1725,7 +1773,10 @@ export class TelegramUpdate implements OnModuleInit {
       const fromAmount = Number(left);
       const toAmount = Number(right);
 
-      if (this.isPositiveNumber(fromAmount) && this.isPositiveNumber(toAmount)) {
+      if (
+        this.isPositiveNumber(fromAmount) &&
+        this.isPositiveNumber(toAmount)
+      ) {
         return { fromAmount, toAmount };
       }
     }
@@ -1781,9 +1832,8 @@ export class TelegramUpdate implements OnModuleInit {
     if (!ctx.from) return;
     const telegramId = ctx.from.id.toString();
     const language = await this.getTelegramLanguage(telegramId);
-    const adminRole = await this.authService.getAdminRoleByTelegramId(
-      telegramId,
-    );
+    const adminRole =
+      await this.authService.getAdminRoleByTelegramId(telegramId);
     const includeAdminButton = Boolean(adminRole);
     const includeStatistics =
       adminRole === ADMIN_ROLES.ADMIN || adminRole === ADMIN_ROLES.SUPER_ADMIN;
@@ -1880,11 +1930,11 @@ export class TelegramUpdate implements OnModuleInit {
     const pairs = await this.ratesService.getTelegramRatePairs(page, 8);
     const keyboard: Array<Array<{ text: string; callback_data: string }>> =
       pairs.data.map((pair) => [
-      {
-        text: `${pair.fromCurrency} → ${pair.toCurrency}`,
-        callback_data: `admin_rates:pair:${encodeURIComponent(pair.id)}`,
-      },
-    ]);
+        {
+          text: `${pair.fromCurrency} → ${pair.toCurrency}`,
+          callback_data: `admin_rates:pair:${encodeURIComponent(pair.id)}`,
+        },
+      ]);
     const pagination: Array<{ text: string; callback_data: string }> = [];
 
     if (pairs.page > 1) {
@@ -1957,7 +2007,8 @@ export class TelegramUpdate implements OnModuleInit {
     }
 
     return ranges.map(
-      (range) => `— ${this.escapeTelegramHtml(range.title)}: <code>${this.escapeTelegramHtml(range.rate)}</code>`,
+      (range) =>
+        `— ${this.escapeTelegramHtml(range.title)}: <code>${this.escapeTelegramHtml(range.rate)}</code>`,
     );
   }
 
@@ -1979,9 +2030,11 @@ export class TelegramUpdate implements OnModuleInit {
     ]);
   }
 
-  private buildStoredRatesReport(summary: Awaited<
-    ReturnType<RateAutoUpdateService["getCurrentRatesSummary"]>
-  >) {
+  private buildStoredRatesReport(
+    summary: Awaited<
+      ReturnType<RateAutoUpdateService["getCurrentRatesSummary"]>
+    >,
+  ) {
     return [
       "<b>Настройки курса</b>",
       ...this.formatRateSettings(summary.settings),
@@ -1993,9 +2046,11 @@ export class TelegramUpdate implements OnModuleInit {
     ].join("\n");
   }
 
-  private buildRateUpdateReport(result: Awaited<
-    ReturnType<RateAutoUpdateService["updateAllExchangeRates"]>
-  >) {
+  private buildRateUpdateReport(
+    result: Awaited<
+      ReturnType<RateAutoUpdateService["updateAllExchangeRates"]>
+    >,
+  ) {
     return [
       "<b>Курсы обновлены</b>",
       "",
@@ -2003,8 +2058,17 @@ export class TelegramUpdate implements OnModuleInit {
       ...this.formatRateSettings(result.settings),
       "",
       "<b>Курсы себестоимости</b>",
+      `Источник RUB/USDT: <code>${this.formatRubUsdtRateSource(
+        result.settings.rubUsdtRateSource,
+      )}</code>`,
       `ЦБ себестоимость: <code>${this.formatRateNumber(
         result.costRates.cbrCost,
+      )}</code>`,
+      `Rapira себестоимость: <code>${this.formatRateNumber(
+        result.costRates.rapiraCost,
+      )}</code>`,
+      `Выбранная RUB/USDT себестоимость: <code>${this.formatRateNumber(
+        result.costRates.rubUsdtCost,
       )}</code>`,
       `Binance себестоимость: <code>${this.formatRateNumber(
         result.costRates.binanceCost,
@@ -2026,13 +2090,22 @@ export class TelegramUpdate implements OnModuleInit {
     ].join("\n");
   }
 
-  private formatRateSettings(settings: Record<RatePercentSetting, number>) {
-    return (Object.keys(RATE_PERCENT_LABELS) as RatePercentSetting[]).map(
-      (key) =>
-        `${RATE_PERCENT_LABELS[key]}: <code>${this.formatRateNumber(
-          settings[key],
-        )}${this.getRateSettingSuffix(key)}</code>`,
-    );
+  private formatRateSettings(settings: RateCalculationSettings) {
+    return [
+      `Источник RUB/USDT: <code>${this.formatRubUsdtRateSource(
+        settings.rubUsdtRateSource,
+      )}</code>`,
+      ...(Object.keys(RATE_PERCENT_LABELS) as RatePercentSetting[]).map(
+        (key) =>
+          `${RATE_PERCENT_LABELS[key]}: <code>${this.formatRateNumber(
+            settings[key],
+          )}${this.getRateSettingSuffix(key)}</code>`,
+      ),
+    ];
+  }
+
+  private formatRubUsdtRateSource(source: RubUsdtRateSource) {
+    return source === "RAPIRA" ? "Rapira" : "ЦБ";
   }
 
   private getRateSettingSuffix(key: RatePercentSetting) {

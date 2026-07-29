@@ -64,10 +64,22 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     textEn: "CBR cost",
     url: "",
   },
+  ADMIN_RATE_RAPIRA_COST: {
+    label: "Курсы: Rapira себестоимость",
+    text: "Rapira себестоимость",
+    textEn: "Rapira cost",
+    url: "",
+  },
   ADMIN_RATE_CBR_MARGIN: {
     label: "Курсы: ЦБ маржа",
     text: "ЦБ маржа",
     textEn: "CBR margin",
+    url: "",
+  },
+  ADMIN_RATE_RAPIRA_MARGIN: {
+    label: "Курсы: Rapira маржа",
+    text: "Rapira маржа",
+    textEn: "Rapira margin",
     url: "",
   },
   ADMIN_RATE_BINANCE_COST: {

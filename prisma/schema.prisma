@@ -151,6 +151,7 @@ model User {
   diditSessionUrl   String?
   diditStatus       String?
   diditPayload      Json?
+  diditVerifiedAt  DateTime?
   diditExportedAt   DateTime?
   diditExportError  String?
   diditExportChatId String?
@@ -213,8 +214,11 @@ model DiditConfig {
   bitazzaRateUpdateTimes          String[] @default(["08:00", "15:00", "19:00"])
   cbrRateUpdateTimes              String[] @default(["06:00", "10:00"])
   rateAutoUpdateEnabled           Boolean  @default(true)
+  rubUsdtRateSource               String   @default("CBR")
   cbrCostMarkupPercent            Float    @default(5)
+  rapiraCostMarkupPercent         Float    @default(3)
   cbrMarginPercent                Float    @default(2)
+  rapiraMarginPercent             Float    @default(2)
   binanceCostMarkupPercent        Float    @default(0.25)
   binanceMarginPercent            Float    @default(2)
   vexoMarginPercent               Float    @default(4)
@@ -222,6 +226,7 @@ model DiditConfig {
   rubThbMethodDelta               Float    @default(0.03)
   usdThbMethodDelta               Float    @default(-0.3)
   lastCbrUsdRubRate               Float?
+  lastRapiraUsdtRubRate           Float?
   lastBinanceUsdtThbRate          Float?
   lastVexoUsdtVndRate             Float?
   createdAt                       DateTime @default(now())

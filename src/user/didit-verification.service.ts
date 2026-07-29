@@ -47,6 +47,14 @@ type DiditMediaFile = {
   filename: string;
 };
 
+type DiditExportOptions = {
+  force?: boolean;
+};
+
+type DiditStatusUpdateOptions = {
+  skipAutoExport?: boolean;
+};
+
 @Injectable()
 export class DiditVerificationService {
   private readonly baseUrl =
@@ -201,6 +209,7 @@ export class DiditVerificationService {
         diditSessionUrl: session.url,
         diditStatus: session.status || null,
         diditPayload: this.toJson(this.sanitizePayload(session)),
+        diditVerifiedAt: null,
         diditExportedAt: null,
         diditExportError: null,
         diditExportChatId: null,
@@ -263,7 +272,7 @@ export class DiditVerificationService {
       : payload;
     const status = this.mapStatus(this.getStatus(decisionPayload));
 
-    await this.updateUserStatus(user, status, decisionPayload);
+    await this.updateUserStatus(user, status, decisionPayload, payload);
 
     return { success: true };
   }
@@ -391,8 +400,8 @@ export class DiditVerificationService {
     return { data: result };
   }
 
-  async exportUserKycToTelegram(user: User) {
-    if (user.diditExportedAt) {
+  async exportUserKycToTelegram(user: User, options: DiditExportOptions = {}) {
+    if (user.diditExportedAt && !options.force) {
       return { skipped: true, reason: "already_exported" };
     }
     if (!user.diditSessionId) {
@@ -466,10 +475,38 @@ export class DiditVerificationService {
     return { skipped: false, exported: true };
   }
 
+  async forceExportUserKycToTelegram(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+
+    if (!user) {
+      throw new BadRequestException("User was not found");
+    }
+
+    if (user.diditSessionId) {
+      const payload = await this.retrieveUserSession(user);
+      const status = this.mapStatus(this.getStatus(payload));
+      const updatedUser = await this.updateUserStatus(
+        user,
+        status,
+        payload,
+        undefined,
+        {
+          skipAutoExport: true,
+        },
+      );
+
+      return this.exportUserKycToTelegram(updatedUser, { force: true });
+    }
+
+    return this.exportUserKycToTelegram(user, { force: true });
+  }
+
   private async updateUserStatus(
     user: User,
     status: DiditStatus,
     payload: Record<string, unknown>,
+    webhookPayload?: Record<string, unknown>,
+    options: DiditStatusUpdateOptions = {},
   ) {
     if (
       user.startVerify !== status.startVerify &&
@@ -487,6 +524,12 @@ export class DiditVerificationService {
         startVerify: status.startVerify,
         verify: status.verify,
         ...this.extractUserProfile(payload),
+        diditVerifiedAt:
+          status.startVerify === START_VERIFY.SUCCESS
+            ? this.extractKycCompletedAt(payload, webhookPayload) ||
+              user.diditVerifiedAt ||
+              undefined
+            : null,
         diditStatus:
           this.firstString(payload, [
             "status",
@@ -508,7 +551,10 @@ export class DiditVerificationService {
       },
     });
 
-    if (status.startVerify === START_VERIFY.SUCCESS) {
+    if (
+      status.startVerify === START_VERIFY.SUCCESS &&
+      !options.skipAutoExport
+    ) {
       await this.exportUserKycToTelegram(updatedUser).catch(async (error) => {
         await this.prisma.user.update({
           where: { id: updatedUser.id },
@@ -751,6 +797,9 @@ export class DiditVerificationService {
       "dateOfBirth",
       "birth_date",
     ]);
+    const kycCompletedAt =
+      user.diditVerifiedAt?.toISOString() ||
+      this.extractKycCompletedAt(payload);
 
     return {
       userId: user.id,
@@ -763,6 +812,7 @@ export class DiditVerificationService {
       phone,
       documentNumber,
       dateOfBirth,
+      kycCompletedAt,
       status: this.getStatus(payload) || user.diditStatus,
       sessionId: user.diditSessionId,
     };
@@ -778,9 +828,171 @@ export class DiditVerificationService {
       `ФИО: ${profile.fullName || "-"}`,
       `Телефон: ${profile.phone || "-"}`,
       `Документ: ${profile.documentNumber || "-"}`,
+      `Дата KYC: ${this.formatKycDate(profile.kycCompletedAt)}`,
     ]
       .filter(Boolean)
       .join("\n");
+  }
+
+  private formatKycDate(value?: string | Date | null) {
+    if (!value) {
+      return "-";
+    }
+
+    const numericValue = Number(value);
+    const date =
+      value instanceof Date
+        ? value
+        : Number.isFinite(numericValue)
+          ? new Date(
+              numericValue > 1_000_000_000_000
+                ? numericValue
+                : numericValue * 1000,
+            )
+          : new Date(value);
+
+    if (!Number.isFinite(date.getTime())) {
+      return String(value);
+    }
+
+    return `${date.toISOString().replace("T", " ").slice(0, 16)} UTC`;
+  }
+
+  private extractKycCompletedAt(
+    decisionPayload: Record<string, unknown>,
+    webhookPayload?: Record<string, unknown>,
+  ) {
+    const webhookDate = webhookPayload
+      ? this.extractApprovedWebhookDate(webhookPayload)
+      : undefined;
+
+    if (webhookDate) {
+      return webhookDate;
+    }
+
+    const decisionDate = this.extractDecisionKycDate(decisionPayload);
+
+    return (
+      decisionDate || this.extractApprovedCreatedAtFallback(decisionPayload)
+    );
+  }
+
+  private extractApprovedWebhookDate(payload: Record<string, unknown>) {
+    const status = this.normalizeDiditStatus(this.getStatus(payload));
+    const webhookType = this.firstString(payload, ["webhook_type", "event"]);
+
+    if (
+      status !== "APPROVED" ||
+      !["status.updated", "session.status.updated"].includes(
+        String(webhookType || "").toLowerCase(),
+      )
+    ) {
+      return undefined;
+    }
+
+    return this.parseDiditDate(
+      this.firstDirectValue(payload, ["created_at", "createdAt"]),
+    );
+  }
+
+  private extractDecisionKycDate(payload: Record<string, unknown>) {
+    const decision =
+      payload.decision && typeof payload.decision === "object"
+        ? (payload.decision as Record<string, unknown>)
+        : payload;
+    const status = this.normalizeDiditStatus(this.getStatus(decision));
+
+    if (status !== "APPROVED") {
+      return undefined;
+    }
+
+    return this.parseDiditDate(
+      this.firstDirectValue(decision, [
+        "approved_at",
+        "approvedAt",
+        "completed_at",
+        "completedAt",
+        "verified_at",
+        "verifiedAt",
+        "decision_at",
+        "decisionAt",
+        "reviewed_at",
+        "reviewedAt",
+        "updated_at",
+        "updatedAt",
+      ]),
+    );
+  }
+
+  private extractApprovedCreatedAtFallback(payload: Record<string, unknown>) {
+    const decision =
+      payload.decision && typeof payload.decision === "object"
+        ? (payload.decision as Record<string, unknown>)
+        : payload;
+    const status = this.normalizeDiditStatus(this.getStatus(decision));
+
+    if (status !== "APPROVED") {
+      return undefined;
+    }
+
+    return this.parseDiditDate(
+      this.firstDirectValue(decision, ["created_at", "createdAt"]) ||
+        this.firstDirectValue(payload, ["created_at", "createdAt"]) ||
+        this.firstNestedValue(payload, ["created_at", "createdAt"]),
+    );
+  }
+
+  private firstNestedValue(value: unknown, keys: string[]): unknown {
+    if (!value || typeof value !== "object") {
+      return undefined;
+    }
+
+    const source = value as Record<string, unknown>;
+    const directValue = this.firstDirectValue(source, keys);
+
+    if (directValue !== undefined) {
+      return directValue;
+    }
+
+    for (const nestedValue of Object.values(source)) {
+      const result = this.firstNestedValue(nestedValue, keys);
+
+      if (result !== undefined) {
+        return result;
+      }
+    }
+
+    return undefined;
+  }
+
+  private firstDirectValue(
+    source: Record<string, unknown>,
+    keys: string[],
+  ): unknown {
+    for (const key of keys) {
+      const value = source[key];
+
+      if (value !== undefined && value !== null && value !== "") {
+        return value;
+      }
+    }
+
+    return undefined;
+  }
+
+  private parseDiditDate(value: unknown) {
+    if (value === undefined || value === null || value === "") {
+      return undefined;
+    }
+
+    const numericValue = Number(value);
+    const date = Number.isFinite(numericValue)
+      ? new Date(
+          numericValue > 1_000_000_000_000 ? numericValue : numericValue * 1000,
+        )
+      : new Date(String(value));
+
+    return Number.isFinite(date.getTime()) ? date : undefined;
   }
 
   private extractKycMedia(payload: Record<string, unknown>): DiditMediaFile[] {

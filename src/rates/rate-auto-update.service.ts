@@ -4,10 +4,13 @@ import axios from "axios";
 import { PrismaService } from "src/prisma/prisma.service";
 import { RatesService } from "./rates.service";
 
-type RateSource = "BINANCE_TH" | "CBR";
+type RateSource = "BINANCE_TH" | "RUB_USDT";
+export type RubUsdtRateSource = "CBR" | "RAPIRA";
 export type RatePercentSetting =
   | "cbrCostMarkupPercent"
+  | "rapiraCostMarkupPercent"
   | "cbrMarginPercent"
+  | "rapiraMarginPercent"
   | "binanceCostMarkupPercent"
   | "binanceMarginPercent"
   | "vexoMarginPercent"
@@ -17,13 +20,19 @@ export type RatePercentSetting =
 
 const RATE_PERCENT_DEFAULTS: Record<RatePercentSetting, number> = {
   cbrCostMarkupPercent: 5,
+  rapiraCostMarkupPercent: 3,
   cbrMarginPercent: 2,
+  rapiraMarginPercent: 2,
   binanceCostMarkupPercent: 0.25,
   binanceMarginPercent: 2,
   vexoMarginPercent: 4,
   reverseDiscountPercent: 15,
   rubThbMethodDelta: 0.03,
   usdThbMethodDelta: -0.3,
+};
+
+export type RateCalculationSettings = Record<RatePercentSetting, number> & {
+  rubUsdtRateSource: RubUsdtRateSource;
 };
 
 @Injectable()
@@ -83,7 +92,7 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       () => this.updateAllExchangeRates(),
     );
     await this.runIfDue(
-      "CBR",
+      "RUB_USDT",
       config.cbrRateUpdateTimes || ["06:00", "10:00"],
       "UTC+3",
       () => this.updateAllExchangeRates(),
@@ -115,29 +124,60 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
   }
 
   async updateAllExchangeRates() {
-    const [cbrRate, binanceRate, vexoRate, settings] = await Promise.all([
-      this.fetchCbrUsdRub(),
-      this.fetchBinanceThUsdtThb(),
-      this.fetchVexoUsdtVnd(),
-      this.getRatePercentSettings(),
-    ]);
+    const [config, settings, rubUsdtResults, binanceRate, vexoRate] =
+      await Promise.all([
+        this.prisma.diditConfig.upsert({
+          where: { id: "default" },
+          create: { id: "default" },
+          update: {},
+        }),
+        this.getRatePercentSettings(),
+        Promise.allSettled([this.fetchCbrUsdRub(), this.fetchRapiraUsdtRub()]),
+        this.fetchBinanceThUsdtThb(),
+        this.fetchVexoUsdtVnd(),
+      ]);
+
+    const cbrRate =
+      this.getFulfilledRate(rubUsdtResults[0], "CBR USD/RUB") ??
+      config.lastCbrUsdRubRate;
+    const rapiraRate =
+      this.getFulfilledRate(rubUsdtResults[1], "Rapira USDT/RUB") ??
+      config.lastRapiraUsdtRubRate;
+    const selectedRubUsdtRate =
+      settings.rubUsdtRateSource === "RAPIRA" ? rapiraRate : cbrRate;
+
+    if (!Number.isFinite(selectedRubUsdtRate)) {
+      throw new Error("Selected RUB/USDT rate was not found");
+    }
 
     await this.prisma.diditConfig.upsert({
       where: { id: "default" },
       create: {
         id: "default",
-        lastCbrUsdRubRate: cbrRate,
+        ...(Number.isFinite(cbrRate) ? { lastCbrUsdRubRate: cbrRate } : {}),
+        ...(Number.isFinite(rapiraRate)
+          ? { lastRapiraUsdtRubRate: rapiraRate }
+          : {}),
         lastBinanceUsdtThbRate: binanceRate,
         lastVexoUsdtVndRate: vexoRate,
       },
       update: {
-        lastCbrUsdRubRate: cbrRate,
+        ...(Number.isFinite(cbrRate) ? { lastCbrUsdRubRate: cbrRate } : {}),
+        ...(Number.isFinite(rapiraRate)
+          ? { lastRapiraUsdtRubRate: rapiraRate }
+          : {}),
         lastBinanceUsdtThbRate: binanceRate,
         lastVexoUsdtVndRate: vexoRate,
       },
     });
 
-    return this.applyCalculatedRates(cbrRate, binanceRate, vexoRate, settings);
+    return this.applyCalculatedRates(
+      cbrRate ?? selectedRubUsdtRate!,
+      rapiraRate ?? selectedRubUsdtRate!,
+      binanceRate,
+      vexoRate,
+      settings,
+    );
   }
 
   async recalculateFromStoredRates() {
@@ -150,13 +190,15 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       this.getRatePercentSettings(),
     ]);
     const cbrRate = config.lastCbrUsdRubRate;
+    const rapiraRate = config.lastRapiraUsdtRubRate;
     const binanceRate = config.lastBinanceUsdtThbRate;
     const vexoRate = config.lastVexoUsdtVndRate;
 
     await this.assertStoredSourceRates();
 
     return this.applyCalculatedRates(
-      cbrRate!,
+      cbrRate ?? rapiraRate!,
+      rapiraRate ?? cbrRate!,
       binanceRate!,
       vexoRate!,
       settings,
@@ -165,12 +207,14 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
 
   private async applyCalculatedRates(
     cbrRate: number,
+    rapiraRate: number,
     binanceRate: number,
     vexoRate: number,
-    settings: Record<RatePercentSetting, number>,
+    settings: RateCalculationSettings,
   ) {
     const calculated = this.calculateExchangeRates(
       cbrRate,
+      rapiraRate,
       binanceRate,
       vexoRate,
       settings,
@@ -280,7 +324,7 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async getRatePercentSettings() {
+  async getRatePercentSettings(): Promise<RateCalculationSettings> {
     const config = await this.prisma.diditConfig.upsert({
       where: { id: "default" },
       create: { id: "default" },
@@ -288,10 +332,19 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     });
 
     return {
+      rubUsdtRateSource: this.normalizeRubUsdtRateSource(
+        config.rubUsdtRateSource,
+      ),
       cbrCostMarkupPercent:
-        config.cbrCostMarkupPercent ?? RATE_PERCENT_DEFAULTS.cbrCostMarkupPercent,
+        config.cbrCostMarkupPercent ??
+        RATE_PERCENT_DEFAULTS.cbrCostMarkupPercent,
+      rapiraCostMarkupPercent:
+        config.rapiraCostMarkupPercent ??
+        RATE_PERCENT_DEFAULTS.rapiraCostMarkupPercent,
       cbrMarginPercent:
         config.cbrMarginPercent ?? RATE_PERCENT_DEFAULTS.cbrMarginPercent,
+      rapiraMarginPercent:
+        config.rapiraMarginPercent ?? RATE_PERCENT_DEFAULTS.rapiraMarginPercent,
       binanceCostMarkupPercent:
         config.binanceCostMarkupPercent ??
         RATE_PERCENT_DEFAULTS.binanceCostMarkupPercent,
@@ -326,15 +379,37 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     return this.recalculateFromStoredRates();
   }
 
-  async assertStoredSourceRates() {
+  async updateRubUsdtRateSource(source: RubUsdtRateSource | string) {
+    const rubUsdtRateSource = this.normalizeRubUsdtRateSource(source);
+
+    await this.assertStoredSourceRates(rubUsdtRateSource);
+
+    await this.prisma.diditConfig.upsert({
+      where: { id: "default" },
+      create: { id: "default", rubUsdtRateSource },
+      update: { rubUsdtRateSource },
+    });
+
+    return this.recalculateFromStoredRates();
+  }
+
+  async assertStoredSourceRates(sourceOverride?: RubUsdtRateSource) {
     const config = await this.prisma.diditConfig.upsert({
       where: { id: "default" },
       create: { id: "default" },
       update: {},
     });
 
+    const source =
+      sourceOverride ||
+      this.normalizeRubUsdtRateSource(config.rubUsdtRateSource);
+    const hasSelectedRubUsdtRate =
+      source === "RAPIRA"
+        ? Number.isFinite(config.lastRapiraUsdtRubRate)
+        : Number.isFinite(config.lastCbrUsdRubRate);
+
     if (
-      !Number.isFinite(config.lastCbrUsdRubRate) ||
+      !hasSelectedRubUsdtRate ||
       !Number.isFinite(config.lastBinanceUsdtThbRate) ||
       !Number.isFinite(config.lastVexoUsdtVndRate)
     ) {
@@ -358,17 +433,34 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
 
   private calculateExchangeRates(
     cbrRate: number,
+    rapiraRate: number,
     binanceRate: number,
     vexoRate: number,
-    settings: Record<RatePercentSetting, number>,
+    settings: RateCalculationSettings,
   ) {
     const cbrCost = this.roundRate(
       this.applyTotalPercent(cbrRate, settings.cbrCostMarkupPercent),
     );
+    const rapiraCost = this.roundRate(
+      this.applyTotalPercent(rapiraRate, settings.rapiraCostMarkupPercent),
+    );
+    const rubUsdtSourceRate =
+      settings.rubUsdtRateSource === "RAPIRA" ? rapiraRate : cbrRate;
+    const rubUsdtCostPercent =
+      settings.rubUsdtRateSource === "RAPIRA"
+        ? settings.rapiraCostMarkupPercent
+        : settings.cbrCostMarkupPercent;
+    const rubUsdtMarginPercent =
+      settings.rubUsdtRateSource === "RAPIRA"
+        ? settings.rapiraMarginPercent
+        : settings.cbrMarginPercent;
+    const rubUsdtCost = this.roundRate(
+      this.applyTotalPercent(rubUsdtSourceRate, rubUsdtCostPercent),
+    );
     const rubUsdOnline = this.roundRate(
       this.applyTotalPercent(
-        cbrRate,
-        settings.cbrCostMarkupPercent + settings.cbrMarginPercent,
+        rubUsdtSourceRate,
+        rubUsdtCostPercent + rubUsdtMarginPercent,
       ),
     );
     const usdOnlineRub = this.roundRate(
@@ -405,6 +497,8 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     return {
       costRates: {
         cbrCost,
+        rapiraCost,
+        rubUsdtCost,
         binanceCost,
         vexoCost,
       },
@@ -433,6 +527,25 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     return Math.round((value + Number.EPSILON) * 100) / 100;
   }
 
+  private getFulfilledRate(
+    result: PromiseSettledResult<number>,
+    source: string,
+  ) {
+    if (result.status === "fulfilled") {
+      return result.value;
+    }
+
+    console.warn("[rates:auto-update] source failed", {
+      source,
+      message:
+        result.reason instanceof Error
+          ? result.reason.message
+          : String(result.reason),
+    });
+
+    return null;
+  }
+
   private async fetchCbrUsdRub() {
     const response = await axios.get<string>(
       "https://www.cbr.ru/scripts/XML_daily.asp",
@@ -447,6 +560,54 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     );
     if (!match) throw new Error("USD rate was not found in CBR response");
     return Number(match[2].replace(",", ".")) / Number(match[1] || 1);
+  }
+
+  private async fetchRapiraUsdtRub() {
+    const response = await axios.post(
+      "https://api.rapira.net/market/exchange-plate-mini",
+      new URLSearchParams({ symbol: "USDT/RUB" }).toString(),
+      {
+        timeout: 15000,
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Origin: "https://rapira.net",
+          Referer: "https://rapira.net/exchange/USDT_RUB",
+          "User-Agent": "Mozilla/5.0",
+        },
+      },
+    );
+
+    const rate =
+      this.extractRapiraRubRate(response.data?.ask) ||
+      this.extractRapiraRubRate(response.data?.bid) ||
+      this.extractRapiraRubRate(response.data);
+
+    if (!rate) {
+      throw new Error("USDT/RUB rate was not found in Rapira response");
+    }
+
+    return rate;
+  }
+
+  private extractRapiraRubRate(payload: unknown) {
+    if (!payload || typeof payload !== "object") return null;
+    const value = payload as Record<string, unknown>;
+    const items = Array.isArray(value.items) ? value.items : [];
+    const firstItem = items[0] as Record<string, unknown> | undefined;
+    const candidates = [
+      firstItem?.price,
+      value.highestPrice,
+      value.lowestPrice,
+      value.price,
+    ];
+
+    for (const candidate of candidates) {
+      if (this.validUsdtRubRate(candidate)) {
+        return Number(candidate);
+      }
+    }
+
+    return null;
   }
 
   private async fetchBinanceThUsdtThb() {
@@ -479,7 +640,9 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
         const current = stack.pop()!;
         for (const [key, value] of Object.entries(current)) {
           if (
-            ["last", "lastPrice", "price", "close", "markPrice"].includes(key) &&
+            ["last", "lastPrice", "price", "close", "markPrice"].includes(
+              key,
+            ) &&
             this.validUsdtThbRate(value)
           ) {
             return Number(value);
@@ -490,7 +653,8 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
         }
       }
     }
-    const text = typeof payload === "string" ? payload : JSON.stringify(payload);
+    const text =
+      typeof payload === "string" ? payload : JSON.stringify(payload);
     const candidates = [
       ...text.matchAll(
         /(?:USDT\/?THB|USDT-THB|USD Tether|Tether)[\s\S]{0,800}?(\d{2}\.\d{1,6})/gi,
@@ -509,6 +673,11 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
   private validUsdtThbRate(value: unknown) {
     const numeric = Number(value);
     return Number.isFinite(numeric) && numeric > 20 && numeric < 60;
+  }
+
+  private validUsdtRubRate(value: unknown) {
+    const numeric = Number(value);
+    return Number.isFinite(numeric) && numeric > 20 && numeric < 500;
   }
 
   private async fetchVexoUsdtVnd() {
@@ -542,7 +711,9 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
 
   private getLocalDateParts(timeZone: string) {
     const offset = Number(timeZone.replace("UTC", ""));
-    const local = new Date(Date.now() + (Number.isFinite(offset) ? offset : 0) * 3600000);
+    const local = new Date(
+      Date.now() + (Number.isFinite(offset) ? offset : 0) * 3600000,
+    );
     return {
       date: local.toISOString().slice(0, 10),
       time: local.toISOString().slice(11, 16),
@@ -555,5 +726,15 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     for (const key of this.executed) {
       if (!key.includes(today)) this.executed.delete(key);
     }
+  }
+
+  private normalizeRubUsdtRateSource(
+    value: string | null | undefined,
+  ): RubUsdtRateSource {
+    return String(value || "")
+      .trim()
+      .toUpperCase() === "RAPIRA"
+      ? "RAPIRA"
+      : "CBR";
   }
 }

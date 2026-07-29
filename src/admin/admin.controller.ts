@@ -894,8 +894,11 @@ export class AdminController {
       bitazzaRateUpdateTimes?: string[] | null;
       cbrRateUpdateTimes?: string[] | null;
       rateAutoUpdateEnabled?: boolean | string | null;
+      rubUsdtRateSource?: string | null;
       cbrCostMarkupPercent?: number | string | null;
+      rapiraCostMarkupPercent?: number | string | null;
       cbrMarginPercent?: number | string | null;
+      rapiraMarginPercent?: number | string | null;
       binanceCostMarkupPercent?: number | string | null;
       binanceMarginPercent?: number | string | null;
       vexoMarginPercent?: number | string | null;
@@ -909,7 +912,15 @@ export class AdminController {
         await this.hasChangedRateCalculationSettings(dto);
 
       if (shouldRecalculateRates) {
-        await this.rateAutoUpdateService.assertStoredSourceRates();
+        const source =
+          dto.rubUsdtRateSource === undefined
+            ? undefined
+            : String(dto.rubUsdtRateSource || "")
+                  .trim()
+                  .toUpperCase() === "RAPIRA"
+              ? "RAPIRA"
+              : "CBR";
+        await this.rateAutoUpdateService.assertStoredSourceRates(source);
       }
 
       const config = await this.adminService.updateDiditConfig(dto);
@@ -975,13 +986,34 @@ export class AdminController {
     }
   }
 
+  @Post("/didit/users/:userId/export")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  async forceExportDiditUser(@Param("userId") userId: string) {
+    try {
+      return await this.diditVerificationService.forceExportUserKycToTelegram(
+        userId,
+      );
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      throw new BadRequestException({
+        success: false,
+        message: "Ошибка принудительной выгрузки Didit данных",
+        error: errorMessage,
+      });
+    }
+  }
+
   private async hasChangedRateCalculationSettings(
     dto: Record<string, unknown>,
   ) {
     const current = await this.adminService.getDiditConfig();
     const keys = [
+      "rubUsdtRateSource",
       "cbrCostMarkupPercent",
+      "rapiraCostMarkupPercent",
       "cbrMarginPercent",
+      "rapiraMarginPercent",
       "binanceCostMarkupPercent",
       "binanceMarginPercent",
       "vexoMarginPercent",
@@ -992,6 +1024,18 @@ export class AdminController {
 
     return keys.some((key) => {
       if (dto[key] === undefined) return false;
+
+      if (key === "rubUsdtRateSource") {
+        return (
+          String(dto[key] || "CBR")
+            .trim()
+            .toUpperCase() !==
+          String((current as Record<string, unknown>)[key] || "CBR")
+            .trim()
+            .toUpperCase()
+        );
+      }
+
       const nextValue = Number(dto[key]);
       const currentValue = Number((current as Record<string, unknown>)[key]);
 
