@@ -325,26 +325,53 @@ export class ExchangeService {
       "transactionId",
       "id",
     ]);
-    const updatedPayment = await this.prisma.payment.update({
-      where: { id: payment.id },
-      data: {
-        statusPayment: status,
-        callbackPayload: this.toJsonInput(body),
-        ...(providerPaymentId
-          ? { paymentId: providerPaymentId, providerPaymentId }
-          : {}),
+    const paymentUpdateData = {
+      statusPayment: status,
+      callbackPayload: this.toJsonInput(body),
+      ...(providerPaymentId
+        ? { paymentId: providerPaymentId, providerPaymentId }
+        : {}),
+    };
+    const statusUpdate = await this.prisma.payment.updateMany({
+      where: {
+        id: payment.id,
+        statusPayment: { not: status },
       },
+      data: paymentUpdateData,
     });
 
-    if (payment.exchange) {
-      await this.prisma.exchange.update({
-        where: { id: payment.exchange.id },
-        data: { statusExchange: status },
+    if (statusUpdate.count === 0) {
+      const updatedPayment = await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: {
+          callbackPayload: this.toJsonInput(body),
+          ...(providerPaymentId
+            ? { paymentId: providerPaymentId, providerPaymentId }
+            : {}),
+        },
       });
+
+      return {
+        success: true,
+        duplicate: true,
+        status,
+        paymentId: updatedPayment.id,
+        exchangeId: updatedPayment.exchangeId,
+      };
     }
 
+    const updatedPayment = await this.prisma.payment.findUniqueOrThrow({
+      where: { id: payment.id },
+    });
+    const updatedExchange = payment.exchange
+      ? await this.prisma.exchange.update({
+          where: { id: payment.exchange.id },
+          data: { statusExchange: status },
+        })
+      : null;
+
     await this.notification.updatePaymentByStatus(
-      { ...updatedPayment, exchange: payment.exchange },
+      { ...updatedPayment, exchange: updatedExchange || payment.exchange },
       status,
       {
         userIds: [updatedPayment.userId],
@@ -610,10 +637,15 @@ export class ExchangeService {
 
     if (exchange.payment.qrUrl) {
       if (!deliveryOptions?.suppressNotifications) {
-        await this.notification.sendQrImage(
-          exchange.userId,
-          exchange.payment.qrUrl,
-          this.getStoredQrCookie(exchange.payment),
+        await this.notification.exchangePaymentCreated(
+          exchange,
+          exchange.payment,
+          {
+            paymentCurrency: CURRENCIES.RUB,
+            paymentUrl: exchange.payment.paymentUrl || undefined,
+            qrUrl: exchange.payment.qrUrl,
+            qrCookie: this.getStoredQrCookie(exchange.payment),
+          },
         );
       }
 

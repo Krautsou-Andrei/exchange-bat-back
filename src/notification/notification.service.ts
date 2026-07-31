@@ -194,32 +194,173 @@ export class NotificationService {
       qrCookie?: string;
     },
   ) {
-    await this.sendMessages({
-      messageUser: (language) =>
-        this.telegramMessageService.exchangePaymentCreated(
-          {
-            exchangeId: exchange.id,
-            externalId: exchange.externalId,
-            fromAmount: exchange.fromAmount,
-            fromCurrency: exchange.fromCurrency,
-            toAmount: exchange.toAmount,
-            toCurrency: exchange.toCurrency,
-            paymentCurrency: details?.paymentCurrency || payment.fromCurrency,
-            paymentUrl: details?.paymentUrl || payment.paymentUrl,
-            qrUrl: details?.qrUrl || payment.qrUrl,
-          },
-          language,
-        ),
-      buttonUser: (language) =>
-        this.telegramButtonService.goToAppHistory(language),
-      userIds: [exchange.userId],
-    });
-
     await this.sendQrImage(
       exchange.userId,
       details?.qrUrl || payment.qrUrl,
       details?.qrCookie,
+      {
+        caption: (language) =>
+          this.buildQrPaymentCaption(exchange, payment, details, language),
+      },
     );
+    await this.saveQrImageToSupportChat(exchange, payment, details).catch(
+      (error) => {
+        console.error("[notification] failed to save QR to support chat", {
+          exchangeId: exchange.id,
+          paymentId: payment.id,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      },
+    );
+  }
+
+  private removeEmptyQrLine(message: string) {
+    return message
+      .split("\n")
+      .filter((line) => !/^\s*QR\s*:\s*$/i.test(line))
+      .join("\n")
+      .trimEnd();
+  }
+
+  private async buildQrPaymentText(
+    exchange: Exchange,
+    payment: Payment,
+    details?: {
+      paymentCurrency?: string;
+      paymentUrl?: string;
+    },
+    language?: string,
+  ) {
+    return this.removeEmptyQrLine(
+      await this.telegramMessageService.exchangePaymentCreated(
+        {
+          exchangeId: exchange.id,
+          externalId: exchange.externalId,
+          fromAmount: exchange.fromAmount,
+          fromCurrency: exchange.fromCurrency,
+          toAmount: exchange.toAmount,
+          toCurrency: exchange.toCurrency,
+          paymentCurrency: details?.paymentCurrency || payment.fromCurrency,
+          paymentUrl: details?.paymentUrl || payment.paymentUrl,
+        },
+        language,
+      ),
+    );
+  }
+
+  private async buildQrPaymentCaption(
+    exchange: Exchange,
+    payment: Payment,
+    details?: {
+      paymentCurrency?: string;
+      paymentUrl?: string;
+    },
+    language?: string,
+  ) {
+    const [paymentText, qrCaption] = await Promise.all([
+      this.buildQrPaymentText(exchange, payment, details, language),
+      this.telegramMessageService.qrPaymentCaption(language),
+    ]);
+
+    return this.truncateTelegramCaption(
+      [paymentText, qrCaption].filter(Boolean).join("\n\n"),
+    );
+  }
+
+  private truncateTelegramCaption(value: string) {
+    return value.length > 1024 ? value.slice(0, 1020) + "..." : value;
+  }
+
+  private async saveQrImageToSupportChat(
+    exchange: Exchange,
+    payment: Payment,
+    details?: {
+      paymentUrl?: string;
+      qrUrl?: string;
+    },
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: exchange.userId },
+      select: { id: true, telegramId: true },
+    });
+
+    if (!user?.telegramId) {
+      return;
+    }
+
+    const qrImageUrl = this.getSupportChatQrImageUrl(
+      details?.qrUrl || payment.qrUrl,
+      payment,
+    );
+
+    if (!qrImageUrl) {
+      return;
+    }
+
+    const paymentUrl = details?.paymentUrl || payment.paymentUrl;
+    const paymentText = await this.buildQrPaymentText(exchange, payment, {
+      paymentCurrency: payment.fromCurrency,
+      paymentUrl: paymentUrl || undefined,
+    });
+    const text = [paymentText, qrImageUrl].filter(Boolean).join("\n");
+    const existing = await this.prisma.supportMessage.findFirst({
+      where: {
+        userId: user.id,
+        transactionId: exchange.id,
+        source: SUPPORT_MESSAGE_SOURCE.ADMIN,
+        text,
+      },
+      select: { id: true },
+    });
+
+    if (existing) {
+      return;
+    }
+
+    const topic = await this.prisma.userSupportTopic.findFirst({
+      where: { userId: user.id },
+      orderBy: { createdAt: "desc" },
+      select: { adminChatId: true, messageThreadId: true },
+    });
+    const message = await this.prisma.supportMessage.create({
+      data: {
+        userId: user.id,
+        telegramId: user.telegramId,
+        text,
+        source: SUPPORT_MESSAGE_SOURCE.ADMIN,
+        transactionId: exchange.id,
+        adminChatId: topic?.adminChatId,
+        messageThreadId: topic?.messageThreadId,
+      },
+    });
+
+    this.supportChatGateway.emitSupportMessage(user.id, message);
+  }
+
+  private getSupportChatQrImageUrl(
+    qrUrl: string | null | undefined,
+    payment: Payment,
+  ) {
+    if (qrUrl && /^https?:\/\//i.test(qrUrl)) {
+      return qrUrl;
+    }
+
+    const payload =
+      payment.providerPayload &&
+      typeof payment.providerPayload === "object" &&
+      !Array.isArray(payment.providerPayload)
+        ? (payment.providerPayload as Record<string, unknown>)
+        : {};
+    const qrPayload =
+      typeof payload.qrPayload === "string" ? payload.qrPayload : "";
+
+    if (!qrPayload) {
+      return "";
+    }
+
+    return `https://api.qrserver.com/v1/create-qr-code/?size=480x480&data=${encodeURIComponent(
+      qrPayload,
+    )}`;
   }
 
   async exchangeCreated(
@@ -234,6 +375,7 @@ export class NotificationService {
       workingHours.workEnd,
       workingHours.workTimeZone,
     );
+
     const baseMessageAdmin =
       await this.telegramMessageService.exchangeCreatedAdmin({
         exchangeId: exchange.id,
@@ -720,7 +862,14 @@ export class NotificationService {
     });
   }
 
-  async sendQrImage(userId: string, qrUrl?: string | null, qrCookie?: string) {
+  async sendQrImage(
+    userId: string,
+    qrUrl?: string | null,
+    qrCookie?: string,
+    options?: {
+      caption?: string | ((language?: string) => string | Promise<string>);
+    },
+  ) {
     if (!qrUrl) {
       throw new Error("QR URL is missing");
     }
@@ -729,9 +878,14 @@ export class NotificationService {
       where: { id: userId },
       select: { telegramId: true, telegramLanguage: true },
     });
-    const caption = await this.telegramMessageService.qrPaymentCaption(
-      user?.telegramLanguage,
-    );
+    const caption =
+      (await this.resolveLocalizedValue(
+        options?.caption,
+        user?.telegramLanguage,
+      )) ||
+      (await this.telegramMessageService.qrPaymentCaption(
+        user?.telegramLanguage,
+      ));
     const keyboard = await this.telegramButtonService.goToAppHistory(
       user?.telegramLanguage,
     );

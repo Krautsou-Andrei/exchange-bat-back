@@ -524,7 +524,6 @@ export class TelegramMessageService {
       toCurrency: string;
       paymentCurrency?: string;
       paymentUrl?: string | null;
-      qrUrl?: string | null;
     },
     language?: string,
   ) {
@@ -539,7 +538,6 @@ export class TelegramMessageService {
         toCurrency: params.toCurrency,
         paymentCurrency: params.paymentCurrency,
         paymentUrl: params.paymentUrl,
-        qrUrl: params.qrUrl,
       },
       language,
     );

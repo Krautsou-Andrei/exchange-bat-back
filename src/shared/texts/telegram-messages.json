@@ -106,10 +106,10 @@
   {
     "key": "EXCHANGE_PAYMENT_CREATED",
     "label": "Создана заявка на оплату",
-    "text": "<b>Заявка #{{exchangeId}} создана</b>\n\nОтдаете: {{fromAmount}} {{fromCurrency}}\nПолучаете: {{toAmount}} {{toCurrency}}\n\nВалюта оплаты: {{paymentCurrency}}\nСсылка на оплату: {{paymentUrl}}\nQR: {{qrUrl}}\n",
-    "textEn": "<b>Заявка #{{exchangeId}} создана</b>\n\nОтдаете: {{fromAmount}} {{fromCurrency}}\nПолучаете: {{toAmount}} {{toCurrency}}\n\nВалюта оплаты: {{paymentCurrency}}\nСсылка на оплату: {{paymentUrl}}\nQR: {{qrUrl}}\n",
-    "textTh": "<b>Заявка #{{exchangeId}} создана</b>\n\nОтдаете: {{fromAmount}} {{fromCurrency}}\nПолучаете: {{toAmount}} {{toCurrency}}\n\nВалюта оплаты: {{paymentCurrency}}\nСсылка на оплату: {{paymentUrl}}\nQR: {{qrUrl}}\n",
-    "textZh": "<b>Заявка #{{exchangeId}} создана</b>\n\nОтдаете: {{fromAmount}} {{fromCurrency}}\nПолучаете: {{toAmount}} {{toCurrency}}\n\nВалюта оплаты: {{paymentCurrency}}\nСсылка на оплату: {{paymentUrl}}\nQR: {{qrUrl}}\n"
+    "text": "<b>Заявка #{{exchangeId}} создана</b>\n\nОтдаете: {{fromAmount}} {{fromCurrency}}\nПолучаете: {{toAmount}} {{toCurrency}}\n\nВалюта оплаты: {{paymentCurrency}}\nСсылка на оплату: {{paymentUrl}}\n",
+    "textEn": "<b>Заявка #{{exchangeId}} создана</b>\n\nОтдаете: {{fromAmount}} {{fromCurrency}}\nПолучаете: {{toAmount}} {{toCurrency}}\n\nВалюта оплаты: {{paymentCurrency}}\nСсылка на оплату: {{paymentUrl}}\n",
+    "textTh": "<b>Заявка #{{exchangeId}} создана</b>\n\nОтдаете: {{fromAmount}} {{fromCurrency}}\nПолучаете: {{toAmount}} {{toCurrency}}\n\nВалюта оплаты: {{paymentCurrency}}\nСсылка на оплату: {{paymentUrl}}\n",
+    "textZh": "<b>Заявка #{{exchangeId}} создана</b>\n\nОтдаете: {{fromAmount}} {{fromCurrency}}\nПолучаете: {{toAmount}} {{toCurrency}}\n\nВалюта оплаты: {{paymentCurrency}}\nСсылка на оплату: {{paymentUrl}}\n"
   },
   {
     "key": "INVITER",

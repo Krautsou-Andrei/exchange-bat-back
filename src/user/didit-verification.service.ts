@@ -60,6 +60,7 @@ type DiditStatusUpdateOptions = {
 export class DiditVerificationService {
   private readonly baseUrl =
     process.env.DIDIT_API_URL || "https://verification.didit.me/v3";
+  private readonly diditExportInProgressMarker = "__DIDIT_EXPORT_IN_PROGRESS__";
   private workflowIdCache?: string;
 
   constructor(
@@ -407,6 +408,24 @@ export class DiditVerificationService {
     }
     if (!user.diditSessionId) {
       throw new BadRequestException("User has no Didit session");
+    }
+
+    if (!options.force) {
+      const exportLock = await this.prisma.user.updateMany({
+        where: {
+          id: user.id,
+          diditExportedAt: null,
+          OR: [
+            { diditExportError: null },
+            { diditExportError: { not: this.diditExportInProgressMarker } },
+          ],
+        },
+        data: { diditExportError: this.diditExportInProgressMarker },
+      });
+
+      if (exportLock.count === 0) {
+        return { skipped: true, reason: "export_in_progress" };
+      }
     }
 
     const config = await this.getDiditConfig();

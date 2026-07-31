@@ -192,7 +192,6 @@ Choose the section you need in the menu below.`,
 
 Валюта оплаты: {{paymentCurrency}}
 Ссылка на оплату: {{paymentUrl}}
-QR: {{qrUrl}}
 {{walletLine}}`,
   },
   UPDATE_ADMIN_MESSAGE_PAYMENT: {
