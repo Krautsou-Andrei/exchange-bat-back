@@ -494,6 +494,13 @@ Pending: {{transactionPending}}`,
     textTh: "\n⚠️ ลูกค้ายังไม่ผ่านการยืนยันตัวตน",
     textZh: "\n⚠️ 客户尚未完成验证",
   },
+  USER_VERIFIED_NOTICE: {
+    label: "Админу: клиент верифицирован",
+    text: "\n✅ Верификация: пройдена",
+    textEn: "\n✅ Verification: completed",
+    textTh: "\n✅ การยืนยันตัวตน: สำเร็จ",
+    textZh: "\n✅ 验证：已完成",
+  },
   SUPPORT_QUICK_REPLY_WAIT_RECEIPT: {
     label: "Быстрый ответ: ожидаем квитанцию",
     text: "Ожидаем квитанцию.",

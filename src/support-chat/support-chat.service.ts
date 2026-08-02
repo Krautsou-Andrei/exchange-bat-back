@@ -144,7 +144,6 @@ export class SupportChatService {
       throw new BadRequestException(SUPPORT_CHAT_TEXT.ERRORS.EMPTY_MESSAGE);
     }
 
-    const shouldSendAutoReply = await this.shouldSendSupportAutoReply(user.id);
     const transactionId = text ? dto.transactionId : undefined;
     const messageToTelegram = [
       "<b>" + escapeHtml(messageTitle) + "</b>",
@@ -195,7 +194,7 @@ export class SupportChatService {
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
 
-    const autoReply = shouldSendAutoReply
+    const autoReply = (await this.shouldSendSupportAutoReply(user.id, message))
       ? await this.getSupportAutoReply(user.telegramLanguage)
       : "";
 
@@ -351,7 +350,6 @@ export class SupportChatService {
     }
 
     const topic = await this.getOrCreateTopic(user);
-    const shouldSendAutoReply = await this.shouldSendSupportAutoReply(user.id);
     const { sentMessage, topic: freshTopic } = await this.copyMessageToTopic(
       user,
       topic,
@@ -379,7 +377,7 @@ export class SupportChatService {
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
 
-    const autoReply = shouldSendAutoReply
+    const autoReply = (await this.shouldSendSupportAutoReply(user.id, message))
       ? await this.getSupportAutoReply(user.telegramLanguage)
       : "";
 
@@ -517,12 +515,17 @@ export class SupportChatService {
     );
   }
 
-  private async shouldSendSupportAutoReply(userId: string) {
+  private async shouldSendSupportAutoReply(
+    userId: string,
+    currentMessage: { id: string; createdAt: Date },
+  ) {
     const intervalMinutes = await this.getSupportAutoReplyIntervalMinutes();
     const previousUserMessage = await this.prisma.supportMessage.findFirst({
       where: {
         userId,
         source: SUPPORT_MESSAGE_SOURCE.USER,
+        id: { not: currentMessage.id },
+        createdAt: { lte: currentMessage.createdAt },
       },
       orderBy: { createdAt: "desc" },
       select: { createdAt: true },
@@ -533,7 +536,8 @@ export class SupportChatService {
     }
 
     return (
-      Date.now() - previousUserMessage.createdAt.getTime() >=
+      currentMessage.createdAt.getTime() -
+        previousUserMessage.createdAt.getTime() >=
       intervalMinutes * 60 * 1000
     );
   }

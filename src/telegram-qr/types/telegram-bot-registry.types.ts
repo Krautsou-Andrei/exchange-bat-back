@@ -14,6 +14,7 @@ export type TelegramBotWizardState = {
     | "sellerTelegramId"
     | "sellerPercent"
     | "staffUpdatePercent"
+    | "verificationTelegramId"
     | "thai_count"
     | "post_custom_message"
     | "post_custom_button";
@@ -34,6 +35,7 @@ export type TelegramBotWizardState = {
   newStaffTelegramId?: string;
   newStaffUsername?: string;
   updateStaffPercentId?: string;
+  verificationTelegramId?: string;
   postChannelChatIds?: string[];
   postSourceChatId?: number | string;
   postSourceMessageId?: number;
@@ -85,5 +87,6 @@ export type QrStaffAccess = {
   canCreateManager: boolean;
   canCreateSeller: boolean;
   canCreateQr: boolean;
+  canSendVerification: boolean;
   minPercent: number;
 };

@@ -12,6 +12,7 @@ import { Telegraf } from "telegraf";
 
 import { NotificationService } from "src/notification/notification.service";
 import { PrismaService } from "src/prisma/prisma.service";
+import { generateReferralCode } from "src/shared/lib/generate-referral-code";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 
 type DiditSessionResponse = {
@@ -56,11 +57,19 @@ type DiditStatusUpdateOptions = {
   skipAutoExport?: boolean;
 };
 
+type DiditSessionInput = {
+  vendorData: string;
+  metadata?: Record<string, unknown>;
+  contactDetails?: Record<string, unknown>;
+  language?: string;
+};
+
 @Injectable()
 export class DiditVerificationService {
   private readonly baseUrl =
     process.env.DIDIT_API_URL || "https://verification.didit.me/v3";
   private readonly diditExportInProgressMarker = "__DIDIT_EXPORT_IN_PROGRESS__";
+  private readonly telegramVendorPrefix = "telegram:";
   private workflowIdCache?: string;
 
   constructor(
@@ -163,24 +172,68 @@ export class DiditVerificationService {
     }
   }
 
+  async createTelegramVerificationSession(telegramId: string) {
+    const normalizedTelegramId = String(telegramId || "").trim();
+
+    if (!/^\d+$/.test(normalizedTelegramId)) {
+      throw new BadRequestException(
+        "Telegram ID должен состоять только из цифр",
+      );
+    }
+
+    const session = await this.createFreshTelegramSession(normalizedTelegramId);
+
+    return {
+      data: {
+        sessionId: session.session_id,
+        sessionToken: session.session_token,
+        url: session.url,
+        status: session.status,
+        telegramId: normalizedTelegramId,
+      },
+    };
+  }
+
   private async createFreshSession(user: User) {
+    return this.createDiditSession({
+      vendorData: user.id,
+      metadata: {
+        userId: user.id,
+        telegramId: user.telegramId,
+        phone: user.phone,
+      },
+      language: "ru",
+      contactDetails: {
+        email: user.email || undefined,
+        phone: user.phone || undefined,
+      },
+    });
+  }
+
+  private async createFreshTelegramSession(telegramId: string) {
+    return this.createDiditSession({
+      vendorData: this.getTelegramVendorData(telegramId),
+      metadata: {
+        telegramId,
+        source: "qr_bot",
+      },
+      language: "ru",
+    });
+  }
+
+  private async createDiditSession(input: DiditSessionInput) {
     const response = await axios.post<DiditSessionResponse>(
       `${this.baseUrl.replace(/\/$/, "")}/session/`,
       {
         workflow_id: await this.getWorkflowId(),
-        vendor_data: user.id,
+        vendor_data: input.vendorData,
         callback: this.getCallbackUrl(),
         callback_method: "both",
-        metadata: {
-          userId: user.id,
-          telegramId: user.telegramId,
-          phone: user.phone,
-        },
-        language: "ru",
-        contact_details: {
-          email: user.email || undefined,
-          phone: user.phone || undefined,
-        },
+        metadata: input.metadata,
+        language: input.language || "ru",
+        ...(input.contactDetails
+          ? { contact_details: input.contactDetails }
+          : {}),
       },
       {
         headers: {
@@ -261,11 +314,71 @@ export class DiditVerificationService {
       throw new BadRequestException("Didit callback has no session identifier");
     }
 
+    const telegramId = this.getTelegramIdFromVendorData(userId);
+
+    if (telegramId) {
+      const decisionPayload = sessionId
+        ? await this.retrieveDecision(sessionId)
+        : payload;
+      const status = this.mapStatus(this.getStatus(decisionPayload));
+
+      if (status.startVerify !== START_VERIFY.SUCCESS) {
+        return { success: true, deferredUserCreation: true };
+      }
+
+      const user = await this.findOrCreateTelegramDiditUser(
+        telegramId,
+        sessionId,
+        decisionPayload,
+        payload,
+      );
+      await this.updateUserStatus(user, status, decisionPayload, payload);
+
+      return { success: true, createdFromTelegramId: telegramId };
+    }
+
     const user = await this.prisma.user.findFirst({
       where: userId ? { id: userId } : { diditSessionId: sessionId },
     });
 
     if (!user) {
+      if (sessionId) {
+        const decisionPayload = await this.retrieveDecision(sessionId);
+        const telegramIdFromDecision = this.getTelegramIdFromVendorData(
+          this.firstString(decisionPayload, [
+            "vendor_data",
+            "userId",
+            "user_id",
+          ]),
+        );
+
+        if (telegramIdFromDecision) {
+          const status = this.mapStatus(this.getStatus(decisionPayload));
+
+          if (status.startVerify !== START_VERIFY.SUCCESS) {
+            return { success: true, deferredUserCreation: true };
+          }
+
+          const createdUser = await this.findOrCreateTelegramDiditUser(
+            telegramIdFromDecision,
+            sessionId,
+            decisionPayload,
+            payload,
+          );
+          await this.updateUserStatus(
+            createdUser,
+            status,
+            decisionPayload,
+            payload,
+          );
+
+          return {
+            success: true,
+            createdFromTelegramId: telegramIdFromDecision,
+          };
+        }
+      }
+
       throw new BadRequestException("Didit verification user was not found");
     }
 
@@ -296,6 +409,29 @@ export class DiditVerificationService {
     });
 
     if (!user) {
+      const decisionPayload = await this.retrieveDecision(sessionId);
+      const telegramId = this.getTelegramIdFromVendorData(
+        this.firstString(decisionPayload, ["vendor_data", "userId", "user_id"]),
+      );
+
+      if (telegramId) {
+        const status = this.mapStatus(this.getStatus(decisionPayload));
+
+        if (status.startVerify !== START_VERIFY.SUCCESS) {
+          return { success: true, deferredUserCreation: true };
+        }
+
+        const createdUser = await this.findOrCreateTelegramDiditUser(
+          telegramId,
+          sessionId,
+          decisionPayload,
+          payload,
+        );
+        await this.updateUserStatus(createdUser, status, decisionPayload);
+
+        return { success: true };
+      }
+
       return { success: false };
     }
 
@@ -589,6 +725,81 @@ export class DiditVerificationService {
     }
 
     return updatedUser;
+  }
+
+  private async findOrCreateTelegramDiditUser(
+    telegramId: string,
+    sessionId: string | undefined,
+    payload: Record<string, unknown>,
+    webhookPayload?: Record<string, unknown>,
+  ) {
+    const existing = await this.prisma.user.findUnique({
+      where: { telegramId },
+    });
+    const sessionUrl =
+      this.firstString(payload, ["session_url", "url"]) ||
+      (webhookPayload
+        ? this.firstString(webhookPayload, ["session_url", "url"])
+        : undefined);
+
+    if (existing) {
+      return this.prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          diditSessionId: sessionId || existing.diditSessionId,
+          diditSessionUrl: sessionUrl || existing.diditSessionUrl,
+          diditPayload: this.toJson(this.sanitizePayload(payload)),
+        },
+      });
+    }
+
+    const referralDefaults = await this.getReferralDefaultRates();
+
+    return this.prisma.user.create({
+      data: {
+        telegramId,
+        referralCode: generateReferralCode(),
+        refLevel1: referralDefaults.refLevel1,
+        refLevel2: referralDefaults.refLevel2,
+        refTransaction: referralDefaults.refTransaction,
+        diditSessionId: sessionId,
+        diditSessionUrl: sessionUrl,
+        diditPayload: this.toJson(this.sanitizePayload(payload)),
+      },
+    });
+  }
+
+  private async getReferralDefaultRates() {
+    const config = await this.prisma.diditConfig.findUnique({
+      where: { id: "default" },
+      select: {
+        defaultReferralExchangeLevel1Percent: true,
+        defaultReferralExchangeLevel2Percent: true,
+        defaultReferralTransferPercent: true,
+      },
+    });
+
+    return {
+      refLevel1: config?.defaultReferralExchangeLevel1Percent ?? 0.4,
+      refLevel2: config?.defaultReferralExchangeLevel2Percent ?? 0.1,
+      refTransaction: config?.defaultReferralTransferPercent ?? 20,
+    };
+  }
+
+  private getTelegramVendorData(telegramId: string) {
+    return `${this.telegramVendorPrefix}${telegramId}`;
+  }
+
+  private getTelegramIdFromVendorData(value?: string) {
+    const raw = String(value || "").trim();
+
+    if (!raw.startsWith(this.telegramVendorPrefix)) {
+      return undefined;
+    }
+
+    const telegramId = raw.slice(this.telegramVendorPrefix.length).trim();
+
+    return /^\d+$/.test(telegramId) ? telegramId : undefined;
   }
 
   private extractUserProfile(payload: Record<string, unknown>) {

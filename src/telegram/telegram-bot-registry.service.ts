@@ -183,7 +183,15 @@ export class TelegramBotRegistryService
       bot.command("create", (ctx) => this.qrBot.begin(config, ctx));
       bot.hears("Создать QR", (ctx) => this.qrBot.begin(config, ctx));
       bot.hears("Отменить QR", (ctx) => this.qrBot.cancel(config, ctx));
-      bot.command("manager", (ctx) => this.qrBot.beginCreateManager(config, ctx));
+      bot.command("verification", (ctx) =>
+        this.qrBot.beginVerification(config, ctx),
+      );
+      bot.hears("Верификация", (ctx) =>
+        this.qrBot.beginVerification(config, ctx),
+      );
+      bot.command("manager", (ctx) =>
+        this.qrBot.beginCreateManager(config, ctx),
+      );
       bot.hears("Создать менеджера", (ctx) =>
         this.qrBot.beginCreateManager(config, ctx),
       );
@@ -194,7 +202,9 @@ export class TelegramBotRegistryService
       bot.command("staff", (ctx) => this.qrBot.showQrStaff(config, ctx));
       bot.hears("Сотрудники QR", (ctx) => this.qrBot.showQrStaff(config, ctx));
       bot.command("sales", (ctx) => this.qrBot.sendQrSalesReport(config, ctx));
-      bot.hears("Продажи QR", (ctx) => this.qrBot.sendQrSalesReport(config, ctx));
+      bot.hears("Продажи QR", (ctx) =>
+        this.qrBot.sendQrSalesReport(config, ctx),
+      );
       bot.action("create:begin", async (ctx) => {
         await this.qrBot.answerCallbackQuerySafe(ctx);
         await this.qrBot.begin(config, ctx);
@@ -222,10 +232,18 @@ export class TelegramBotRegistryService
         this.qrBot.disableManagerAndTransferSellers(config, ctx),
       );
       bot.action("create:skip", (ctx) => this.qrBot.useOwnUser(config, ctx));
-      bot.action(/^create:pair:(.+)$/, (ctx) => this.qrBot.choosePair(config, ctx));
-      bot.action("create:confirm", (ctx) => this.qrBot.confirmCreate(config, ctx));
-      bot.action("create:edit-from", (ctx) => this.qrBot.editFromAmount(config, ctx));
-      bot.action("create:edit-to", (ctx) => this.qrBot.editToAmount(config, ctx));
+      bot.action(/^create:pair:(.+)$/, (ctx) =>
+        this.qrBot.choosePair(config, ctx),
+      );
+      bot.action("create:confirm", (ctx) =>
+        this.qrBot.confirmCreate(config, ctx),
+      );
+      bot.action("create:edit-from", (ctx) =>
+        this.qrBot.editFromAmount(config, ctx),
+      );
+      bot.action("create:edit-to", (ctx) =>
+        this.qrBot.editToAmount(config, ctx),
+      );
       bot.on("text", (ctx) => this.qrBot.onText(config, ctx));
     }
     if (this.postBot.isPostingBot(config)) {
@@ -242,16 +260,28 @@ export class TelegramBotRegistryService
         this.postBot.confirmSavedPost(config, ctx, this.postingRuntime(config)),
       );
       bot.action(/^post:button:(app|bot|none):(.+)$/, (ctx) =>
-        this.postBot.sendSavedPostWithButton(config, ctx, this.postingRuntime(config)),
+        this.postBot.sendSavedPostWithButton(
+          config,
+          ctx,
+          this.postingRuntime(config),
+        ),
       );
       bot.action(/^post:custom-button:(app|bot|none)$/, (ctx) =>
-        this.postBot.sendCustomPostWithButton(config, ctx, this.postingRuntime(config)),
+        this.postBot.sendCustomPostWithButton(
+          config,
+          ctx,
+          this.postingRuntime(config),
+        ),
       );
       bot.action("post:custom", (ctx) =>
         this.postBot.showPostChannels(config, ctx, this.postingRuntime(config)),
       );
       bot.action(/^post:channel:(.+)$/, (ctx) =>
-        this.postBot.selectPostChannel(config, ctx, this.postingRuntime(config)),
+        this.postBot.selectPostChannel(
+          config,
+          ctx,
+          this.postingRuntime(config),
+        ),
       );
       bot.on(["photo", "document", "video", "animation"], (ctx) =>
         this.postBot.onPostContent(config, ctx, this.postingRuntime(config)),
@@ -292,6 +322,7 @@ export class TelegramBotRegistryService
         ? [
             { command: "start", description: "Регистрация или авторизация" },
             { command: "create", description: "Создать QR для обмена" },
+            { command: "verification", description: "Отправить верификацию" },
             { command: "manager", description: "Создать менеджера" },
             { command: "seller", description: "Создать продавца" },
             { command: "staff", description: "Сотрудники QR" },
@@ -518,7 +549,11 @@ export class TelegramBotRegistryService
     }
 
     if (state?.step === "post_custom_message") {
-      await this.postBot.onPostContent(config, ctx, this.postingRuntime(config));
+      await this.postBot.onPostContent(
+        config,
+        ctx,
+        this.postingRuntime(config),
+      );
       return;
     }
 
@@ -566,7 +601,10 @@ export class TelegramBotRegistryService
     if (!ctx.from) return;
     this.states.delete(this.stateKey(config, ctx.from.id));
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES) {
-      await ctx.reply("Генерация отменена.", await this.createThaiNamesKeyboard(config));
+      await ctx.reply(
+        "Генерация отменена.",
+        await this.createThaiNamesKeyboard(config),
+      );
     }
   }
 
@@ -648,6 +686,10 @@ export class TelegramBotRegistryService
   }
 
   private safe(item: TelegramBot) {
-    return { ...item, botToken: "", hasBotToken: true };
+    return {
+      ...item,
+      botToken: "",
+      hasBotToken: true,
+    };
   }
 }

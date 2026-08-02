@@ -20,9 +20,13 @@ export class CreateTelegramBotDto {
   @IsOptional() @IsBoolean() isActive?: boolean;
   @IsEnum(TELEGRAM_BOT_FUNCTIONALITY)
   functionality!: TELEGRAM_BOT_FUNCTIONALITY;
-  @IsOptional() @IsArray() @IsString({ each: true })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
   allowedAdminIds?: string[];
-  @IsOptional() @IsArray() @IsObject({ each: true })
+  @IsOptional()
+  @IsArray()
+  @IsObject({ each: true })
   channelConfigs?: Array<{ title?: string; chatId?: string }>;
 }
 
@@ -34,10 +38,15 @@ export class UpdateTelegramBotDto {
   @IsOptional() @IsUrl({ require_tld: false }) appUrl?: string;
   @IsOptional() @IsString() telegramChannelApp?: string;
   @IsOptional() @IsBoolean() isActive?: boolean;
-  @IsOptional() @IsEnum(TELEGRAM_BOT_FUNCTIONALITY)
+  @IsOptional()
+  @IsEnum(TELEGRAM_BOT_FUNCTIONALITY)
   functionality?: TELEGRAM_BOT_FUNCTIONALITY;
-  @IsOptional() @IsArray() @IsString({ each: true })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
   allowedAdminIds?: string[];
-  @IsOptional() @IsArray() @IsObject({ each: true })
+  @IsOptional()
+  @IsArray()
+  @IsObject({ each: true })
   channelConfigs?: Array<{ title?: string; chatId?: string }>;
 }

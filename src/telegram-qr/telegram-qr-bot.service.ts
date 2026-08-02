@@ -13,6 +13,7 @@ import { AuthService } from "src/auth/auth.service";
 import { ExchangeService } from "src/exchange/exchange.service";
 import { PrismaService } from "src/prisma/prisma.service";
 import { UserService } from "src/user/user.service";
+import { DiditVerificationService } from "src/user/didit-verification.service";
 import { TelegramPostBotService } from "src/telegram-post/telegram-post-bot.service";
 import { TelegramQrStaffService } from "./telegram-qr-staff.service";
 import { TelegramBotWizardState } from "./types/telegram-bot-registry.types";
@@ -41,6 +42,7 @@ export class TelegramQrBotService {
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
     private readonly users: UserService,
+    private readonly diditVerification: DiditVerificationService,
     private readonly exchange: ExchangeService,
     private readonly qrStaff: TelegramQrStaffService,
     private readonly postBot: TelegramPostBotService,
@@ -71,15 +73,29 @@ export class TelegramQrBotService {
     const access = ctx ? await this.getQrAccess(config, ctx) : null;
     if (!access) return undefined;
 
-    const rows: string[][] = [["Создать QR", "Отменить QR"]];
-    if (access.canCreateManager) {
-      rows.push(["Создать менеджера", "Сотрудники QR"]);
-    } else if (access.canCreateSeller) {
-      rows.push(["Создать продавца", "Сотрудники QR"]);
-    } else {
-      rows.push(["Сотрудники QR"]);
+    const rows: string[][] = [];
+    if (access.canCreateQr) {
+      rows.push(["Создать QR", "Отменить QR"]);
     }
-    rows.push(["Продажи QR"]);
+    if (access.canSendVerification) {
+      const lastRow = rows[rows.length - 1] || [];
+      if (lastRow.length < 2) {
+        lastRow.push("Верификация");
+        if (!rows.length) rows.push(lastRow);
+      } else {
+        rows.push(["Верификация"]);
+      }
+    }
+    if (access.canCreateQr) {
+      if (access.canCreateManager) {
+        rows.push(["Создать менеджера", "Сотрудники QR"]);
+      } else if (access.canCreateSeller) {
+        rows.push(["Создать продавца", "Сотрудники QR"]);
+      } else {
+        rows.push(["Сотрудники QR"]);
+      }
+      rows.push(["Продажи QR"]);
+    }
 
     if (this.postBot.isPostingBot(config) && access.canPost) {
       const lastRow = rows[rows.length - 1] || [];
@@ -143,6 +159,7 @@ export class TelegramQrBotService {
       Boolean(admin) &&
       (role === ADMIN_ROLES.ADMIN || role === ADMIN_ROLES.OPERATOR) &&
       config.allowedAdminIds.includes(admin!.id);
+    const canSendVerification = isSuperAdmin || isConfiguredAdmin;
     const staff = await this.prisma.qrBotStaff.findUnique({
       where: {
         botId_telegramId: {
@@ -167,6 +184,7 @@ export class TelegramQrBotService {
           staff?.hasAccess && staff.role === QR_BOT_STAFF_ROLE.MANAGER,
         ),
         canCreateQr: true,
+        canSendVerification,
         minPercent: staffEffectivePercent,
       };
     }
@@ -180,6 +198,7 @@ export class TelegramQrBotService {
         canCreateManager: false,
         canCreateSeller: staff.role === QR_BOT_STAFF_ROLE.MANAGER,
         canCreateQr: true,
+        canSendVerification,
         minPercent: staffEffectivePercent,
       };
     }
@@ -201,6 +220,69 @@ export class TelegramQrBotService {
       return false;
     }
     return true;
+  }
+
+  async beginVerification(config: TelegramBot, ctx: Context) {
+    if (!ctx.from) return;
+    const access = await this.getQrAccess(config, ctx);
+
+    if (!access?.canSendVerification) {
+      await ctx.reply("Недостаточно прав для отправки верификации.");
+      return;
+    }
+
+    this.states.set(this.stateKey(config, ctx.from.id), {
+      step: "verificationTelegramId",
+    });
+
+    await ctx.reply(
+      [
+        "Введите Telegram ID пользователя, которому нужно отправить ссылку на верификацию.",
+        "/cancel — отмена",
+      ].join("\n"),
+    );
+  }
+
+  private async handleVerificationTelegramId(
+    config: TelegramBot,
+    ctx: Context,
+    key: string,
+    value: string,
+  ) {
+    const telegramId = value.replace(/^@/, "").trim();
+
+    if (!/^\d+$/.test(telegramId)) {
+      await ctx.reply("Telegram ID должен состоять только из цифр.");
+      return;
+    }
+
+    try {
+      const { data } =
+        await this.diditVerification.createTelegramVerificationSession(
+          telegramId,
+        );
+
+      this.states.delete(key);
+      await ctx.reply(
+        [
+          "Ссылка на прохождение Didit KYC создана.",
+          `Telegram ID: ${telegramId}`,
+          "",
+          data.url,
+          "",
+          "Скопируйте ссылку и отправьте её пользователю. Пользователь будет создан в БД после успешного прохождения верификации.",
+        ].join("\n"),
+        await this.createMainKeyboard(config, ctx),
+      );
+    } catch (error) {
+      await ctx.reply(
+        [
+          "Не удалось создать ссылку на верификацию.",
+          this.getSafeErrorMessage(error),
+        ].join("\n"),
+      );
+      return;
+    }
   }
 
   async begin(config: TelegramBot, ctx: Context) {
@@ -313,7 +395,12 @@ export class TelegramQrBotService {
   }
 
   async onText(config: TelegramBot, ctx: Context) {
-    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    if (!ctx.from) return;
+    const access = await this.getQrAccess(config, ctx);
+    if (!access) {
+      await ctx.reply("Недостаточно прав");
+      return;
+    }
     const key = this.stateKey(config, ctx.from.id);
     const state = this.states.get(key);
     const value = (ctx.message as { text: string }).text.trim();
@@ -332,6 +419,14 @@ export class TelegramQrBotService {
       config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
     ) {
       await this.cancel(config, ctx);
+      return;
+    }
+
+    if (
+      value === "Верификация" &&
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      await this.beginVerification(config, ctx);
       return;
     }
 
@@ -377,6 +472,11 @@ export class TelegramQrBotService {
 
     if (state?.step === "staffUpdatePercent") {
       await this.handleUpdateQrStaffPercent(config, ctx, key, state, value);
+      return;
+    }
+
+    if (state?.step === "verificationTelegramId") {
+      await this.handleVerificationTelegramId(config, ctx, key, value);
       return;
     }
 

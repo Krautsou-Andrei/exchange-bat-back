@@ -982,7 +982,7 @@ export class TelegramMessageService {
       user?.startVerify === START_VERIFY.SUCCESS ||
       user?.verify === STATUS_VERIFY.FULL
     ) {
-      return "";
+      return this.render("USER_VERIFIED_NOTICE", {}, language);
     }
 
     return this.render("USER_NOT_VERIFIED_NOTICE", {}, language);
