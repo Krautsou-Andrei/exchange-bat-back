@@ -28,6 +28,13 @@ type SendAdminQuickReplyOptions = {
   userKeyboard?: InlineKeyboardButton[][];
 };
 
+type ForwardUserTelegramMessageParams = {
+  sourceChatId: string | number;
+  messageId: number;
+  text: string;
+  allowAutoReply?: boolean;
+};
+
 @Injectable()
 export class SupportChatService {
   constructor(
@@ -91,13 +98,12 @@ export class SupportChatService {
 
   async startSupport(userId: string) {
     const user = await this.assertUser(userId);
-    const text = await this.telegramMessageService.renderTemplate(
-      "SUPPORT_OPERATOR_ON_WAY",
-      {},
-      user.telegramLanguage,
-    );
 
-    return this.sendAdminQuickReply(userId, text);
+    if (user.telegramId) {
+      await this.getOrCreateTopic(user);
+    }
+
+    return { success: true };
   }
 
   async sendMessage(
@@ -194,7 +200,12 @@ export class SupportChatService {
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
 
-    const autoReply = (await this.shouldSendSupportAutoReply(user.id, message))
+    const allowAutoReply = !this.isButtonLikeSupportMessage(text);
+    const autoReply = (await this.shouldSendSupportAutoReply(
+      user.id,
+      message,
+      allowAutoReply,
+    ))
       ? await this.getSupportAutoReply(user.telegramLanguage)
       : "";
 
@@ -341,7 +352,7 @@ export class SupportChatService {
 
   async forwardUserTelegramMessage(
     userId: string,
-    params: { sourceChatId: string | number; messageId: number; text: string },
+    params: ForwardUserTelegramMessageParams,
   ) {
     const user = await this.assertUser(userId);
 
@@ -377,7 +388,14 @@ export class SupportChatService {
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
 
-    const autoReply = (await this.shouldSendSupportAutoReply(user.id, message))
+    const allowAutoReply =
+      params.allowAutoReply !== false &&
+      !this.isButtonLikeSupportMessage(params.text);
+    const autoReply = (await this.shouldSendSupportAutoReply(
+      user.id,
+      message,
+      allowAutoReply,
+    ))
       ? await this.getSupportAutoReply(user.telegramLanguage)
       : "";
 
@@ -518,7 +536,12 @@ export class SupportChatService {
   private async shouldSendSupportAutoReply(
     userId: string,
     currentMessage: { id: string; createdAt: Date },
+    allowAutoReply = true,
   ) {
+    if (!allowAutoReply) {
+      return false;
+    }
+
     const intervalMinutes = await this.getSupportAutoReplyIntervalMinutes();
     const previousUserMessage = await this.prisma.supportMessage.findFirst({
       where: {
@@ -540,6 +563,18 @@ export class SupportChatService {
         previousUserMessage.createdAt.getTime() >=
       intervalMinutes * 60 * 1000
     );
+  }
+
+  private isButtonLikeSupportMessage(text?: string | null) {
+    const normalized = String(text || "")
+      .trim()
+      .toLowerCase();
+
+    if (!normalized) {
+      return false;
+    }
+
+    return SUPPORT_BUTTON_TEXTS.has(normalized);
   }
 
   private async getSupportWorkingHoursConfig() {
@@ -819,3 +854,36 @@ export class SupportChatService {
 
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const SUPPORT_BUTTON_TEXTS = new Set(
+  [
+    "Курс валют",
+    "Получить курс",
+    "Exchange rate",
+    "Get rate",
+    "Calculate rate",
+    "อัตราแลกเปลี่ยน",
+    "Оператор",
+    "Operator",
+    "โอเปอเรเตอร์",
+    "客服",
+    "О нас",
+    "About us",
+    "เกี่ยวกับเรา",
+    "关于我们",
+    "Рефка",
+    "Referral",
+    "แนะนำเพื่อน",
+    "RUS/EN/TH",
+    "Обновить курсы",
+    "Изменить курс",
+    "Создать QR",
+    "Отменить QR",
+    "Верификация",
+    "Сотрудники QR",
+    "Продажи QR",
+    "Отправить посты",
+    "Проверить балансы",
+    "Сгенерировать список имен",
+  ].map((value) => value.toLowerCase()),
+);

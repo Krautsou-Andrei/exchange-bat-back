@@ -4,12 +4,19 @@ import { ExchangeModule } from "src/exchange/exchange.module";
 import { PrismaService } from "src/prisma/prisma.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { TelegramPostModule } from "src/telegram-post/telegram-post.module";
+import { TelegramRateControlModule } from "src/telegram-rate-control/telegram-rate-control.module";
 import { UserModule } from "src/user/user.module";
 import { TelegramQrBotService } from "./telegram-qr-bot.service";
 import { TelegramQrStaffService } from "./telegram-qr-staff.service";
 
 @Module({
-  imports: [AuthModule, ExchangeModule, TelegramPostModule, UserModule],
+  imports: [
+    AuthModule,
+    ExchangeModule,
+    TelegramPostModule,
+    TelegramRateControlModule,
+    UserModule,
+  ],
   providers: [
     PrismaService,
     SecretCryptoService,

@@ -15,6 +15,11 @@ import { PrismaService } from "src/prisma/prisma.service";
 import { UserService } from "src/user/user.service";
 import { DiditVerificationService } from "src/user/didit-verification.service";
 import { TelegramPostBotService } from "src/telegram-post/telegram-post-bot.service";
+import {
+  TelegramRateControlService,
+  TelegramRateControlState,
+  TelegramRateControlStateStore,
+} from "src/telegram-rate-control/telegram-rate-control.service";
 import { TelegramQrStaffService } from "./telegram-qr-staff.service";
 import { TelegramBotWizardState } from "./types/telegram-bot-registry.types";
 import {
@@ -37,6 +42,7 @@ import {
 @Injectable()
 export class TelegramQrBotService {
   private readonly states = new Map<string, TelegramBotWizardState>();
+  private readonly rateStates = new Map<string, TelegramRateControlState>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -46,6 +52,7 @@ export class TelegramQrBotService {
     private readonly exchange: ExchangeService,
     private readonly qrStaff: TelegramQrStaffService,
     private readonly postBot: TelegramPostBotService,
+    private readonly rateControl: TelegramRateControlService,
   ) {}
 
   postRuntime() {
@@ -97,6 +104,13 @@ export class TelegramQrBotService {
       rows.push(["Продажи QR"]);
     }
 
+    if (
+      ctx?.from &&
+      (await this.rateControl.canEditByTelegramId(ctx.from.id.toString()))
+    ) {
+      rows.push(["Обновить курсы", "Изменить курс"]);
+    }
+
     if (this.postBot.isPostingBot(config) && access.canPost) {
       const lastRow = rows[rows.length - 1] || [];
       if (lastRow.length < 2) {
@@ -141,6 +155,113 @@ export class TelegramQrBotService {
       }
 
       console.error("[telegram] answer callback query failed", error);
+    }
+  }
+
+  private rateStateStore(config: TelegramBot, ctx: Context) {
+    const key = this.stateKey(config, ctx.from!.id);
+
+    return {
+      get: () => this.rateStates.get(key) || {},
+      set: (state: TelegramRateControlState) => {
+        const hasState = Object.values(state).some(
+          (value) => value !== undefined,
+        );
+
+        if (hasState) {
+          this.rateStates.set(key, state);
+        } else {
+          this.rateStates.delete(key);
+        }
+      },
+    } satisfies TelegramRateControlStateStore;
+  }
+
+  private async getTelegramLanguage(telegramId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { telegramId },
+      select: { telegramLanguage: true },
+    });
+
+    return user?.telegramLanguage || "ru";
+  }
+
+  async showQrRateMenu(config: TelegramBot, ctx: Context) {
+    if (!ctx.from) return;
+    await this.rateControl.showRootMenu(
+      ctx,
+      await this.getTelegramLanguage(ctx.from.id.toString()),
+      this.rateStateStore(config, ctx),
+      { rootBackCallbackData: null, syncBackCallbackData: "admin_rates:menu" },
+    );
+  }
+
+  async syncQrRates(config: TelegramBot, ctx: Context) {
+    if (!ctx.from) return;
+    await this.rateControl.syncRates(
+      ctx,
+      await this.getTelegramLanguage(ctx.from.id.toString()),
+      this.rateStateStore(config, ctx),
+      { rootBackCallbackData: null, syncBackCallbackData: "admin_rates:menu" },
+    );
+  }
+
+  async handleRateAction(config: TelegramBot, ctx: Context) {
+    if (!ctx.from) return;
+    const data =
+      (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
+    const language = await this.getTelegramLanguage(ctx.from.id.toString());
+    const store = this.rateStateStore(config, ctx);
+
+    if (data === "admin_rates:menu") {
+      await this.showQrRateMenu(config, ctx);
+      return;
+    }
+
+    if (data === "admin_rates:sync") {
+      await this.syncQrRates(config, ctx);
+      return;
+    }
+
+    if (data === "admin_rates:formulas") {
+      await this.rateControl.showFormulaMenu(ctx, language, store);
+      return;
+    }
+
+    if (data.startsWith("admin_rates:pairs:")) {
+      await this.rateControl.showPairsMenu(
+        ctx,
+        Number(data.replace("admin_rates:pairs:", "")) || 1,
+        store,
+      );
+      return;
+    }
+
+    if (data.startsWith("admin_rates:pair:")) {
+      await this.rateControl.selectPair(
+        ctx,
+        decodeURIComponent(data.replace("admin_rates:pair:", "")),
+        store,
+      );
+      return;
+    }
+
+    if (data.startsWith("admin_rates:edit:")) {
+      await this.rateControl.editPercent(
+        ctx,
+        data.replace("admin_rates:edit:", "") as any,
+        store,
+      );
+      return;
+    }
+
+    if (data.startsWith("admin_rates:source:")) {
+      await this.rateControl.updateSource(
+        ctx,
+        data.replace("admin_rates:source:", "") as any,
+        language,
+        store,
+      );
     }
   }
 
@@ -405,6 +526,27 @@ export class TelegramQrBotService {
     const state = this.states.get(key);
     const value = (ctx.message as { text: string }).text.trim();
     if (value.startsWith("/")) return;
+
+    if (
+      await this.rateControl.handleTextInput(
+        ctx,
+        { text: value },
+        await this.getTelegramLanguage(ctx.from.id.toString()),
+        this.rateStateStore(config, ctx),
+      )
+    ) {
+      return;
+    }
+
+    if (value === "Обновить курсы") {
+      await this.syncQrRates(config, ctx);
+      return;
+    }
+
+    if (value === "Изменить курс") {
+      await this.showQrRateMenu(config, ctx);
+      return;
+    }
 
     if (
       value === "Создать QR" &&

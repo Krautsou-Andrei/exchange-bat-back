@@ -205,6 +205,15 @@ export class TelegramBotRegistryService
       bot.hears("Продажи QR", (ctx) =>
         this.qrBot.sendQrSalesReport(config, ctx),
       );
+      bot.hears("Обновить курсы", (ctx) =>
+        this.qrBot.syncQrRates(config, ctx),
+      );
+      bot.hears("Изменить курс", (ctx) =>
+        this.qrBot.showQrRateMenu(config, ctx),
+      );
+      bot.action(/^admin_rates:(.+)$/, (ctx) =>
+        this.qrBot.handleRateAction(config, ctx),
+      );
       bot.action("create:begin", async (ctx) => {
         await this.qrBot.answerCallbackQuerySafe(ctx);
         await this.qrBot.begin(config, ctx);

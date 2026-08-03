@@ -24,6 +24,7 @@ import { TelegramBalanceModule } from "src/telegram-balance/telegram-balance.mod
 import { TelegramPostModule } from "src/telegram-post/telegram-post.module";
 import { TelegramThaiNameModule } from "src/telegram-thai-name/telegram-thai-name.module";
 import { TelegramQrModule } from "src/telegram-qr/telegram-qr.module";
+import { TelegramRateControlModule } from "src/telegram-rate-control/telegram-rate-control.module";
 import { ExchangeApiAccountsModule } from "src/exchange-api-accounts/exchange-api-accounts.module";
 import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-api-accounts.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
@@ -39,6 +40,7 @@ import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
     ExchangeApiAccountsModule,
     TelegramBalanceModule,
     TelegramQrModule,
+    TelegramRateControlModule,
     TelegramThaiNameModule,
     TelegramPostModule,
     forwardRef(() => SupportChatModule),

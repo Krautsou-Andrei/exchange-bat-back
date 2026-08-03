@@ -24,8 +24,6 @@ import { SupportChatService } from "src/support-chat/support-chat.service";
 import { ADMIN_ROLES, STATUS_EXCHANGE } from "@prisma/client";
 import { ExchangeService } from "src/exchange/exchange.service";
 import {
-  RateCalculationSettings,
-  RateAutoUpdateService,
   RatePercentSetting,
   RubUsdtRateSource,
 } from "src/rates/rate-auto-update.service";
@@ -36,6 +34,7 @@ import {
   DEFAULT_SUPPORT_CONTACT_USERNAME,
   DEFAULT_TELEGRAM_CHANNEL_URL,
 } from "src/shared/constants/project-config";
+import { TelegramRateControlService } from "src/telegram-rate-control/telegram-rate-control.service";
 
 type StartContext = Context & {
   payload?: string;
@@ -50,14 +49,6 @@ type ContactContext = Context & {
   };
 };
 
-type RateEditContext = Context & {
-  session?: {
-    rateEditKey?: RatePercentSetting;
-    ratePairId?: string;
-    rateMenuMessageId?: number;
-  };
-};
-
 type TelegramInlineKeyboard = Array<
   Array<{
     text: string;
@@ -66,19 +57,6 @@ type TelegramInlineKeyboard = Array<
     web_app?: { url: string };
   }>
 >;
-
-const RATE_PERCENT_LABELS: Record<RatePercentSetting, string> = {
-  cbrCostMarkupPercent: "ЦБ: себестоимость",
-  rapiraCostMarkupPercent: "Rapira: себестоимость",
-  cbrMarginPercent: "ЦБ: маржа",
-  rapiraMarginPercent: "Rapira: маржа",
-  binanceCostMarkupPercent: "Binance TH: себестоимость",
-  binanceMarginPercent: "Binance TH: маржа",
-  vexoMarginPercent: "Vexo VND: маржа",
-  reverseDiscountPercent: "Минус обратных курсов",
-  rubThbMethodDelta: "RUB→THB: корректировка банкомат",
-  usdThbMethodDelta: "USD→THB: корректировка банкомат",
-};
 
 @Update()
 @Injectable()
@@ -96,7 +74,7 @@ export class TelegramUpdate implements OnModuleInit {
     private readonly supportChatService: SupportChatService,
     private readonly exchangeService: ExchangeService,
     private readonly ratesService: RatesService,
-    private readonly rateAutoUpdateService: RateAutoUpdateService,
+    private readonly telegramRateControl: TelegramRateControlService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -267,7 +245,7 @@ export class TelegramUpdate implements OnModuleInit {
 
       const route = this.getAdminRouteFromPayload(ctx.payload);
       const language = await this.getTelegramLanguage(ctx.from.id.toString());
-      const includeRateEdit = await this.canEditRateSettingsByTelegramId(
+      const includeRateEdit = await this.telegramRateControl.canEditByTelegramId(
         ctx.from.id.toString(),
       );
 
@@ -1461,7 +1439,7 @@ export class TelegramUpdate implements OnModuleInit {
     }
 
     const language = await this.getTelegramLanguage(ctx.from.id.toString());
-    const includeRateEdit = await this.canEditRateSettingsByTelegramId(
+    const includeRateEdit = await this.telegramRateControl.canEditByTelegramId(
       ctx.from.id.toString(),
     );
 
@@ -1482,105 +1460,73 @@ export class TelegramUpdate implements OnModuleInit {
 
   @Action("admin_rates:menu")
   async adminRatesMenu(@Ctx() ctx: Context) {
-    if (!(await this.canEditRateSettings(ctx))) return;
-    await this.answerCallbackQuerySafe(ctx);
-    await this.sendRateRootMenu(ctx);
+    await this.telegramRateControl.showRootMenu(
+      ctx,
+      ctx.from
+        ? await this.getTelegramLanguage(ctx.from.id.toString())
+        : "ru",
+      undefined,
+      { rootBackCallbackData: "admin_rates:admin" },
+    );
   }
 
   @Action("admin_rates:admin")
   async adminRatesAdminMenu(@Ctx() ctx: Context) {
-    if (!(await this.canEditRateSettings(ctx))) return;
+    if (
+      !ctx.from ||
+      !(await this.telegramRateControl.canEditByTelegramId(
+        ctx.from.id.toString(),
+      ))
+    ) {
+      await this.answerCallbackQuerySafe(ctx, "Недостаточно прав");
+      return;
+    }
     await this.answerCallbackQuerySafe(ctx);
     await this.sendAdminPanelMenu(ctx);
   }
 
   @Action("admin_rates:sync")
   async adminRatesSync(@Ctx() ctx: Context) {
-    if (!(await this.canEditRateSettings(ctx))) return;
-    await this.answerCallbackQuerySafe(ctx, "Обновляю курсы...");
-
-    try {
-      const result = await this.rateAutoUpdateService.updateAllExchangeRates();
-      await this.sendOrEditRateMessage(
-        ctx,
-        this.buildRateUpdateReport(result),
-        {
-          parse_mode: "HTML",
-          inlineKeyboard: this.withBackButton(
-            await this.telegramButtonService.adminRateRootMenu(
-              await this.getTelegramLanguage(ctx.from!.id.toString()),
-            ),
-            "admin_rates:admin",
-          ),
-        },
-      );
-    } catch (error) {
-      await this.sendOrEditRateMessage(
-        ctx,
-        `Не удалось обновить курсы: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-        {
-          inlineKeyboard: this.withBackButton([], "admin_rates:admin"),
-        },
-      );
-    }
+    await this.telegramRateControl.syncRates(
+      ctx,
+      ctx.from
+        ? await this.getTelegramLanguage(ctx.from.id.toString())
+        : "ru",
+      undefined,
+      {
+        rootBackCallbackData: "admin_rates:admin",
+        syncBackCallbackData: "admin_rates:admin",
+      },
+    );
   }
 
   @Action("admin_rates:formulas")
   async adminRatesFormulas(@Ctx() ctx: Context) {
-    if (!(await this.canEditRateSettings(ctx))) return;
-    await this.answerCallbackQuerySafe(ctx);
-    await this.sendRateSettingsMenu(ctx);
+    await this.telegramRateControl.showFormulaMenu(
+      ctx,
+      ctx.from
+        ? await this.getTelegramLanguage(ctx.from.id.toString())
+        : "ru",
+    );
   }
 
   @Action(new RegExp("^admin_rates:pairs:(\\d+)$"))
   async adminRatesPairs(@Ctx() ctx: Context) {
-    if (!(await this.canEditRateSettings(ctx))) return;
     const data =
       (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
     const page = Number(data.replace("admin_rates:pairs:", "")) || 1;
 
-    await this.answerCallbackQuerySafe(ctx);
-    await this.sendRatePairsMenu(ctx, page);
+    await this.telegramRateControl.showPairsMenu(ctx, page);
   }
 
   @Action(new RegExp("^admin_rates:pair:(.+)$"))
-  async adminRatesSelectPair(@Ctx() ctx: RateEditContext) {
-    if (!(await this.canEditRateSettings(ctx))) return;
+  async adminRatesSelectPair(@Ctx() ctx: Context) {
     const data =
       (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
     const encodedPairId = data.replace("admin_rates:pair:", "");
     const pairId = decodeURIComponent(encodedPairId);
-    const pair = await this.ratesService.getTelegramRatePair(pairId);
 
-    ctx.session = ctx.session || {};
-    ctx.session.ratePairId = pair.id;
-    await this.answerCallbackQuerySafe(ctx);
-    await this.sendOrEditRateMessage(
-      ctx,
-      [
-        `<b>${pair.fromCurrency} → ${pair.toCurrency}</b>`,
-        `Текущий курс: <code>${this.formatRateNumber(
-          pair.fromAmount,
-        )} ${pair.fromCurrency} = ${this.formatRateNumber(
-          pair.toAmount,
-        )} ${pair.toCurrency}</code>`,
-        "",
-        "<b>Диапазоны и методы</b>",
-        ...this.formatTelegramPairRanges(pair.ranges),
-        "",
-        "Введите новый курс для диапазонов с методом.",
-        "Можно одним числом: <code>35.2</code>",
-        "Или форматом: <code>1=35.2</code>",
-      ].join("\n"),
-      {
-        parse_mode: "HTML",
-        inlineKeyboard: [
-          [{ text: "← Назад", callback_data: "admin_rates:pairs:1" }],
-        ],
-      },
-    );
+    await this.telegramRateControl.selectPair(ctx, pairId);
   }
 
   @Action(
@@ -1588,291 +1534,27 @@ export class TelegramUpdate implements OnModuleInit {
       "^admin_rates:edit:(cbrCostMarkupPercent|rapiraCostMarkupPercent|cbrMarginPercent|rapiraMarginPercent|binanceCostMarkupPercent|binanceMarginPercent|vexoMarginPercent|reverseDiscountPercent|rubThbMethodDelta|usdThbMethodDelta)$",
     ),
   )
-  async adminRatesEdit(@Ctx() ctx: RateEditContext) {
-    if (!(await this.canEditRateSettings(ctx))) return;
+  async adminRatesEdit(@Ctx() ctx: Context) {
     const data =
       (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
     const key = data.replace("admin_rates:edit:", "") as RatePercentSetting;
-    const settings = await this.rateAutoUpdateService.getRatePercentSettings();
-    const currentValue = settings[key];
 
-    ctx.session = ctx.session || {};
-    ctx.session.rateEditKey = key;
-    await this.answerCallbackQuerySafe(ctx);
-    await this.sendOrEditRateMessage(
-      ctx,
-      [
-        `Текущее значение «${RATE_PERCENT_LABELS[key]}»: <code>${this.formatRateNumber(
-          currentValue,
-        )}${this.getRateSettingSuffix(key)}</code>`,
-        "",
-        "Введите новое значение.",
-        "Например: <code>2</code>, <code>0.25</code> или <code>-0.3</code>",
-      ].join("\n"),
-      {
-        parse_mode: "HTML",
-        inlineKeyboard: [
-          [{ text: "← Назад", callback_data: "admin_rates:formulas" }],
-        ],
-      },
-    );
+    await this.telegramRateControl.editPercent(ctx, key);
   }
 
   @Action(new RegExp("^admin_rates:source:(CBR|RAPIRA)$"))
   async adminRatesSource(@Ctx() ctx: Context) {
-    if (!(await this.canEditRateSettings(ctx))) return;
     const data =
       (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
     const source = data.replace("admin_rates:source:", "") as RubUsdtRateSource;
 
-    await this.answerCallbackQuerySafe(ctx);
-
-    try {
-      const result =
-        await this.rateAutoUpdateService.updateRubUsdtRateSource(source);
-      await this.sendOrEditRateMessage(
-        ctx,
-        this.buildRateUpdateReport(result),
-        {
-          parse_mode: "HTML",
-          inlineKeyboard: this.withBackButton(
-            await this.telegramButtonService.adminRateSettingsMenu(
-              await this.getTelegramLanguage(ctx.from!.id.toString()),
-            ),
-            "admin_rates:formulas",
-          ),
-        },
-      );
-    } catch (error) {
-      await this.sendOrEditRateMessage(
-        ctx,
-        `Не удалось переключить источник курса: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-        {
-          inlineKeyboard: this.withBackButton(
-            await this.telegramButtonService.adminRateSettingsMenu(
-              await this.getTelegramLanguage(ctx.from!.id.toString()),
-            ),
-            "admin_rates:formulas",
-          ),
-        },
-      );
-    }
-  }
-
-  private async handleRatePercentInput(
-    ctx: RateEditContext,
-    message: { text?: string },
-  ) {
-    const key = ctx.session?.rateEditKey;
-    const text = message.text?.trim();
-
-    if (!ctx.from || !key || !text || ctx.chat?.type !== "private") {
-      return false;
-    }
-
-    if (!(await this.canEditRateSettings(ctx))) {
-      delete ctx.session!.rateEditKey;
-      return true;
-    }
-
-    const value = Number(text.replace(",", "."));
-    if (!Number.isFinite(value) || value < -100) {
-      await this.sendOrEditRateMessage(
-        ctx,
-        [
-          "Введите корректное число.",
-          "",
-          `Текущее значение «${RATE_PERCENT_LABELS[key]}»: <code>${this.formatRateNumber(
-            await this.getCurrentRateSettingValue(key),
-          )}${this.getRateSettingSuffix(key)}</code>`,
-          "",
-          "Например: <code>2</code>, <code>0.25</code> или <code>-0.3</code>",
-        ].join("\n"),
-        {
-          parse_mode: "HTML",
-          inlineKeyboard: [
-            [{ text: "← Назад", callback_data: "admin_rates:formulas" }],
-          ],
-        },
-      );
-      return true;
-    }
-
-    delete ctx.session!.rateEditKey;
-
-    try {
-      const result = await this.rateAutoUpdateService.updateRatePercentSetting(
-        key,
-        value,
-      );
-      await this.sendOrEditRateMessage(
-        ctx,
-        this.buildRateUpdateReport(result),
-        {
-          parse_mode: "HTML",
-          inlineKeyboard: this.withBackButton(
-            await this.telegramButtonService.adminRateSettingsMenu(
-              await this.getTelegramLanguage(ctx.from.id.toString()),
-            ),
-            "admin_rates:formulas",
-          ),
-        },
-      );
-    } catch (error) {
-      await this.sendOrEditRateMessage(
-        ctx,
-        `Не удалось изменить значение: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-        {
-          inlineKeyboard: this.withBackButton(
-            await this.telegramButtonService.adminRateSettingsMenu(
-              await this.getTelegramLanguage(ctx.from.id.toString()),
-            ),
-            "admin_rates:formulas",
-          ),
-        },
-      );
-    }
-
-    return true;
-  }
-
-  private async handleRatePairInput(
-    ctx: RateEditContext,
-    message: { text?: string },
-  ) {
-    const pairId = ctx.session?.ratePairId;
-    const text = message.text?.trim();
-
-    if (!ctx.from || !pairId || !text || ctx.chat?.type !== "private") {
-      return false;
-    }
-
-    if (!(await this.canEditRateSettings(ctx))) {
-      delete ctx.session!.ratePairId;
-      return true;
-    }
-
-    try {
-      const pair = await this.ratesService.getTelegramRatePair(pairId);
-      const { fromAmount, toAmount } = this.parseRatePairInput(text, pair);
-      const settings =
-        await this.rateAutoUpdateService.getRatePercentSettings();
-      const methodDelta = this.getRatePairMethodDelta(pair, settings);
-
-      delete ctx.session!.ratePairId;
-      await this.ratesService.updateTelegramRatePair(
-        pairId,
-        fromAmount,
-        toAmount,
-        methodDelta,
-      );
-      const summary = await this.rateAutoUpdateService.getCurrentRatesSummary();
-      await this.sendOrEditRateMessage(
-        ctx,
-        [
-          "<b>Курс пары обновлён</b>",
-          `<b>${pair.fromCurrency} → ${pair.toCurrency}</b>: <code>${this.formatRateNumber(
-            fromAmount,
-          )} ${pair.fromCurrency} = ${this.formatRateNumber(
-            toAmount,
-          )} ${pair.toCurrency}</code>`,
-          "",
-          ...this.formatTelegramPairs(summary.pairs),
-        ].join("\n"),
-        {
-          parse_mode: "HTML",
-          inlineKeyboard: this.withBackButton(
-            await this.telegramButtonService.adminRateRootMenu(
-              await this.getTelegramLanguage(ctx.from.id.toString()),
-            ),
-          ),
-        },
-      );
-    } catch (error) {
-      await this.sendOrEditRateMessage(
-        ctx,
-        error instanceof Error
-          ? error.message
-          : "Не удалось обновить курс пары",
-        {
-          inlineKeyboard: [
-            [{ text: "← Назад", callback_data: "admin_rates:pairs:1" }],
-          ],
-        },
-      );
-    }
-
-    return true;
-  }
-
-  private parseRatePairInput(
-    text: string,
-    pair: { fromAmount: number; toAmount: number },
-  ) {
-    const normalized = text.replace(",", ".").replace(/\s+/g, "");
-
-    if (normalized.includes("=")) {
-      const [left, right] = normalized.split("=");
-      const fromAmount = Number(left);
-      const toAmount = Number(right);
-
-      if (
-        this.isPositiveNumber(fromAmount) &&
-        this.isPositiveNumber(toAmount)
-      ) {
-        return { fromAmount, toAmount };
-      }
-    }
-
-    const value = Number(normalized);
-    if (!this.isPositiveNumber(value)) {
-      throw new Error("Введите положительное число или формат 1=35.2");
-    }
-
-    return Number(pair.toAmount) === 1
-      ? { fromAmount: value, toAmount: 1 }
-      : { fromAmount: 1, toAmount: value };
-  }
-
-  private isPositiveNumber(value: number) {
-    return Number.isFinite(value) && value > 0;
-  }
-
-  private getRatePairMethodDelta(
-    pair: { fromCurrency: string; toCurrency: string },
-    settings: Record<RatePercentSetting, number>,
-  ) {
-    const fromCurrency = pair.fromCurrency.toUpperCase();
-    const toCurrency = pair.toCurrency.toUpperCase();
-
-    if (fromCurrency === "RUB" && toCurrency === "THB") {
-      return {
-        methodDelta: settings.rubThbMethodDelta,
-        methodDeltaSide: "from" as const,
-      };
-    }
-
-    if (fromCurrency === "USD ONLINE" && toCurrency === "THB") {
-      return {
-        methodDelta: settings.usdThbMethodDelta,
-        methodDeltaSide: "to" as const,
-      };
-    }
-
-    return {
-      methodDelta: 0,
-      methodDeltaSide: "to" as const,
-    };
-  }
-
-  private async getCurrentRateSettingValue(key: RatePercentSetting) {
-    const settings = await this.rateAutoUpdateService.getRatePercentSettings();
-
-    return settings[key];
+    await this.telegramRateControl.updateSource(
+      ctx,
+      source,
+      ctx.from
+        ? await this.getTelegramLanguage(ctx.from.id.toString())
+        : "ru",
+    );
   }
 
   private async sendAdminPanelMenu(ctx: Context) {
@@ -1886,7 +1568,7 @@ export class TelegramUpdate implements OnModuleInit {
       adminRole === ADMIN_ROLES.ADMIN || adminRole === ADMIN_ROLES.SUPER_ADMIN;
     const includeRateEdit = includeStatistics;
 
-    await this.sendOrEditRateMessage(
+    await this.sendOrEditTelegramMessage(
       ctx,
       await this.telegramMessageService.startMessage(language),
       {
@@ -1902,25 +1584,7 @@ export class TelegramUpdate implements OnModuleInit {
     );
   }
 
-  private async sendRateRootMenu(ctx: Context) {
-    if (!ctx.from) return;
-    const language = await this.getTelegramLanguage(ctx.from.id.toString());
-    const summary = await this.rateAutoUpdateService.getCurrentRatesSummary();
-
-    await this.sendOrEditRateMessage(
-      ctx,
-      this.buildStoredRatesReport(summary),
-      {
-        parse_mode: "HTML",
-        inlineKeyboard: this.withBackButton(
-          await this.telegramButtonService.adminRateRootMenu(language),
-          "admin_rates:admin",
-        ),
-      },
-    );
-  }
-
-  private async sendOrEditRateMessage(
+  private async sendOrEditTelegramMessage(
     ctx: Context,
     text: string,
     options: {
@@ -1930,14 +1594,10 @@ export class TelegramUpdate implements OnModuleInit {
   ) {
     if (!ctx.from) return;
 
-    const session = (ctx as RateEditContext).session || {};
-    (ctx as RateEditContext).session = session;
     const callbackMessage = (ctx.callbackQuery as any)?.message;
     const chatId = ctx.from.id;
     const messageId =
-      callbackMessage?.chat?.id === chatId
-        ? callbackMessage.message_id
-        : session.rateMenuMessageId;
+      callbackMessage?.chat?.id === chatId ? callbackMessage.message_id : null;
     const extra = {
       ...(options.parse_mode ? { parse_mode: options.parse_mode } : {}),
       ...(options.inlineKeyboard
@@ -1954,230 +1614,19 @@ export class TelegramUpdate implements OnModuleInit {
           text,
           extra as any,
         );
-        session.rateMenuMessageId = messageId;
         return;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
 
-        if (!message.includes("message is not modified")) {
-          console.warn("[telegram] rate menu edit failed", message);
-        } else {
-          session.rateMenuMessageId = messageId;
+        if (message.includes("message is not modified")) {
           return;
         }
+
+        console.warn("[telegram] message edit failed", message);
       }
     }
 
-    const sent = await ctx.telegram.sendMessage(chatId, text, extra as any);
-    session.rateMenuMessageId = sent.message_id;
-  }
-
-  private async sendRatePairsMenu(ctx: Context, page: number) {
-    if (!ctx.from) return;
-    const pairs = await this.ratesService.getTelegramRatePairs(page, 8);
-    const keyboard: Array<Array<{ text: string; callback_data: string }>> =
-      pairs.data.map((pair) => [
-        {
-          text: `${pair.fromCurrency} → ${pair.toCurrency}`,
-          callback_data: `admin_rates:pair:${encodeURIComponent(pair.id)}`,
-        },
-      ]);
-    const pagination: Array<{ text: string; callback_data: string }> = [];
-
-    if (pairs.page > 1) {
-      pagination.push({
-        text: "←",
-        callback_data: `admin_rates:pairs:${pairs.page - 1}`,
-      });
-    }
-
-    if (pairs.page < pairs.totalPages) {
-      pagination.push({
-        text: "→",
-        callback_data: `admin_rates:pairs:${pairs.page + 1}`,
-      });
-    }
-
-    if (pagination.length) {
-      keyboard.push(pagination);
-    }
-
-    keyboard.push([{ text: "← Назад", callback_data: "admin_rates:menu" }]);
-
-    await this.sendOrEditRateMessage(
-      ctx,
-      [
-        "<b>Выберите пару для ручной установки курса</b>",
-        `Страница ${pairs.page}/${pairs.totalPages}. Всего пар: ${pairs.total}`,
-        "",
-        ...this.formatTelegramPairs(pairs.data),
-      ].join("\n"),
-      {
-        parse_mode: "HTML",
-        inlineKeyboard: keyboard,
-      },
-    );
-  }
-
-  private async sendRateSettingsMenu(ctx: Context) {
-    if (!ctx.from) return;
-    const language = await this.getTelegramLanguage(ctx.from.id.toString());
-    const summary = await this.rateAutoUpdateService.getCurrentRatesSummary();
-
-    await this.sendOrEditRateMessage(
-      ctx,
-      this.buildStoredRatesReport(summary),
-      {
-        parse_mode: "HTML",
-        inlineKeyboard: this.withBackButton(
-          await this.telegramButtonService.adminRateSettingsMenu(language),
-        ),
-      },
-    );
-  }
-
-  private withBackButton<T extends { text: string; callback_data?: string }>(
-    keyboard: T[][],
-    callbackData = "admin_rates:menu",
-  ) {
-    return [
-      ...keyboard,
-      [{ text: "← Назад", callback_data: callbackData } as T],
-    ];
-  }
-
-  private formatTelegramPairRanges(
-    ranges: Array<{ title: string; rate: string }>,
-  ) {
-    if (!ranges.length) {
-      return ["— диапазоны не заданы"];
-    }
-
-    return ranges.map(
-      (range) =>
-        `— ${this.escapeTelegramHtml(range.title)}: <code>${this.escapeTelegramHtml(range.rate)}</code>`,
-    );
-  }
-
-  private formatTelegramPairs(
-    pairs: Array<{
-      fromCurrency: string;
-      toCurrency: string;
-      ranges: Array<{ title: string; rate: string }>;
-    }>,
-  ) {
-    if (!pairs.length) {
-      return ["Курсы не заданы"];
-    }
-
-    return pairs.flatMap((pair, index) => [
-      ...(index > 0 ? [""] : []),
-      `<b>${pair.fromCurrency} → ${pair.toCurrency}</b>`,
-      ...this.formatTelegramPairRanges(pair.ranges),
-    ]);
-  }
-
-  private buildStoredRatesReport(
-    summary: Awaited<
-      ReturnType<RateAutoUpdateService["getCurrentRatesSummary"]>
-    >,
-  ) {
-    return [
-      "<b>Настройки курса</b>",
-      ...this.formatRateSettings(summary.settings),
-      "",
-      "<b>Текущие курсы для пользователя</b>",
-      ...this.formatTelegramPairs(summary.pairs),
-      "",
-      "Выберите действие.",
-    ].join("\n");
-  }
-
-  private buildRateUpdateReport(
-    result: Awaited<
-      ReturnType<RateAutoUpdateService["updateAllExchangeRates"]>
-    >,
-  ) {
-    return [
-      "<b>Курсы обновлены</b>",
-      "",
-      "<b>Настройки курса</b>",
-      ...this.formatRateSettings(result.settings),
-      "",
-      "<b>Курсы себестоимости</b>",
-      `Источник RUB/USDT: <code>${this.formatRubUsdtRateSource(
-        result.settings.rubUsdtRateSource,
-      )}</code>`,
-      `ЦБ себестоимость: <code>${this.formatRateNumber(
-        result.costRates.cbrCost,
-      )}</code>`,
-      `Rapira себестоимость: <code>${this.formatRateNumber(
-        result.costRates.rapiraCost,
-      )}</code>`,
-      `Выбранная RUB/USDT себестоимость: <code>${this.formatRateNumber(
-        result.costRates.rubUsdtCost,
-      )}</code>`,
-      `Binance себестоимость: <code>${this.formatRateNumber(
-        result.costRates.binanceCost,
-      )}</code>`,
-      `Vexo VND себестоимость: <code>${this.formatRateNumber(
-        result.costRates.vexoCost,
-      )}</code>`,
-      `RUB→THB банкомат: <code>${this.formatRateNumber(
-        result.settings.rubThbMethodDelta,
-      )}</code>`,
-      `USD→THB банкомат: <code>${this.formatRateNumber(
-        result.settings.usdThbMethodDelta,
-      )}</code>`,
-      "",
-      "<b>Курсы для пользователя</b>",
-      ...this.formatTelegramPairs(result.pairs),
-      "",
-      "Можно изменить следующие настройки или курс пары.",
-    ].join("\n");
-  }
-
-  private formatRateSettings(settings: RateCalculationSettings) {
-    return [
-      `Источник RUB/USDT: <code>${this.formatRubUsdtRateSource(
-        settings.rubUsdtRateSource,
-      )}</code>`,
-      ...(Object.keys(RATE_PERCENT_LABELS) as RatePercentSetting[]).map(
-        (key) =>
-          `${RATE_PERCENT_LABELS[key]}: <code>${this.formatRateNumber(
-            settings[key],
-          )}${this.getRateSettingSuffix(key)}</code>`,
-      ),
-    ];
-  }
-
-  private formatRubUsdtRateSource(source: RubUsdtRateSource) {
-    return source === "RAPIRA" ? "Rapira" : "ЦБ";
-  }
-
-  private getRateSettingSuffix(key: RatePercentSetting) {
-    return key === "rubThbMethodDelta" || key === "usdThbMethodDelta"
-      ? ""
-      : "%";
-  }
-
-  private async canEditRateSettings(ctx: Context) {
-    if (!ctx.from) return false;
-    const allowed = await this.canEditRateSettingsByTelegramId(
-      ctx.from.id.toString(),
-    );
-
-    if (!allowed) {
-      await this.answerCallbackQuerySafe(ctx, "Недостаточно прав");
-    }
-
-    return allowed;
-  }
-
-  private async canEditRateSettingsByTelegramId(telegramId: string) {
-    const role = await this.authService.getAdminRoleByTelegramId(telegramId);
-
-    return role === ADMIN_ROLES.ADMIN || role === ADMIN_ROLES.SUPER_ADMIN;
+    await ctx.telegram.sendMessage(chatId, text, extra as any);
   }
 
   @Command("chatid")
@@ -2274,7 +1723,7 @@ export class TelegramUpdate implements OnModuleInit {
   }
 
   @On("message")
-  async onMessage(@Ctx() ctx: RateEditContext) {
+  async onMessage(@Ctx() ctx: Context) {
     const message = ctx.message as any;
 
     if (!ctx.chat || !ctx.from || !message?.message_id || ctx.from.is_bot) {
@@ -2285,11 +1734,13 @@ export class TelegramUpdate implements OnModuleInit {
       return;
     }
 
-    if (await this.handleRatePairInput(ctx, message)) {
-      return;
-    }
-
-    if (await this.handleRatePercentInput(ctx, message)) {
+    if (
+      await this.telegramRateControl.handleTextInput(
+        ctx,
+        message,
+        await this.getTelegramLanguage(ctx.from.id.toString()),
+      )
+    ) {
       return;
     }
 
