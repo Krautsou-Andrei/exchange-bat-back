@@ -1,3 +1,4 @@
+/* eslint-disable no-console */
 import { BadRequestException, HttpException, Injectable } from "@nestjs/common";
 import {
   ADMIN_ROLES,
@@ -80,47 +81,46 @@ export class TelegramQrBotService {
     const access = ctx ? await this.getQrAccess(config, ctx) : null;
     if (!access) return undefined;
 
-    const rows: string[][] = [];
+    const buttons: string[] = [];
     if (access.canCreateQr) {
-      rows.push(["Создать QR", "Отменить QR"]);
+      buttons.push("Создать QR", "Отменить QR");
     }
     if (access.canSendVerification) {
-      const lastRow = rows[rows.length - 1] || [];
-      if (lastRow.length < 2) {
-        lastRow.push("Верификация");
-        if (!rows.length) rows.push(lastRow);
-      } else {
-        rows.push(["Верификация"]);
-      }
+      buttons.push("Верификация");
     }
     if (access.canCreateQr) {
       if (access.canCreateManager) {
-        rows.push(["Создать менеджера", "Сотрудники QR"]);
+        buttons.push("Создать менеджера", "Сотрудники QR");
       } else if (access.canCreateSeller) {
-        rows.push(["Создать продавца", "Сотрудники QR"]);
+        buttons.push("Создать продавца", "Сотрудники QR");
       } else {
-        rows.push(["Сотрудники QR"]);
+        buttons.push("Сотрудники QR");
       }
-      rows.push(["Продажи QR"]);
+      buttons.push("Продажи QR");
     }
 
     if (
       ctx?.from &&
       (await this.rateControl.canEditByTelegramId(ctx.from.id.toString()))
     ) {
-      rows.push(["Обновить курсы", "Изменить курс"]);
+      buttons.push("Обновить курсы", "Изменить курс");
     }
 
     if (this.postBot.isPostingBot(config) && access.canPost) {
-      const lastRow = rows[rows.length - 1] || [];
-      if (lastRow.length < 2) {
-        lastRow.push("Отправить посты");
-      } else {
-        rows.push(["Отправить посты"]);
-      }
+      buttons.push("Отправить посты");
     }
 
-    return Markup.keyboard(rows).resize();
+    return Markup.keyboard(this.chunkKeyboardButtons(buttons, 3)).resize();
+  }
+
+  private chunkKeyboardButtons(buttons: string[], size: number) {
+    const rows: string[][] = [];
+
+    for (let index = 0; index < buttons.length; index += size) {
+      rows.push(buttons.slice(index, index + size));
+    }
+
+    return rows;
   }
 
   async sendCreateExchangeMenu(config: TelegramBot, ctx: Context) {
