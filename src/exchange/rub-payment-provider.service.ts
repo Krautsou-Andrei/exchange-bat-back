@@ -15,7 +15,10 @@ type CreateRubPaymentParams = {
   externalId: string;
   amount: number;
   callbackUrl: string;
+  rateSource?: RubPaymentRateSource;
 };
+
+export type RubPaymentRateSource = "CBR" | "RAPIRA";
 
 type RubPaymentEnv = {
   apiUrl: string;
@@ -63,8 +66,8 @@ export class RubPaymentProviderService {
     return PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
   }
 
-  async getCallbackUrl() {
-    const callbackUrl = (await this.isNspkProviderEnabled())
+  async getCallbackUrl(rateSource?: RubPaymentRateSource) {
+    const callbackUrl = (await this.isNspkProviderEnabled(rateSource))
       ? this.getNspkCallbackUrl()
       : this.getSbpBusinessCallbackUrl();
 
@@ -80,21 +83,29 @@ export class RubPaymentProviderService {
   async createPayment(
     params: CreateRubPaymentParams,
   ): Promise<RubPaymentProviderResponse> {
-    if (await this.isNspkProviderEnabled()) {
+    if (await this.isNspkProviderEnabled(params.rateSource)) {
       return this.createNspkPayment(params);
     }
 
     return this.createSbpBusinessPayment(params);
   }
 
-  async isNspkProviderEnabled() {
+  async resolveRubPaymentRateSource(): Promise<RubPaymentRateSource> {
     const config = await this.prisma.diditConfig.upsert({
       where: { id: "default" },
       create: { id: "default" },
       update: {},
     });
 
-    return String(config.rubUsdtRateSource || "").toUpperCase() === "RAPIRA";
+    return String(config.rubUsdtRateSource || "").toUpperCase() === "RAPIRA"
+      ? "RAPIRA"
+      : "CBR";
+  }
+
+  async isNspkProviderEnabled(rateSource?: RubPaymentRateSource) {
+    const source = rateSource || (await this.resolveRubPaymentRateSource());
+
+    return source === "RAPIRA";
   }
 
   async getNspkPaymentStatus(

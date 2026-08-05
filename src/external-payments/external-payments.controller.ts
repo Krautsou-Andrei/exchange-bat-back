@@ -1,0 +1,91 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  Req,
+  Res,
+} from "@nestjs/common";
+import type { Request, Response } from "express";
+
+import { PublicRoute } from "src/auth/decorators/public-route.decorator";
+import { ExternalPaymentsService } from "./external-payments.service";
+
+@Controller("external-payments")
+export class ExternalPaymentsController {
+  constructor(
+    private readonly externalPaymentsService: ExternalPaymentsService,
+  ) {}
+
+  @PublicRoute()
+  @Post("/digiseller/:serviceId/init")
+  initializeDigisellerPayment(
+    @Param("serviceId") serviceId: string,
+    @Body() body: Record<string, unknown>,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    console.log("body", body);
+
+    return this.externalPaymentsService.initializeDigisellerPayment(
+      serviceId,
+      body,
+      request,
+      response,
+    );
+  }
+
+  @PublicRoute()
+  @Get("/digiseller/:serviceId/status")
+  getDigisellerPaymentStatus(
+    @Param("serviceId") serviceId: string,
+    @Query() query: Record<string, unknown>,
+    @Req() request: Request,
+  ) {
+    return this.externalPaymentsService.getDigisellerPaymentStatus(
+      serviceId,
+      query,
+      request,
+    );
+  }
+
+  @PublicRoute()
+  @Get("/digiseller/:serviceId/pay/:invoiceId")
+  renderPaymentPage(
+    @Param("serviceId") serviceId: string,
+    @Param("invoiceId") invoiceId: string,
+    @Res() response: Response,
+  ) {
+    return this.externalPaymentsService.renderPaymentPage(
+      serviceId,
+      invoiceId,
+      response,
+    );
+  }
+
+  @PublicRoute()
+  @Get("/digiseller/:serviceId/pay/:invoiceId/status")
+  getPaymentPageStatus(
+    @Param("serviceId") serviceId: string,
+    @Param("invoiceId") invoiceId: string,
+  ) {
+    return this.externalPaymentsService.getPublicPaymentPageStatus(
+      serviceId,
+      invoiceId,
+    );
+  }
+
+  @PublicRoute()
+  @Get("/digiseller/:serviceId/pay/:invoiceId/data")
+  getPaymentPageData(
+    @Param("serviceId") serviceId: string,
+    @Param("invoiceId") invoiceId: string,
+  ) {
+    return this.externalPaymentsService.getPublicPaymentPageData(
+      serviceId,
+      invoiceId,
+    );
+  }
+}

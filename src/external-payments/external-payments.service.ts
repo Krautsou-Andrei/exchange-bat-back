@@ -1,0 +1,799 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { EXTERNAL_PAYMENT_STATUS } from "@prisma/client";
+import { Request, Response } from "express";
+
+import { ExchangeService } from "src/exchange/exchange.service";
+import { PrismaService } from "src/prisma/prisma.service";
+import { CURRENCIES } from "src/shared/constants/currencies";
+import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import {
+  CreateExternalPaymentServiceDto,
+  UpdateExternalPaymentServiceDto,
+} from "./dto/external-payment-service.dto";
+import {
+  signDigisellerPayload,
+  verifyDigisellerSignature,
+} from "./lib/digiseller-signature";
+
+@Injectable()
+export class ExternalPaymentsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly exchangeService: ExchangeService,
+    private readonly secretCrypto: SecretCryptoService,
+  ) {}
+
+  async list() {
+    const services = await this.prisma.externalPaymentService.findMany({
+      orderBy: { createdAt: "desc" },
+    });
+
+    return {
+      data: services.map((service) => this.maskService(service)),
+      total: services.length,
+    };
+  }
+
+  async get(id: string) {
+    const service = await this.prisma.externalPaymentService.findUnique({
+      where: { id },
+    });
+
+    if (!service) {
+      throw new NotFoundException("External payment service was not found");
+    }
+
+    return this.maskService(service);
+  }
+
+  async create(dto: CreateExternalPaymentServiceDto) {
+    const service = await this.prisma.externalPaymentService.create({
+      data: {
+        title: dto.title,
+        type: dto.type || "DIGISELLER",
+        sellerId: dto.sellerId || null,
+        paymentMethodId: dto.paymentMethodId || null,
+        secret: this.secretCrypto.encrypt(dto.secret)!,
+        allowedIps: dto.allowedIps || [],
+        isActive: dto.isActive ?? true,
+      },
+    });
+
+    return this.maskService(service);
+  }
+
+  async update(id: string, dto: UpdateExternalPaymentServiceDto) {
+    const current = await this.prisma.externalPaymentService.findUnique({
+      where: { id },
+    });
+
+    if (!current) {
+      throw new NotFoundException("External payment service was not found");
+    }
+
+    const service = await this.prisma.externalPaymentService.update({
+      where: { id },
+      data: {
+        ...(dto.title !== undefined ? { title: dto.title } : {}),
+        ...(dto.type !== undefined ? { type: dto.type } : {}),
+        ...(dto.sellerId !== undefined ? { sellerId: dto.sellerId || null } : {}),
+        ...(dto.paymentMethodId !== undefined
+          ? { paymentMethodId: dto.paymentMethodId || null }
+          : {}),
+        ...(dto.secret ? { secret: this.secretCrypto.encrypt(dto.secret)! } : {}),
+        ...(dto.allowedIps !== undefined ? { allowedIps: dto.allowedIps } : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+      },
+    });
+
+    return this.maskService(service);
+  }
+
+  async remove(id: string) {
+    await this.prisma.externalPaymentService.delete({ where: { id } });
+
+    return { id };
+  }
+
+  async initializeDigisellerPayment(
+    serviceId: string,
+    body: Record<string, unknown>,
+    request: Request,
+    response: Response,
+  ) {
+    try {
+      return await this.initializeDigisellerPaymentUnsafe(
+        serviceId,
+        body,
+        request,
+        response,
+      );
+    } catch (error) {
+      console.error("[external-payments:digiseller] init failed", {
+        serviceId,
+        invoiceId: this.optionalString(body.invoice_id),
+        currency: this.optionalString(body.currency),
+        paymentId: this.optionalString(body.payment_id),
+        test: this.optionalString(body.test),
+        message: error instanceof Error ? error.message : String(error),
+      });
+
+      throw error;
+    }
+  }
+
+  private async initializeDigisellerPaymentUnsafe(
+    serviceId: string,
+    body: Record<string, unknown>,
+    request: Request,
+    response: Response,
+  ) {
+    const service = await this.getActiveDigisellerService(serviceId, request);
+    const secret = this.secretCrypto.decrypt(service.secret)!;
+
+    if (this.isDigisellerConnectivityCheck(body)) {
+      this.assertDigisellerSignatureIfPresent(body, secret, [
+        "invoice_id",
+        "amount",
+        "currency",
+        "payment_id",
+      ]);
+
+      return this.sendDigisellerInitCheckResponse(response);
+    }
+
+    this.assertDigisellerSignature(body, secret, [
+      "invoice_id",
+      "amount",
+      "currency",
+      "payment_id",
+    ]);
+
+    const invoiceId = this.requiredString(body.invoice_id, "invoice_id");
+    const amountText = this.requiredString(body.amount, "amount");
+    const currency = this.requiredString(body.currency, "currency").toUpperCase();
+    const amount = Number(amountText.replace(",", "."));
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException("Invalid amount");
+    }
+
+    if (currency !== CURRENCIES.RUB) {
+      throw new BadRequestException("Only RUB payments are supported");
+    }
+
+    const existing = await this.prisma.externalPaymentInvoice.findUnique({
+      where: {
+        serviceId_invoiceId: {
+          serviceId: service.id,
+          invoiceId,
+        },
+      },
+    });
+
+    if (existing?.paymentId) {
+      return this.redirectToPayPage(response, service.id, existing.id);
+    }
+
+    const invoice =
+      existing ||
+      (await this.prisma.externalPaymentInvoice.create({
+        data: {
+          serviceId: service.id,
+          invoiceId,
+          amount,
+          currency,
+          description: this.optionalString(body.description),
+          email: this.optionalString(body.email),
+          lang: this.optionalString(body.lang),
+          digisellerPaymentId:
+            this.optionalString(body.payment_id) || service.paymentMethodId,
+          returnUrl: this.getSafeHttpUrl(this.optionalString(body.return_url)),
+          rawInitPayload: this.toJson(body),
+        },
+      }));
+
+    try {
+      const user = await this.getOrCreateTechnicalUser(service.id);
+      const payment = await this.exchangeService.createExternalRubQrPayment({
+        userId: user.id,
+        externalId: this.buildExternalOrderId(service.id, invoiceId),
+        amount,
+        description:
+          this.optionalString(body.description) || `Digiseller invoice ${invoiceId}`,
+      });
+      const paymentData = payment.data as any;
+
+      await this.prisma.externalPaymentInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          exchangeId: paymentData.id,
+          paymentId: paymentData.payment?.id,
+          status: EXTERNAL_PAYMENT_STATUS.WAIT,
+        },
+      });
+
+      return this.redirectToPayPage(response, service.id, invoice.id);
+    } catch (error) {
+      await this.prisma.externalPaymentInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          status: EXTERNAL_PAYMENT_STATUS.ERROR,
+          lastStatusSendError:
+            error instanceof Error ? error.message : String(error),
+        },
+      });
+
+      throw error;
+    }
+  }
+
+  async getDigisellerPaymentStatus(
+    serviceId: string,
+    query: Record<string, unknown>,
+    request: Request,
+  ) {
+    const service = await this.getActiveDigisellerService(serviceId, request);
+    const secret = this.secretCrypto.decrypt(service.secret)!;
+
+    this.assertDigisellerSignature(query, secret, [
+      "invoice_id",
+      "seller_id",
+      "amount",
+      "currency",
+    ]);
+
+    if (
+      service.sellerId &&
+      query.seller_id &&
+      String(query.seller_id) !== service.sellerId
+    ) {
+      throw new ForbiddenException("Invalid seller_id");
+    }
+
+    const invoiceId = this.requiredString(query.invoice_id, "invoice_id");
+    const invoice = await this.prisma.externalPaymentInvoice.findUnique({
+      where: {
+        serviceId_invoiceId: {
+          serviceId: service.id,
+          invoiceId,
+        },
+      },
+    });
+
+    if (!invoice) {
+      return this.buildDigisellerStatusResponse(secret, {
+        invoice_id: invoiceId,
+        amount: this.formatAmount(Number(this.optionalString(query.amount) || 0)),
+        currency: (this.optionalString(query.currency) || CURRENCIES.RUB).toUpperCase(),
+        status: "error",
+        error: "Payment was not found",
+      });
+    }
+
+    await this.prisma.externalPaymentInvoice.update({
+      where: { id: invoice.id },
+      data: { rawStatusPayload: this.toJson(query) },
+    });
+
+    return this.buildDigisellerStatusResponse(secret, {
+      invoice_id: invoice.invoiceId,
+      amount: this.formatAmount(invoice.amount),
+      currency: invoice.currency,
+      status: this.toDigisellerStatus(invoice.status),
+      error: invoice.lastStatusSendError || "",
+    });
+  }
+
+  async renderPaymentPage(
+    serviceId: string,
+    invoiceRecordId: string,
+    response: Response,
+  ) {
+    const invoice = await this.prisma.externalPaymentInvoice.findFirst({
+      where: { id: invoiceRecordId, serviceId },
+    });
+
+    if (!invoice) {
+      throw new NotFoundException("Payment was not found");
+    }
+
+    const payment = invoice.paymentId
+      ? await this.prisma.payment.findUnique({ where: { id: invoice.paymentId } })
+      : null;
+    const qrUrl = this.getPaymentQrImageSrc(payment);
+    const statusUrl = `/api/external-payments/digiseller/${encodeURIComponent(
+      serviceId,
+    )}/pay/${encodeURIComponent(invoiceRecordId)}/status`;
+    const returnUrl = invoice.returnUrl || "";
+
+    response.setHeader("Content-Type", "text/html; charset=utf-8");
+    response.send(`<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Оплата заказа ${this.escapeHtml(invoice.invoiceId)}</title>
+  <style>
+    body{font-family:Arial,sans-serif;background:#f6f7fb;margin:0;padding:24px;color:#111827}
+    .card{max-width:520px;margin:0 auto;background:#fff;border-radius:16px;padding:24px;box-shadow:0 8px 30px rgba(15,23,42,.12);text-align:center}
+    .qr{max-width:280px;width:100%;border-radius:12px;margin:16px auto;display:block}
+    .btn{display:inline-block;background:#111827;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;margin-top:12px}
+    .muted{color:#6b7280;font-size:14px}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Оплата заказа #${this.escapeHtml(invoice.invoiceId)}</h1>
+    <p>Сумма: <b>${this.formatAmount(invoice.amount)} ${this.escapeHtml(invoice.currency)}</b></p>
+    ${
+      qrUrl
+        ? `<img class="qr" src="${this.escapeHtml(qrUrl)}" alt="QR для оплаты" />`
+        : ""
+    }
+    ${qrUrl ? "" : `<p class="muted">QR для оплаты пока не получен.</p>`}
+    <p class="muted">После успешной оплаты страница вернет вас в Digiseller.</p>
+  </div>
+  <script>
+    const returnUrl = ${JSON.stringify(returnUrl)};
+    async function poll() {
+      try {
+        const response = await fetch(${JSON.stringify(statusUrl)}, { cache: "no-store" });
+        const data = await response.json();
+        if (data.status === "paid" && returnUrl) {
+          window.location.href = returnUrl;
+          return;
+        }
+      } catch (error) {}
+      setTimeout(poll, 5000);
+    }
+    poll();
+  </script>
+</body>
+</html>`);
+  }
+
+  async getPublicPaymentPageStatus(serviceId: string, invoiceRecordId: string) {
+    const invoice = await this.prisma.externalPaymentInvoice.findFirst({
+      where: { id: invoiceRecordId, serviceId },
+      select: { status: true },
+    });
+
+    if (!invoice) {
+      throw new NotFoundException("Payment was not found");
+    }
+
+    return { status: this.toDigisellerStatus(invoice.status) };
+  }
+
+  async getPublicPaymentPageData(serviceId: string, invoiceRecordId: string) {
+    const invoice = await this.prisma.externalPaymentInvoice.findFirst({
+      where: { id: invoiceRecordId, serviceId },
+    });
+
+    if (!invoice) {
+      throw new NotFoundException("Payment was not found");
+    }
+
+    const payment = invoice.paymentId
+      ? await this.prisma.payment.findUnique({
+          where: { id: invoice.paymentId },
+          select: {
+            paymentUrl: true,
+            qrUrl: true,
+            providerPayload: true,
+            statusPayment: true,
+          },
+        })
+      : null;
+
+    return {
+      invoiceId: invoice.invoiceId,
+      amount: this.formatAmount(invoice.amount),
+      currency: invoice.currency,
+      description: invoice.description || "",
+      status: this.toDigisellerStatus(invoice.status),
+      paymentStatus: payment?.statusPayment || null,
+      paymentUrl: payment?.paymentUrl || "",
+      qrUrl: this.getPaymentQrImageSrc(payment),
+      returnUrl: invoice.returnUrl || "",
+    };
+  }
+
+  private async getActiveDigisellerService(serviceId: string, request: Request) {
+    const service = await this.prisma.externalPaymentService.findUnique({
+      where: { id: serviceId },
+    });
+
+    if (!service || service.type !== "DIGISELLER" || !service.isActive) {
+      throw new NotFoundException("External payment service is not connected");
+    }
+
+    this.assertAllowedIp(service.allowedIps, request);
+
+    return service;
+  }
+
+  private assertDigisellerSignature(
+    payload: Record<string, unknown>,
+    secret: string,
+    signedKeys?: string[],
+  ) {
+    const signable = this.flattenSignablePayload(payload, signedKeys);
+    const signature =
+      typeof payload.signature === "string" ? payload.signature : undefined;
+
+    if (!verifyDigisellerSignature(signable, signature, secret)) {
+      throw new ForbiddenException("Invalid Digiseller signature");
+    }
+  }
+
+  private assertDigisellerSignatureIfPresent(
+    payload: Record<string, unknown>,
+    secret: string,
+    signedKeys?: string[],
+  ) {
+    if (typeof payload.signature !== "string" || !payload.signature.trim()) {
+      return;
+    }
+
+    this.assertDigisellerSignature(payload, secret, signedKeys);
+  }
+
+  private flattenSignablePayload(
+    payload: Record<string, unknown>,
+    signedKeys?: string[],
+  ) {
+    const entries = signedKeys
+      ? signedKeys
+          .filter((key) => payload[key] !== undefined)
+          .map((key) => [key, payload[key]] as const)
+      : Object.entries(payload);
+
+    return Object.fromEntries(
+      entries
+        .filter(([, value]) => typeof value !== "object")
+        .map(([key, value]) => [key, value == null ? "" : String(value)]),
+    );
+  }
+
+  private buildDigisellerStatusResponse(
+    secret: string,
+    payload: {
+      invoice_id: string;
+      amount: string;
+      currency: string;
+      status: string;
+      error?: string;
+    },
+  ) {
+    return {
+      ...payload,
+      error: payload.error || "",
+      signature: signDigisellerPayload(
+        {
+          invoice_id: payload.invoice_id,
+          amount: payload.amount,
+          currency: payload.currency,
+          status: payload.status,
+        },
+        secret,
+      ),
+    };
+  }
+
+  private toDigisellerStatus(status: EXTERNAL_PAYMENT_STATUS) {
+    const map: Record<EXTERNAL_PAYMENT_STATUS, string> = {
+      WAIT: "wait",
+      PAID: "paid",
+      CANCELED: "canceled",
+      REFUNDED: "refunded",
+      ERROR: "error",
+    };
+
+    return map[status] || "wait";
+  }
+
+  private redirectToPayPage(
+    response: Response,
+    serviceId: string,
+    invoiceRecordId: string,
+  ) {
+    return response.redirect(302, this.getPaymentPageUrl(serviceId, invoiceRecordId));
+  }
+
+  private isDigisellerTestRequest(payload: Record<string, unknown>) {
+    return String(payload.test || "").trim() === "1";
+  }
+
+  private isDigisellerConnectivityCheck(payload: Record<string, unknown>) {
+    if (this.isDigisellerTestRequest(payload)) {
+      return true;
+    }
+
+    return (
+      !this.optionalString(payload.invoice_id) &&
+      !this.optionalString(payload.amount) &&
+      !this.optionalString(payload.currency) &&
+      !this.optionalString(payload.payment_id) &&
+      !this.optionalString(payload.signature)
+    );
+  }
+
+  private sendDigisellerInitCheckResponse(response: Response) {
+    response.setHeader("Content-Type", "text/plain; charset=utf-8");
+
+    return response.status(200).send("OK");
+  }
+
+  private async getOrCreateTechnicalUser(serviceId: string) {
+    const accountId = `external:digiseller:${serviceId}`;
+
+    const existing = await this.prisma.user.findFirst({
+      where: { accountId },
+    });
+
+    if (existing) {
+      return existing;
+    }
+
+    return this.prisma.user.create({
+      data: {
+        accountId,
+        username: `digiseller_${serviceId.slice(0, 8)}`,
+        firstName: "Digiseller",
+        lastName: "External payment",
+      },
+    });
+  }
+
+  private buildExternalOrderId(serviceId: string, invoiceId: string) {
+    return `DG-${serviceId.slice(0, 8)}-${invoiceId}`.slice(0, 120);
+  }
+
+  private maskService<T extends { secret?: string | null; id: string }>(
+    service: T,
+  ) {
+    return {
+      ...service,
+      secret: null,
+      hasSecret: Boolean(service.secret),
+      paymentUrl: `${this.getPublicApiUrl()}/api/external-payments/digiseller/${service.id}/init`,
+      paymentStatusUrl: `${this.getPublicApiUrl()}/api/external-payments/digiseller/${service.id}/status`,
+      digisellerStatusCallbackUrl: "https://oplata.info/callback/api",
+    };
+  }
+
+  private assertAllowedIp(allowedIps: string[], request: Request) {
+    if (!allowedIps.length) return;
+
+    const ip = this.getRequestIp(request);
+
+    if (!allowedIps.includes(ip)) {
+      throw new ForbiddenException("IP is not allowed");
+    }
+  }
+
+  private getRequestIp(request: Request) {
+    const forwardedFor = request.headers["x-forwarded-for"];
+    const raw = Array.isArray(forwardedFor)
+      ? forwardedFor[0]
+      : forwardedFor?.split(",")[0];
+
+    return (raw || request.ip || "").replace(/^::ffff:/, "").trim();
+  }
+
+  private requiredString(value: unknown, field: string) {
+    if (typeof value !== "string" || !value.trim()) {
+      throw new BadRequestException(`${field} is required`);
+    }
+
+    return value.trim();
+  }
+
+  private optionalString(value: unknown) {
+    return typeof value === "string" && value.trim() ? value.trim() : null;
+  }
+
+  private getSafeHttpUrl(value?: string | null) {
+    if (!value) return null;
+
+    try {
+      const url = new URL(value);
+
+      return url.protocol === "http:" || url.protocol === "https:"
+        ? url.toString()
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private formatAmount(value: number) {
+    return Number(value || 0).toFixed(2);
+  }
+
+  private getPaymentQrImageSrc(
+    payment?:
+      | {
+          paymentUrl?: string | null;
+          qrUrl?: string | null;
+          providerPayload?: unknown;
+        }
+      | null,
+  ) {
+    const directQr = this.optionalString(payment?.qrUrl);
+
+    if (directQr) return this.toQrImageSrc(directQr);
+
+    const payload = this.toRecord(payment?.providerPayload);
+    const response = this.toRecord(payload?.response);
+    const value = this.toRecord(response?.value);
+    const paymentDetails = this.toRecord(value?.paymentDetails);
+    const provider = this.toRecord(paymentDetails?.provider);
+
+    const payloadQr =
+      this.firstString(provider, [
+        "qrImageUrl",
+        "qrUrl",
+        "qrImageBase64",
+        "qrPayload",
+      ]) ||
+      this.firstString(paymentDetails, [
+        "qrImageUrl",
+        "qrUrl",
+        "qrImageBase64",
+        "qrPayload",
+      ]) ||
+      this.firstString(value, [
+        "qrImageUrl",
+        "qrUrl",
+        "qrImageBase64",
+        "qrPayload",
+      ]) ||
+      this.firstString(response, [
+        "qrImageUrl",
+        "qrUrl",
+        "qrImageBase64",
+        "qrPayload",
+      ]) ||
+      this.firstString(payload, [
+        "qrImageUrl",
+        "qrUrl",
+        "qrImageBase64",
+        "qrPayload",
+      ]);
+
+    if (payloadQr) return this.toQrImageSrc(payloadQr);
+
+    const paymentUrl = this.optionalString(payment?.paymentUrl);
+
+    return paymentUrl ? this.toQrImageSrc(paymentUrl) : "";
+  }
+
+  private toQrImageSrc(value: string) {
+    const trimmed = value.trim();
+
+    if (!trimmed) return "";
+    if (/^data:image\//i.test(trimmed)) return trimmed;
+    if (/^<svg[\s>]/i.test(trimmed)) {
+      return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(trimmed)}`;
+    }
+    if (/^https?:\/\//i.test(trimmed)) {
+      return this.isImageUrl(trimmed) ? trimmed : this.buildQrImageUrl(trimmed);
+    }
+    if (this.isImageBase64(trimmed)) {
+      return `data:${this.detectBase64ImageMime(trimmed)};base64,${trimmed.replace(/\s/g, "")}`;
+    }
+
+    return this.buildQrImageUrl(trimmed);
+  }
+
+  private firstString(
+    source: Record<string, unknown> | null | undefined,
+    keys: string[],
+  ) {
+    if (!source) return null;
+
+    for (const key of keys) {
+      const value = this.optionalString(source[key]);
+
+      if (value) return value;
+    }
+
+    return null;
+  }
+
+  private toRecord(value: unknown) {
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  }
+
+  private isImageUrl(value: string) {
+    try {
+      const url = new URL(value);
+
+      if (/api\.qrserver\.com$/i.test(url.hostname)) return true;
+
+      return /\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(url.pathname + url.search);
+    } catch {
+      return false;
+    }
+  }
+
+  private isImageBase64(value: string) {
+    const compact = value.replace(/\s/g, "");
+
+    if (compact.length < 80) return false;
+    if (!/^[a-z0-9+/=_-]+$/i.test(compact)) return false;
+
+    return /^(iVBORw0KGgo|\/9j\/|R0lGOD|UklGR|PHN2Z)/.test(compact);
+  }
+
+  private detectBase64ImageMime(value: string) {
+    const compact = value.replace(/\s/g, "");
+
+    if (compact.startsWith("/9j/")) return "image/jpeg";
+    if (compact.startsWith("R0lGOD")) return "image/gif";
+    if (compact.startsWith("UklGR")) return "image/webp";
+    if (compact.startsWith("PHN2Z")) return "image/svg+xml";
+
+    return "image/png";
+  }
+
+  private buildQrImageUrl(payload: string) {
+    return `https://api.qrserver.com/v1/create-qr-code/?size=480x480&data=${encodeURIComponent(payload)}`;
+  }
+
+  private getPublicApiUrl() {
+    return (
+      process.env.PUBLIC_API_URL ||
+      process.env.APP_URL_API ||
+      process.env.APP_URL ||
+      ""
+    ).replace(/\/$/, "");
+  }
+
+  private getPaymentPageUrl(serviceId: string, invoiceRecordId: string) {
+    const siteUrl = this.getPublicSiteUrl();
+    const path = `/ru/pay/digiseller/${encodeURIComponent(
+      serviceId,
+    )}/${encodeURIComponent(invoiceRecordId)}`;
+
+    if (siteUrl) {
+      return `${siteUrl}${path}`;
+    }
+
+    return `/api/external-payments/digiseller/${encodeURIComponent(
+      serviceId,
+    )}/pay/${encodeURIComponent(invoiceRecordId)}`;
+  }
+
+  private getPublicSiteUrl() {
+    return (
+      process.env.EXTERNAL_PAYMENT_SITE_URL ||
+      process.env.PUBLIC_SITE_URL ||
+      process.env.FRONTEND_URL ||
+      process.env.APP_FRONTEND_URL ||
+      ""
+    ).replace(/\/$/, "");
+  }
+
+  private toJson(value: unknown) {
+    return JSON.parse(JSON.stringify(value || {}));
+  }
+
+  private escapeHtml(value: string) {
+    return value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+}

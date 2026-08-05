@@ -15,6 +15,7 @@ import { ReferralModule } from "./referral/referral.module";
 import { RatesModule } from "./rates/rates.module";
 import { OfficesModule } from "./offices/offices.module";
 import { ExchangeModule } from "./exchange/exchange.module";
+import { ExternalPaymentsModule } from "./external-payments/external-payments.module";
 import { TransactionModule } from "./transaction/transaction.module";
 import { SupportChatModule } from "./support-chat/support-chat.module";
 
@@ -33,6 +34,7 @@ import { SupportChatModule } from "./support-chat/support-chat.module";
     RatesModule,
     OfficesModule,
     ExchangeModule,
+    ExternalPaymentsModule,
     AdminModule,
     ReferralModule,
     TransactionModule,

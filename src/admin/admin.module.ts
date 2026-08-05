@@ -15,6 +15,7 @@ import { ExchangeApiAccountsModule } from "src/exchange-api-accounts/exchange-ap
 import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-api-accounts.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { UserModule } from "src/user/user.module";
+import { ExternalPaymentsModule } from "src/external-payments/external-payments.module";
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { UserModule } from "src/user/user.module";
     ExchangeApiAccountsModule,
     RatesModule,
     UserModule,
+    ExternalPaymentsModule,
   ],
   controllers: [AdminController],
   providers: [

@@ -6,11 +6,13 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import {
+  EXTERNAL_PAYMENT_STATUS,
   Prisma,
   START_VERIFY,
   STATUS_EXCHANGE,
   TYPE_EXCHANGE,
 } from "@prisma/client";
+import axios from "axios";
 import { randomUUID } from "crypto";
 import { NotificationService } from "src/notification/notification.service";
 import { PrismaService } from "src/prisma/prisma.service";
@@ -18,6 +20,8 @@ import { ReferralService } from "src/referral/referral.service";
 import { RatesService } from "src/rates/rates.service";
 import { CURRENCIES, PAYMENT_PROVIDERS } from "src/shared/constants/currencies";
 import { mapCallbackStatus } from "src/shared/lib/map-callback-status";
+import { signDigisellerPayload } from "src/external-payments/lib/digiseller-signature";
+import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import {
   CalculateExchangeDto,
   CreateExchangeDto,
@@ -26,6 +30,7 @@ import {
 import {
   NspkPaymentStatusItem,
   RubPaymentProviderService,
+  RubPaymentRateSource,
 } from "./rub-payment-provider.service";
 
 type PaymentCallbackBody = Record<string, unknown>;
@@ -35,6 +40,15 @@ type ExchangeDeliveryOptions = {
   qrBotStaffId?: string;
   notificationChatId?: string;
   skipUserVerificationCheck?: boolean;
+  skipReferralProcessing?: boolean;
+  rubPaymentRateSource?: RubPaymentRateSource;
+};
+
+type ExternalRubQrPaymentInput = {
+  userId: string;
+  externalId?: string;
+  amount: number;
+  description?: string | null;
 };
 
 type CalculationRateRange = {
@@ -57,6 +71,7 @@ export class ExchangeService {
     private readonly rubPaymentProvider: RubPaymentProviderService,
     private readonly notification: NotificationService,
     private readonly referralService: ReferralService,
+    private readonly secretCrypto: SecretCryptoService,
   ) {}
 
   async calculate(dto: CalculateExchangeDto) {
@@ -270,6 +285,71 @@ export class ExchangeService {
     };
   }
 
+  async createExternalRubQrPayment(
+    input: ExternalRubQrPaymentInput,
+    deliveryOptions: ExchangeDeliveryOptions = {},
+  ) {
+    const amount = Number(input.amount);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException("Payment amount must be greater than zero");
+    }
+
+    const externalId = input.externalId || randomUUID();
+    const user = await this.prisma.user.findUnique({
+      where: { id: input.userId },
+    });
+
+    if (!user) {
+      throw new BadRequestException("User not found");
+    }
+
+    const { exchange, payment } = await this.prisma.$transaction(async (tx) => {
+      const createdExchange = await tx.exchange.create({
+        data: {
+          externalId,
+          userId: input.userId,
+          type: TYPE_EXCHANGE.SELL,
+          fromCurrency: CURRENCIES.RUB,
+          toCurrency: CURRENCIES.RUB,
+          fromAmount: amount,
+          toAmount: amount,
+          rate: "1",
+          wallet: input.description || null,
+          statusExchange: STATUS_EXCHANGE.IN_PROGRESS,
+        },
+      });
+      const createdPayment = await tx.payment.create({
+        data: {
+          externalId,
+          exchangeId: createdExchange.id,
+          userId: input.userId,
+          type: TYPE_EXCHANGE.SELL,
+          fromCurrency: CURRENCIES.RUB,
+          toCurrency: CURRENCIES.RUB,
+          fromAmount: amount,
+          toAmount: amount,
+          rate: "1",
+          paymentMethod: "DIGISELLER",
+          statusPayment: STATUS_EXCHANGE.IN_PROGRESS,
+        },
+      });
+      const updatedExchange = await tx.exchange.update({
+        where: { id: createdExchange.id },
+        data: { paymentId: createdPayment.id },
+      });
+
+      return { exchange: updatedExchange, payment: createdPayment };
+    });
+
+    return this.createRubPayment(exchange.id, payment.id, amount, {
+      suppressNotifications: true,
+      skipUserVerificationCheck: true,
+      skipReferralProcessing: true,
+      ...deliveryOptions,
+    });
+  }
+
   async handlePaymentCallback(body: PaymentCallbackBody) {
     const payload = this.getPaymentCallbackPayload(body);
     const lookupId = this.firstString(payload, [
@@ -378,6 +458,8 @@ export class ExchangeService {
       },
     );
 
+    await this.notifyExternalPaymentStatus(updatedPayment.id, status);
+
     return {
       success: true,
       status,
@@ -461,10 +543,15 @@ export class ExchangeService {
         data: { statusExchange: STATUS_EXCHANGE.OK },
       });
 
-      await this.notification.updatePaymentByStatus(
-        { ...updatedPayment, exchange: updatedExchange },
+    await this.notification.updatePaymentByStatus(
+      { ...updatedPayment, exchange: updatedExchange },
+      STATUS_EXCHANGE.OK,
+      { userIds: [exchange.userId] },
+    );
+
+      await this.notifyExternalPaymentStatus(
+        updatedPayment.id,
         STATUS_EXCHANGE.OK,
-        { userIds: [exchange.userId] },
       );
 
       return {
@@ -505,6 +592,11 @@ export class ExchangeService {
       { ...updatedPayment, exchange: updatedExchange },
       STATUS_EXCHANGE.CANCELED,
       { userIds: [exchange.userId] },
+    );
+
+    await this.notifyExternalPaymentStatus(
+      updatedPayment.id,
+      STATUS_EXCHANGE.CANCELED,
     );
 
     return {
@@ -1105,7 +1197,21 @@ export class ExchangeService {
       where: { id: exchangeId },
       include: { user: true },
     });
-    const callbackUrl = await this.rubPaymentProvider.getCallbackUrl();
+    const rateSource =
+      deliveryOptions?.rubPaymentRateSource ||
+      (await this.rubPaymentProvider.resolveRubPaymentRateSource());
+    const callbackUrl = await this.rubPaymentProvider.getCallbackUrl(rateSource);
+    const providerName =
+      rateSource === "RAPIRA"
+        ? PAYMENT_PROVIDERS.RUB_NSPK
+        : PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
+
+    console.info("[rub-payment] QR API selected", {
+      exchangeId,
+      paymentId,
+      rateSource,
+      provider: providerName,
+    });
 
     let providerPayment: Awaited<
       ReturnType<RubPaymentProviderService["createPayment"]>
@@ -1116,6 +1222,7 @@ export class ExchangeService {
         externalId: exchange.externalId,
         amount,
         callbackUrl,
+        rateSource,
       });
     } catch (error) {
       await this.markPaymentInitErrorSafe(exchangeId, paymentId, error);
@@ -1136,7 +1243,10 @@ export class ExchangeService {
         paymentUrl: providerPayment.paymentUrl,
         qrUrl: providerPayment.qrUrl,
         callbackUrl,
-        providerPayload: this.toJsonInput(providerPayment.raw),
+        providerPayload: this.toJsonInput({
+          ...providerPayment.raw,
+          rateSource,
+        }),
         statusPayment: STATUS_EXCHANGE.WAIT_BANK,
       },
       include: { exchange: true },
@@ -1159,13 +1269,15 @@ export class ExchangeService {
       );
     }
 
-    try {
-      await this.referralService.processReferralPayment(updatedExchange);
-    } catch (error) {
-      console.error("[exchange] referral processing after QR failed", {
-        exchangeId,
-        message: error instanceof Error ? error.message : String(error),
-      });
+    if (!deliveryOptions?.skipReferralProcessing) {
+      try {
+        await this.referralService.processReferralPayment(updatedExchange);
+      } catch (error) {
+        console.error("[exchange] referral processing after QR failed", {
+          exchangeId,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
 
     return {
@@ -1215,6 +1327,120 @@ export class ExchangeService {
         message: error instanceof Error ? error.message : String(error),
       });
     }
+  }
+
+  private async notifyExternalPaymentStatus(
+    paymentId: string,
+    status: STATUS_EXCHANGE,
+  ) {
+    const invoice = await this.prisma.externalPaymentInvoice.findUnique({
+      where: { paymentId },
+      include: { service: true },
+    });
+
+    if (!invoice || invoice.service.type !== "DIGISELLER") {
+      return;
+    }
+
+    const externalStatus = this.toExternalPaymentStatus(status);
+
+    if (
+      invoice.status === externalStatus &&
+      invoice.lastStatusSentAt &&
+      invoice.lastStatusSendError === null
+    ) {
+      return;
+    }
+
+    await this.prisma.externalPaymentInvoice.update({
+      where: { id: invoice.id },
+      data: { status: externalStatus },
+    });
+
+    if (!invoice.service.isActive) {
+      return;
+    }
+
+    const secret = this.secretCrypto.decrypt(invoice.service.secret);
+
+    if (!secret) {
+      await this.prisma.externalPaymentInvoice.update({
+        where: { id: invoice.id },
+        data: { lastStatusSendError: "Digiseller secret is empty" },
+      });
+      return;
+    }
+
+    const payload = {
+      invoice_id: invoice.invoiceId,
+      amount: this.formatExternalPaymentAmount(invoice.amount),
+      currency: invoice.currency,
+      status: this.toDigisellerStatus(externalStatus),
+    };
+    const signature = signDigisellerPayload(payload, secret);
+
+    try {
+      await axios.get("https://oplata.info/callback/api", {
+        params: { ...payload, signature },
+        timeout: 15000,
+      });
+
+      await this.prisma.externalPaymentInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          lastStatusSentAt: new Date(),
+          lastStatusSendError: null,
+        },
+      });
+    } catch (error) {
+      const message = axios.isAxiosError(error)
+        ? JSON.stringify(error.response?.data || error.message)
+        : error instanceof Error
+          ? error.message
+          : String(error);
+
+      await this.prisma.externalPaymentInvoice.update({
+        where: { id: invoice.id },
+        data: { lastStatusSendError: message },
+      });
+
+      console.error("[external-payments:digiseller] status callback failed", {
+        invoiceId: invoice.invoiceId,
+        paymentId,
+        status: payload.status,
+        message,
+      });
+    }
+  }
+
+  private toExternalPaymentStatus(status: STATUS_EXCHANGE) {
+    const map: Partial<Record<STATUS_EXCHANGE, EXTERNAL_PAYMENT_STATUS>> = {
+      [STATUS_EXCHANGE.OK]: EXTERNAL_PAYMENT_STATUS.PAID,
+      [STATUS_EXCHANGE.CANCELED]: EXTERNAL_PAYMENT_STATUS.CANCELED,
+      [STATUS_EXCHANGE.REFUNDED]: EXTERNAL_PAYMENT_STATUS.REFUNDED,
+      [STATUS_EXCHANGE.ERROR_ANTIFRAUD]: EXTERNAL_PAYMENT_STATUS.ERROR,
+      [STATUS_EXCHANGE.ERROR_BANK]: EXTERNAL_PAYMENT_STATUS.ERROR,
+      [STATUS_EXCHANGE.ERROR_INIT]: EXTERNAL_PAYMENT_STATUS.ERROR,
+      [STATUS_EXCHANGE.TIMEOUT]: EXTERNAL_PAYMENT_STATUS.ERROR,
+    };
+
+    return map[status] || EXTERNAL_PAYMENT_STATUS.WAIT;
+  }
+
+  private toDigisellerStatus(status: EXTERNAL_PAYMENT_STATUS) {
+    const map: Record<EXTERNAL_PAYMENT_STATUS, string> = {
+      WAIT: "wait",
+      PAID: "paid",
+      CANCELED: "canceled",
+      REFUNDED: "refunded",
+      ERROR: "error",
+    };
+
+    return map[status] || "wait";
+  }
+
+  private formatExternalPaymentAmount(value: number) {
+    return Number(value || 0).toFixed(2);
   }
 
   private firstString(source: PaymentCallbackBody, keys: string[]) {

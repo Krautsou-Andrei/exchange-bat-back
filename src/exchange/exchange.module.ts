@@ -6,6 +6,7 @@ import { ExchangeController } from "./exchange.controller";
 import { ExchangePaymentAutoCancelService } from "./exchange-payment-auto-cancel.service";
 import { ExchangeService } from "./exchange.service";
 import { RubPaymentProviderService } from "./rub-payment-provider.service";
+import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 
 @Module({
   controllers: [ExchangeController],
@@ -14,6 +15,7 @@ import { RubPaymentProviderService } from "./rub-payment-provider.service";
     ExchangeService,
     RubPaymentProviderService,
     ExchangePaymentAutoCancelService,
+    SecretCryptoService,
   ],
   exports: [ExchangeService],
 })

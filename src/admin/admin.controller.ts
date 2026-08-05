@@ -71,6 +71,11 @@ import {
   CreateExchangeApiAccountDto,
   UpdateExchangeApiAccountDto,
 } from "src/exchange-api-accounts/dto/exchange-api-account.dto";
+import { ExternalPaymentsService } from "src/external-payments/external-payments.service";
+import {
+  CreateExternalPaymentServiceDto,
+  UpdateExternalPaymentServiceDto,
+} from "src/external-payments/dto/external-payment-service.dto";
 
 @Controller("admin")
 export class AdminController {
@@ -85,7 +90,41 @@ export class AdminController {
     private readonly telegramPosts: TelegramPostSchedulerService,
     private readonly exchangeApiAccounts: ExchangeApiAccountsService,
     private readonly diditVerificationService: DiditVerificationService,
+    private readonly externalPayments: ExternalPaymentsService,
   ) {}
+
+  @Get("/external-payment-services")
+  @Roles(ROLE.SUPER_ADMIN)
+  getExternalPaymentServices() {
+    return this.externalPayments.list();
+  }
+
+  @Get("/external-payment-services/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  getExternalPaymentService(@Param("id") id: string) {
+    return this.externalPayments.get(id);
+  }
+
+  @Post("/external-payment-services")
+  @Roles(ROLE.SUPER_ADMIN)
+  createExternalPaymentService(@Body() dto: CreateExternalPaymentServiceDto) {
+    return this.externalPayments.create(dto);
+  }
+
+  @Put("/external-payment-services/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  updateExternalPaymentService(
+    @Param("id") id: string,
+    @Body() dto: UpdateExternalPaymentServiceDto,
+  ) {
+    return this.externalPayments.update(id, dto);
+  }
+
+  @Delete("/external-payment-services/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  deleteExternalPaymentService(@Param("id") id: string) {
+    return this.externalPayments.remove(id);
+  }
 
   @Get("/exchange-api-accounts")
   @Roles(ROLE.SUPER_ADMIN)
