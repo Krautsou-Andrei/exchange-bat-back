@@ -206,10 +206,10 @@ export class TelegramBotRegistryService
         this.qrBot.sendQrSalesReport(config, ctx),
       );
       bot.hears("Обновить курсы", (ctx) =>
-        this.qrBot.syncQrRates(config, ctx),
+        this.qrBot.syncQrRates(config, ctx, true),
       );
       bot.hears("Изменить курс", (ctx) =>
-        this.qrBot.showQrRateMenu(config, ctx),
+        this.qrBot.showQrRateMenu(config, ctx, true),
       );
       bot.action(/^admin_rates:(.+)$/, (ctx) =>
         this.qrBot.handleRateAction(config, ctx),

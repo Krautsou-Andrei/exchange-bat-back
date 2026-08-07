@@ -35,6 +35,7 @@ type TelegramInlineKeyboard = Array<
 type RateControlOptions = {
   rootBackCallbackData?: string | null;
   syncBackCallbackData?: string;
+  forceNewMessage?: boolean;
 };
 
 type RateEditContext = Context & {
@@ -93,6 +94,7 @@ export class TelegramRateControlService {
         ),
       },
       store,
+      { forceNewMessage: options.forceNewMessage },
     );
   }
 
@@ -106,6 +108,23 @@ export class TelegramRateControlService {
     await this.answerCallbackQuerySafe(ctx, "Обновляю курсы...");
 
     try {
+      if (options.forceNewMessage) {
+        await this.sendOrEditRateMessage(
+          ctx,
+          "⏳ Обновляю курсы...",
+          {
+            inlineKeyboard: this.withBackButton(
+              [],
+              options.syncBackCallbackData ??
+                options.rootBackCallbackData ??
+                "admin_rates:admin",
+            ),
+          },
+          store,
+          { forceNewMessage: true },
+        );
+      }
+
       const result = await this.rateAutoUpdateService.updateAllExchangeRates();
       await this.sendOrEditRateMessage(
         ctx,
@@ -120,6 +139,7 @@ export class TelegramRateControlService {
           ),
         },
         store,
+        { forceNewMessage: false },
       );
     } catch (error) {
       await this.sendOrEditRateMessage(
@@ -136,6 +156,7 @@ export class TelegramRateControlService {
           ),
         },
         store,
+        { forceNewMessage: false },
       );
     }
   }
@@ -565,22 +586,30 @@ export class TelegramRateControlService {
       inlineKeyboard?: TelegramInlineKeyboard;
     } = {},
     store?: TelegramRateControlStateStore,
+    delivery: { forceNewMessage?: boolean } = {},
   ) {
     if (!ctx.from) return;
 
     const state = this.getState(store, ctx);
     const callbackMessage = (ctx.callbackQuery as any)?.message;
     const chatId = ctx.from.id;
-    const messageId =
-      callbackMessage?.chat?.id === chatId
-        ? callbackMessage.message_id
-        : state.rateMenuMessageId;
+    const callbackMessageId =
+      callbackMessage?.chat?.id === chatId ? callbackMessage.message_id : null;
+    const messageId = callbackMessageId ?? state.rateMenuMessageId;
     const extra = {
       ...(options.parse_mode ? { parse_mode: options.parse_mode } : {}),
       ...(options.inlineKeyboard
         ? { reply_markup: { inline_keyboard: options.inlineKeyboard } }
         : {}),
     };
+
+    if (delivery.forceNewMessage) {
+      await this.deleteRateMessageSafe(chatId, state.rateMenuMessageId, ctx);
+
+      const sent = await ctx.telegram.sendMessage(chatId, text, extra as any);
+      this.updateState(store, ctx, { rateMenuMessageId: sent.message_id });
+      return;
+    }
 
     if (messageId) {
       try {
@@ -607,6 +636,20 @@ export class TelegramRateControlService {
 
     const sent = await ctx.telegram.sendMessage(chatId, text, extra as any);
     this.updateState(store, ctx, { rateMenuMessageId: sent.message_id });
+  }
+
+  private async deleteRateMessageSafe(
+    chatId: number,
+    messageId: number | undefined,
+    ctx: Context,
+  ) {
+    if (!messageId) return;
+
+    try {
+      await ctx.telegram.deleteMessage(chatId, messageId);
+    } catch {
+      // Сообщение могло быть уже удалено или быть слишком старым для удаления.
+    }
   }
 
   private withBackButton<T extends { text: string; callback_data?: string }>(

@@ -186,23 +186,39 @@ export class TelegramQrBotService {
     return user?.telegramLanguage || "ru";
   }
 
-  async showQrRateMenu(config: TelegramBot, ctx: Context) {
+  async showQrRateMenu(
+    config: TelegramBot,
+    ctx: Context,
+    forceNewMessage = false,
+  ) {
     if (!ctx.from) return;
     await this.rateControl.showRootMenu(
       ctx,
       await this.getTelegramLanguage(ctx.from.id.toString()),
       this.rateStateStore(config, ctx),
-      { rootBackCallbackData: null, syncBackCallbackData: "admin_rates:menu" },
+      {
+        rootBackCallbackData: null,
+        syncBackCallbackData: "admin_rates:menu",
+        forceNewMessage,
+      },
     );
   }
 
-  async syncQrRates(config: TelegramBot, ctx: Context) {
+  async syncQrRates(
+    config: TelegramBot,
+    ctx: Context,
+    forceNewMessage = false,
+  ) {
     if (!ctx.from) return;
     await this.rateControl.syncRates(
       ctx,
       await this.getTelegramLanguage(ctx.from.id.toString()),
       this.rateStateStore(config, ctx),
-      { rootBackCallbackData: null, syncBackCallbackData: "admin_rates:menu" },
+      {
+        rootBackCallbackData: null,
+        syncBackCallbackData: "admin_rates:menu",
+        forceNewMessage,
+      },
     );
   }
 
@@ -539,12 +555,12 @@ export class TelegramQrBotService {
     }
 
     if (value === "Обновить курсы") {
-      await this.syncQrRates(config, ctx);
+      await this.syncQrRates(config, ctx, true);
       return;
     }
 
     if (value === "Изменить курс") {
-      await this.showQrRateMenu(config, ctx);
+      await this.showQrRateMenu(config, ctx, true);
       return;
     }
 
