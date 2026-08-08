@@ -603,7 +603,6 @@ export class ExternalPaymentsService {
           this.buildExternalOrderId(service.id, invoice.invoiceId),
         paymentUrl: invoice.paymentUrl || "",
         qrUrl: invoice.qrUrl || "",
-        returnUrl: invoice.returnUrl || "",
         providerPaymentId: invoice.providerPaymentId || "",
       },
       service: {
@@ -855,6 +854,7 @@ export class ExternalPaymentsService {
           this.buildApiExternalOrderId(service.id, invoice.invoiceId),
         paymentUrl: invoice.paymentUrl || "",
         qrUrl: invoice.qrUrl || "",
+        returnUrl: invoice.returnUrl || "",
         providerPaymentId: invoice.providerPaymentId || "",
       },
       service: {
