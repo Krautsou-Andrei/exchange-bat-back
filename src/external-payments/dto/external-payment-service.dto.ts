@@ -3,6 +3,7 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsNumber,
   IsOptional,
   IsString,
   MinLength,
@@ -32,6 +33,32 @@ export class CreateExternalPaymentServiceDto {
   @IsArray()
   @IsString({ each: true })
   allowedIps?: string[];
+
+  @IsOptional()
+  @IsString()
+  rubPaymentApiUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  rubPaymentApiKeyAuth?: string;
+
+  @IsOptional()
+  @IsString()
+  rubPaymentTerminalName?: string;
+
+  @IsOptional()
+  @IsString()
+  rubPaymentTerminalKey?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  rubPaymentCostPercent?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  rubPaymentMarginPercent?: number;
 
   @IsOptional()
   @Type(() => Boolean)
@@ -64,6 +91,32 @@ export class UpdateExternalPaymentServiceDto {
   @IsArray()
   @IsString({ each: true })
   allowedIps?: string[];
+
+  @IsOptional()
+  @IsString()
+  rubPaymentApiUrl?: string | null;
+
+  @IsOptional()
+  @IsString()
+  rubPaymentApiKeyAuth?: string | null;
+
+  @IsOptional()
+  @IsString()
+  rubPaymentTerminalName?: string | null;
+
+  @IsOptional()
+  @IsString()
+  rubPaymentTerminalKey?: string | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  rubPaymentCostPercent?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  rubPaymentMarginPercent?: number | null;
 
   @IsOptional()
   @Type(() => Boolean)

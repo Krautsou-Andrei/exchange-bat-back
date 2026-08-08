@@ -60,6 +60,16 @@ export class ExternalPaymentsService {
         paymentMethodId: dto.paymentMethodId || null,
         secret: this.secretCrypto.encrypt(dto.secret)!,
         allowedIps: dto.allowedIps || [],
+        rubPaymentApiUrl: dto.rubPaymentApiUrl || null,
+        rubPaymentApiKeyAuth: dto.rubPaymentApiKeyAuth
+          ? this.secretCrypto.encrypt(dto.rubPaymentApiKeyAuth)
+          : null,
+        rubPaymentTerminalName: dto.rubPaymentTerminalName || null,
+        rubPaymentTerminalKey: dto.rubPaymentTerminalKey
+          ? this.secretCrypto.encrypt(dto.rubPaymentTerminalKey)
+          : null,
+        rubPaymentCostPercent: dto.rubPaymentCostPercent ?? 0,
+        rubPaymentMarginPercent: dto.rubPaymentMarginPercent ?? 0,
         isActive: dto.isActive ?? true,
       },
     });
@@ -87,6 +97,32 @@ export class ExternalPaymentsService {
           : {}),
         ...(dto.secret ? { secret: this.secretCrypto.encrypt(dto.secret)! } : {}),
         ...(dto.allowedIps !== undefined ? { allowedIps: dto.allowedIps } : {}),
+        ...(dto.rubPaymentApiUrl !== undefined
+          ? { rubPaymentApiUrl: dto.rubPaymentApiUrl || null }
+          : {}),
+        ...(dto.rubPaymentApiKeyAuth
+          ? {
+              rubPaymentApiKeyAuth: this.secretCrypto.encrypt(
+                dto.rubPaymentApiKeyAuth,
+              ),
+            }
+          : {}),
+        ...(dto.rubPaymentTerminalName !== undefined
+          ? { rubPaymentTerminalName: dto.rubPaymentTerminalName || null }
+          : {}),
+        ...(dto.rubPaymentTerminalKey
+          ? {
+              rubPaymentTerminalKey: this.secretCrypto.encrypt(
+                dto.rubPaymentTerminalKey,
+              ),
+            }
+          : {}),
+        ...(dto.rubPaymentCostPercent !== undefined
+          ? { rubPaymentCostPercent: dto.rubPaymentCostPercent ?? 0 }
+          : {}),
+        ...(dto.rubPaymentMarginPercent !== undefined
+          ? { rubPaymentMarginPercent: dto.rubPaymentMarginPercent ?? 0 }
+          : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
     });
@@ -206,6 +242,11 @@ export class ExternalPaymentsService {
         amount,
         description:
           this.optionalString(body.description) || `Digiseller invoice ${invoiceId}`,
+      }, {
+        rubPaymentEnv: this.getExternalRubPaymentEnv(service),
+        externalPaymentServiceId: service.id,
+        externalPaymentCostPercent: service.rubPaymentCostPercent,
+        externalPaymentMarginPercent: service.rubPaymentMarginPercent,
       });
       const paymentData = payment.data as any;
 
@@ -288,6 +329,246 @@ export class ExternalPaymentsService {
       status: this.toDigisellerStatus(invoice.status),
       error: invoice.lastStatusSendError || "",
     });
+  }
+
+  async getDigisellerStandaloneConfig(
+    serviceId: string,
+    payload: Record<string, unknown>,
+    request: Request,
+  ) {
+    const service = await this.getActiveDigisellerService(serviceId, request);
+    const secret = this.secretCrypto.decrypt(service.secret)!;
+    const signedKeys = this.optionalString(payload.seller_id)
+      ? ["invoice_id", "seller_id", "amount", "currency"]
+      : ["invoice_id", "amount", "currency", "payment_id"];
+
+    this.assertDigisellerSignature(payload, secret, signedKeys);
+
+    if (
+      service.sellerId &&
+      payload.seller_id &&
+      String(payload.seller_id) !== service.sellerId
+    ) {
+      throw new ForbiddenException("Invalid seller_id");
+    }
+
+    return {
+      service: {
+        id: service.id,
+        sellerId: service.sellerId,
+        paymentMethodId: service.paymentMethodId,
+        rubPaymentCostPercent: service.rubPaymentCostPercent,
+        rubPaymentMarginPercent: service.rubPaymentMarginPercent,
+      },
+      digiseller: { verified: true },
+    };
+  }
+
+  async initializeDigisellerStandalonePayment(
+    serviceId: string,
+    payload: Record<string, unknown>,
+    request: Request,
+  ) {
+    const service = await this.getActiveDigisellerService(serviceId, request);
+    const secret = this.secretCrypto.decrypt(service.secret)!;
+
+    this.assertDigisellerSignature(payload, secret, [
+      "invoice_id",
+      "amount",
+      "currency",
+      "payment_id",
+    ]);
+
+    const invoiceId = this.requiredString(payload.invoice_id, "invoice_id");
+    const amountText = this.requiredString(payload.amount, "amount");
+    const currency = this.requiredString(payload.currency, "currency").toUpperCase();
+    const amount = Number(amountText.replace(",", "."));
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException("Invalid amount");
+    }
+
+    const invoice = await this.prisma.externalPaymentInvoice.upsert({
+      where: {
+        serviceId_invoiceId: {
+          serviceId: service.id,
+          invoiceId,
+        },
+      },
+      create: {
+        serviceId: service.id,
+        invoiceId,
+        amount,
+        currency,
+        description: this.optionalString(payload.description),
+        email: this.optionalString(payload.email),
+        lang: this.optionalString(payload.lang),
+        digisellerPaymentId:
+          this.optionalString(payload.payment_id) || service.paymentMethodId,
+        returnUrl: this.getSafeHttpUrl(this.optionalString(payload.return_url)),
+        rawInitPayload: this.toJson(payload),
+      },
+      update: {
+        amount,
+        currency,
+        description: this.optionalString(payload.description),
+        email: this.optionalString(payload.email),
+        lang: this.optionalString(payload.lang),
+        digisellerPaymentId:
+          this.optionalString(payload.payment_id) || service.paymentMethodId,
+        returnUrl: this.getSafeHttpUrl(this.optionalString(payload.return_url)),
+        rawInitPayload: this.toJson(payload),
+      },
+    });
+    const token = this.buildStandaloneToken(secret, invoice.id, invoice.invoiceId);
+
+    return {
+      invoice: {
+        id: invoice.id,
+        invoiceId: invoice.invoiceId,
+        amount: this.formatAmount(invoice.amount),
+        currency: invoice.currency,
+        description: invoice.description || "",
+        returnUrl: invoice.returnUrl || "",
+        status: this.toDigisellerStatus(invoice.status),
+        standaloneExternalId:
+          invoice.standaloneExternalId ||
+          this.buildExternalOrderId(service.id, invoice.invoiceId),
+        paymentUrl: invoice.paymentUrl || "",
+        qrUrl: invoice.qrUrl || "",
+        providerPaymentId: invoice.providerPaymentId || "",
+      },
+      service: {
+        id: service.id,
+        paymentMethodId: service.paymentMethodId,
+        rubPaymentCostPercent: service.rubPaymentCostPercent,
+        rubPaymentMarginPercent: service.rubPaymentMarginPercent,
+      },
+      token,
+    };
+  }
+
+  async updateDigisellerStandaloneProvider(
+    serviceId: string,
+    invoiceRecordId: string,
+    payload: Record<string, unknown>,
+  ) {
+    const service = await this.prisma.externalPaymentService.findUnique({
+      where: { id: serviceId },
+    });
+    const invoice = await this.prisma.externalPaymentInvoice.findFirst({
+      where: { id: invoiceRecordId, serviceId },
+    });
+
+    if (!service || !invoice) {
+      throw new NotFoundException("External payment invoice was not found");
+    }
+
+    const secret = this.secretCrypto.decrypt(service.secret)!;
+    this.assertStandaloneToken(
+      secret,
+      invoice.id,
+      invoice.invoiceId,
+      this.optionalString(payload.token),
+    );
+
+    const providerStatus = this.optionalString(payload.providerStatus);
+    const status =
+      this.toExternalPaymentStatusFromProvider(providerStatus) ||
+      EXTERNAL_PAYMENT_STATUS.WAIT;
+
+    const updated = await this.prisma.externalPaymentInvoice.update({
+      where: { id: invoice.id },
+      data: {
+        standaloneExternalId:
+          this.optionalString(payload.standaloneExternalId) ||
+          invoice.standaloneExternalId,
+        providerPaymentId:
+          this.optionalString(payload.providerPaymentId) ||
+          invoice.providerPaymentId,
+        paymentUrl: this.optionalString(payload.paymentUrl) || invoice.paymentUrl,
+        qrUrl: this.optionalString(payload.qrUrl) || invoice.qrUrl,
+        providerStatus: providerStatus || invoice.providerStatus,
+        providerPayload: this.toJson(payload.providerPayload || payload),
+        status,
+        lastStatusSendError:
+          status === EXTERNAL_PAYMENT_STATUS.ERROR
+            ? this.optionalString(payload.error)
+            : null,
+      },
+    });
+
+    return { data: updated };
+  }
+
+  async handleDigisellerStandaloneCallback(
+    serviceId: string,
+    payload: Record<string, unknown>,
+  ) {
+    const lookupId = this.firstString(payload, [
+      "id_order",
+      "idOrder",
+      "external_id",
+      "externalId",
+      "order_id",
+      "orderId",
+      "payment_id",
+      "paymentId",
+      "externalPaymentId",
+      "external_payment_id",
+      "transaction_id",
+      "transactionId",
+      "id",
+    ]);
+
+    if (!lookupId) {
+      throw new BadRequestException("Payment callback id is required");
+    }
+
+    const invoice = await this.prisma.externalPaymentInvoice.findFirst({
+      where: {
+        serviceId,
+        OR: [
+          { standaloneExternalId: lookupId },
+          { providerPaymentId: lookupId },
+          { invoiceId: lookupId },
+        ],
+      },
+    });
+
+    if (!invoice) {
+      throw new NotFoundException("External payment invoice was not found");
+    }
+
+    const providerStatus = this.firstString(payload, [
+      "Status",
+      "status",
+      "state",
+      "payment_status",
+      "providerStatus",
+      "result",
+    ]);
+    const providerPaymentId = this.firstString(payload, [
+      "id_order_glob",
+      "payment_id",
+      "paymentId",
+      "transaction_id",
+      "transactionId",
+      "id",
+    ]);
+    const status =
+      this.toExternalPaymentStatusFromProvider(providerStatus) || invoice.status;
+    const updated = await this.prisma.externalPaymentInvoice.update({
+      where: { id: invoice.id },
+      data: {
+        status,
+        providerStatus: providerStatus || invoice.providerStatus,
+        providerPaymentId: providerPaymentId || invoice.providerPaymentId,
+        callbackPayload: this.toJson(payload),
+      },
+    });
+
+    return { data: updated };
   }
 
   async renderPaymentPage(
@@ -399,8 +680,10 @@ export class ExternalPaymentsService {
       description: invoice.description || "",
       status: this.toDigisellerStatus(invoice.status),
       paymentStatus: payment?.statusPayment || null,
-      paymentUrl: payment?.paymentUrl || "",
-      qrUrl: this.getPaymentQrImageSrc(payment),
+      paymentUrl: payment?.paymentUrl || invoice.paymentUrl || "",
+      qrUrl:
+        this.getPaymentQrImageSrc(payment) ||
+        this.toQrImageSrc(invoice.qrUrl || invoice.paymentUrl || ""),
       returnUrl: invoice.returnUrl || "",
     };
   }
@@ -487,6 +770,85 @@ export class ExternalPaymentsService {
     };
   }
 
+  private buildStandaloneToken(
+    secret: string,
+    invoiceRecordId: string,
+    invoiceId: string,
+  ) {
+    return signDigisellerPayload(
+      {
+        invoice_id: invoiceId,
+        invoice_record_id: invoiceRecordId,
+      },
+      secret,
+    );
+  }
+
+  private assertStandaloneToken(
+    secret: string,
+    invoiceRecordId: string,
+    invoiceId: string,
+    token: string | null,
+  ) {
+    const expected = this.buildStandaloneToken(secret, invoiceRecordId, invoiceId);
+
+    if (!token || token.length !== expected.length || token !== expected) {
+      throw new ForbiddenException("Invalid standalone payment token");
+    }
+  }
+
+  private toExternalPaymentStatusFromProvider(status?: string | null) {
+    const normalized = String(status || "").toUpperCase();
+
+    if (
+      [
+        "OK",
+        "DONE",
+        "SUCCESS",
+        "SUCCEEDED",
+        "PAID",
+        "COMPLETED",
+        "CONFIRMED",
+      ].includes(normalized)
+    ) {
+      return EXTERNAL_PAYMENT_STATUS.PAID;
+    }
+
+    if (
+      [
+        "CANCELED",
+        "CANCELLED",
+        "FAILED",
+        "DECLINED",
+        "REJECTED",
+        "CANCEL",
+        "FAIL",
+      ].includes(normalized)
+    ) {
+      return EXTERNAL_PAYMENT_STATUS.CANCELED;
+    }
+
+    if (["REFUNDED", "REFUND"].includes(normalized)) {
+      return EXTERNAL_PAYMENT_STATUS.REFUNDED;
+    }
+
+    if (
+      [
+        "ERROR",
+        "ERROR_BANK",
+        "BANK_ERROR",
+        "ERROR_ANTIFRAUD",
+        "ANTIFRAUD_ERROR",
+        "TIMEOUT",
+        "EXPIRED",
+      ].includes(normalized)
+    ) {
+      return EXTERNAL_PAYMENT_STATUS.ERROR;
+    }
+
+    return null;
+  }
+
   private toDigisellerStatus(status: EXTERNAL_PAYMENT_STATUS) {
     const map: Record<EXTERNAL_PAYMENT_STATUS, string> = {
       WAIT: "wait",
@@ -563,10 +925,42 @@ export class ExternalPaymentsService {
       ...service,
       secret: null,
       hasSecret: Boolean(service.secret),
+      rubPaymentApiKeyAuth: null,
+      rubPaymentTerminalKey: null,
+      hasRubPaymentApiKeyAuth: Boolean(
+        (service as { rubPaymentApiKeyAuth?: string | null }).rubPaymentApiKeyAuth,
+      ),
+      hasRubPaymentTerminalKey: Boolean(
+        (service as { rubPaymentTerminalKey?: string | null }).rubPaymentTerminalKey,
+      ),
       paymentUrl: `${this.getPublicApiUrl()}/api/external-payments/digiseller/${service.id}/init`,
       paymentStatusUrl: `${this.getPublicApiUrl()}/api/external-payments/digiseller/${service.id}/status`,
       digisellerStatusCallbackUrl: "https://oplata.info/callback/api",
     };
+  }
+
+  private getExternalRubPaymentEnv(service: {
+    rubPaymentApiUrl?: string | null;
+    rubPaymentApiKeyAuth?: string | null;
+    rubPaymentTerminalName?: string | null;
+    rubPaymentTerminalKey?: string | null;
+  }) {
+    const apiUrl = service.rubPaymentApiUrl?.trim();
+    const apiKeyAuth = service.rubPaymentApiKeyAuth
+      ? this.secretCrypto.decrypt(service.rubPaymentApiKeyAuth)?.trim()
+      : "";
+    const terminalName = service.rubPaymentTerminalName?.trim();
+    const terminalKey = service.rubPaymentTerminalKey
+      ? this.secretCrypto.decrypt(service.rubPaymentTerminalKey)?.trim()
+      : "";
+
+    if (!apiUrl || !apiKeyAuth || !terminalName || !terminalKey) {
+      throw new BadRequestException(
+        "External payment RUB payment API settings are not configured",
+      );
+    }
+
+    return { apiUrl, apiKeyAuth, terminalName, terminalKey };
   }
 
   private assertAllowedIp(allowedIps: string[], request: Request) {

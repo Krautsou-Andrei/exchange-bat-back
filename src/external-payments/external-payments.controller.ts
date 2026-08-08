@@ -52,6 +52,60 @@ export class ExternalPaymentsController {
   }
 
   @PublicRoute()
+  @Post("/digiseller/:serviceId/standalone-config")
+  getDigisellerStandaloneConfig(
+    @Param("serviceId") serviceId: string,
+    @Body() body: Record<string, unknown>,
+    @Req() request: Request,
+  ) {
+    return this.externalPaymentsService.getDigisellerStandaloneConfig(
+      serviceId,
+      body,
+      request,
+    );
+  }
+
+  @PublicRoute()
+  @Post("/digiseller/:serviceId/standalone/init")
+  initializeDigisellerStandalonePayment(
+    @Param("serviceId") serviceId: string,
+    @Body() body: Record<string, unknown>,
+    @Req() request: Request,
+  ) {
+    return this.externalPaymentsService.initializeDigisellerStandalonePayment(
+      serviceId,
+      body,
+      request,
+    );
+  }
+
+  @PublicRoute()
+  @Post("/digiseller/:serviceId/standalone/:invoiceRecordId/provider")
+  updateDigisellerStandaloneProvider(
+    @Param("serviceId") serviceId: string,
+    @Param("invoiceRecordId") invoiceRecordId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.externalPaymentsService.updateDigisellerStandaloneProvider(
+      serviceId,
+      invoiceRecordId,
+      body,
+    );
+  }
+
+  @PublicRoute()
+  @Post("/digiseller/:serviceId/standalone/callback")
+  handleDigisellerStandaloneCallback(
+    @Param("serviceId") serviceId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.externalPaymentsService.handleDigisellerStandaloneCallback(
+      serviceId,
+      body,
+    );
+  }
+
+  @PublicRoute()
   @Get("/digiseller/:serviceId/pay/:invoiceId")
   renderPaymentPage(
     @Param("serviceId") serviceId: string,

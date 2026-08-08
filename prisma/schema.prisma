@@ -107,47 +107,62 @@ model ExchangeApiAccount {
 }
 
 model ExternalPaymentService {
-  id              String                        @id @default(cuid())
-  title           String
-  type            EXTERNAL_PAYMENT_SERVICE_TYPE @default(DIGISELLER)
-  sellerId        String?
-  paymentMethodId String?
-  secret          String
-  allowedIps      String[]                      @default([])
-  isActive        Boolean                       @default(true)
-  createdAt       DateTime                      @default(now())
-  updatedAt       DateTime                      @updatedAt
-  invoices        ExternalPaymentInvoice[]
+  id                      String                        @id @default(cuid())
+  title                   String
+  type                    EXTERNAL_PAYMENT_SERVICE_TYPE @default(DIGISELLER)
+  sellerId                String?
+  paymentMethodId         String?
+  secret                  String
+  allowedIps              String[]                      @default([])
+  rubPaymentApiUrl        String?
+  rubPaymentApiKeyAuth    String?
+  rubPaymentTerminalName  String?
+  rubPaymentTerminalKey   String?
+  rubPaymentCostPercent   Float                         @default(0)
+  rubPaymentMarginPercent Float                         @default(0)
+  isActive                Boolean                       @default(true)
+  createdAt               DateTime                      @default(now())
+  updatedAt               DateTime                      @updatedAt
+  invoices                ExternalPaymentInvoice[]
 
   @@index([type, isActive])
 }
 
 model ExternalPaymentInvoice {
-  id                      String                  @id @default(cuid())
-  serviceId               String
-  invoiceId               String
-  amount                  Float
-  currency                String
-  description             String?
-  email                   String?
-  lang                    String?
-  digisellerPaymentId     String?
-  returnUrl               String?
-  exchangeId              String?                 @unique
-  paymentId               String?                 @unique
-  status                  EXTERNAL_PAYMENT_STATUS @default(WAIT)
-  lastStatusSentAt        DateTime?
-  lastStatusSendError     String?
-  rawInitPayload          Json?
-  rawStatusPayload        Json?
-  createdAt               DateTime                @default(now())
-  updatedAt               DateTime                @updatedAt
-  service                 ExternalPaymentService  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  id                   String                  @id @default(cuid())
+  serviceId            String
+  invoiceId            String
+  amount               Float
+  currency             String
+  description          String?
+  email                String?
+  lang                 String?
+  digisellerPaymentId  String?
+  returnUrl            String?
+  exchangeId           String?                 @unique
+  paymentId            String?                 @unique
+  standaloneExternalId String?
+  providerPaymentId    String?
+  paymentUrl           String?
+  qrUrl                String?
+  providerStatus       String?
+  providerPayload      Json?
+  callbackPayload      Json?
+  status               EXTERNAL_PAYMENT_STATUS @default(WAIT)
+  lastStatusSentAt     DateTime?
+  lastStatusSendError  String?
+  rawInitPayload       Json?
+  rawStatusPayload     Json?
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+  service              ExternalPaymentService  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 
   @@unique([serviceId, invoiceId])
   @@index([serviceId, status])
   @@index([exchangeId])
   @@index([paymentId])
+  @@index([standaloneExternalId])
+  @@index([providerPaymentId])
 }
 
 enum EXTERNAL_PAYMENT_SERVICE_TYPE {

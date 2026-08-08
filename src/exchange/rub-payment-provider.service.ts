@@ -16,11 +16,12 @@ type CreateRubPaymentParams = {
   amount: number;
   callbackUrl: string;
   rateSource?: RubPaymentRateSource;
+  rubPaymentEnv?: RubPaymentEnv;
 };
 
 export type RubPaymentRateSource = "CBR" | "RAPIRA";
 
-type RubPaymentEnv = {
+export type RubPaymentEnv = {
   apiUrl: string;
   apiKeyAuth: string;
   terminalName: string;
@@ -83,6 +84,10 @@ export class RubPaymentProviderService {
   async createPayment(
     params: CreateRubPaymentParams,
   ): Promise<RubPaymentProviderResponse> {
+    if (params.rubPaymentEnv) {
+      return this.createSbpBusinessPayment(params, params.rubPaymentEnv);
+    }
+
     if (await this.isNspkProviderEnabled(params.rateSource)) {
       return this.createNspkPayment(params);
     }
@@ -193,8 +198,9 @@ export class RubPaymentProviderService {
 
   private async createSbpBusinessPayment(
     params: CreateRubPaymentParams,
+    overrideEnv?: RubPaymentEnv,
   ): Promise<RubPaymentProviderResponse> {
-    const env = this.getEnv();
+    const env = overrideEnv || this.getEnv();
     const json = {
       rub: this.formatAmount(params.amount),
       type: "3",
@@ -531,7 +537,7 @@ export class RubPaymentProviderService {
     return { apiUrl, apiKeyAuth, terminalName, terminalKey };
   }
 
-  private getSbpBusinessCallbackUrl() {
+  getSbpBusinessCallbackUrl() {
     return (
       process.env[ENV_KEYS.RUB_PAYMENT_CALLBACK_URL]?.trim() ||
       `${this.getPublicApiUrl()}/api/exchange/payment/callback`

@@ -29,6 +29,7 @@ import {
 } from "./dto/exchange.dto";
 import {
   NspkPaymentStatusItem,
+  RubPaymentEnv,
   RubPaymentProviderService,
   RubPaymentRateSource,
 } from "./rub-payment-provider.service";
@@ -42,6 +43,10 @@ type ExchangeDeliveryOptions = {
   skipUserVerificationCheck?: boolean;
   skipReferralProcessing?: boolean;
   rubPaymentRateSource?: RubPaymentRateSource;
+  rubPaymentEnv?: RubPaymentEnv;
+  externalPaymentServiceId?: string;
+  externalPaymentCostPercent?: number;
+  externalPaymentMarginPercent?: number;
 };
 
 type ExternalRubQrPaymentInput = {
@@ -1197,12 +1202,16 @@ export class ExchangeService {
       where: { id: exchangeId },
       include: { user: true },
     });
-    const rateSource =
-      deliveryOptions?.rubPaymentRateSource ||
-      (await this.rubPaymentProvider.resolveRubPaymentRateSource());
-    const callbackUrl = await this.rubPaymentProvider.getCallbackUrl(rateSource);
+    const hasCustomRubPaymentEnv = Boolean(deliveryOptions?.rubPaymentEnv);
+    const rateSource = hasCustomRubPaymentEnv
+      ? "CBR"
+      : deliveryOptions?.rubPaymentRateSource ||
+        (await this.rubPaymentProvider.resolveRubPaymentRateSource());
+    const callbackUrl = hasCustomRubPaymentEnv
+      ? this.rubPaymentProvider.getSbpBusinessCallbackUrl()
+      : await this.rubPaymentProvider.getCallbackUrl(rateSource);
     const providerName =
-      rateSource === "RAPIRA"
+      !hasCustomRubPaymentEnv && rateSource === "RAPIRA"
         ? PAYMENT_PROVIDERS.RUB_NSPK
         : PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
 
@@ -1211,6 +1220,7 @@ export class ExchangeService {
       paymentId,
       rateSource,
       provider: providerName,
+      externalPaymentServiceId: deliveryOptions?.externalPaymentServiceId,
     });
 
     let providerPayment: Awaited<
@@ -1223,6 +1233,7 @@ export class ExchangeService {
         amount,
         callbackUrl,
         rateSource,
+        rubPaymentEnv: deliveryOptions?.rubPaymentEnv,
       });
     } catch (error) {
       await this.markPaymentInitErrorSafe(exchangeId, paymentId, error);
@@ -1246,6 +1257,21 @@ export class ExchangeService {
         providerPayload: this.toJsonInput({
           ...providerPayment.raw,
           rateSource,
+          ...(deliveryOptions?.externalPaymentServiceId
+            ? { externalPaymentServiceId: deliveryOptions.externalPaymentServiceId }
+            : {}),
+          ...(deliveryOptions?.externalPaymentCostPercent !== undefined
+            ? {
+                externalPaymentCostPercent:
+                  deliveryOptions.externalPaymentCostPercent,
+              }
+            : {}),
+          ...(deliveryOptions?.externalPaymentMarginPercent !== undefined
+            ? {
+                externalPaymentMarginPercent:
+                  deliveryOptions.externalPaymentMarginPercent,
+              }
+            : {}),
         }),
         statusPayment: STATUS_EXCHANGE.WAIT_BANK,
       },
