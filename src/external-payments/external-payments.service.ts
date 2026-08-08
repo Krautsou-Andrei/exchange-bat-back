@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { EXTERNAL_PAYMENT_STATUS } from "@prisma/client";
+import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { Request, Response } from "express";
 
 import { ExchangeService } from "src/exchange/exchange.service";
@@ -52,10 +53,17 @@ export class ExternalPaymentsService {
   }
 
   async create(dto: CreateExternalPaymentServiceDto) {
+    const type = dto.type || "DIGISELLER";
+
+    if (type === "API" && !dto.apiKey?.trim()) {
+      throw new BadRequestException("API key is required for API service");
+    }
+
     const service = await this.prisma.externalPaymentService.create({
       data: {
         title: dto.title,
-        type: dto.type || "DIGISELLER",
+        type,
+        apiKey: dto.apiKey || null,
         sellerId: dto.sellerId || null,
         paymentMethodId: dto.paymentMethodId || null,
         secret: this.secretCrypto.encrypt(dto.secret)!,
@@ -86,11 +94,19 @@ export class ExternalPaymentsService {
       throw new NotFoundException("External payment service was not found");
     }
 
+    const nextType = dto.type || current.type;
+    const nextApiKey = dto.apiKey !== undefined ? dto.apiKey : current.apiKey;
+
+    if (nextType === "API" && !nextApiKey?.trim()) {
+      throw new BadRequestException("API key is required for API service");
+    }
+
     const service = await this.prisma.externalPaymentService.update({
       where: { id },
       data: {
         ...(dto.title !== undefined ? { title: dto.title } : {}),
         ...(dto.type !== undefined ? { type: dto.type } : {}),
+        ...(dto.apiKey !== undefined ? { apiKey: dto.apiKey || null } : {}),
         ...(dto.sellerId !== undefined ? { sellerId: dto.sellerId || null } : {}),
         ...(dto.paymentMethodId !== undefined
           ? { paymentMethodId: dto.paymentMethodId || null }
@@ -571,6 +587,297 @@ export class ExternalPaymentsService {
     return { data: updated };
   }
 
+  async initializeApiStandalonePayment(
+    payload: Record<string, unknown>,
+    request: Request,
+  ) {
+    this.assertStandaloneGatewaySecret(request);
+    const auth = this.getForwardedApiAuth(payload);
+    const service = await this.getActiveApiServiceByKey(auth.apiKey);
+    const secret = this.secretCrypto.decrypt(service.secret)!;
+
+    this.assertAllowedForwardedIp(service.allowedIps, auth.ip);
+    this.assertExternalApiSignature(auth, secret);
+
+    const body = this.decodeForwardedJsonBody(auth.bodyBase64);
+    if (
+      body.amount === undefined ||
+      body.amount === null ||
+      String(body.amount).trim() === ""
+    ) {
+      throw new BadRequestException("amount is required");
+    }
+    const amount = Number(String(body.amount).replace(",", "."));
+    const currency = (
+      this.optionalString(body.currency) || CURRENCIES.RUB
+    ).toUpperCase();
+    const idempotencyKey =
+      auth.idempotencyKey ||
+      this.optionalString(body.idempotency_key) ||
+      this.optionalString(body.idempotencyKey);
+    const partnerExternalId =
+      this.optionalString(body.external_id) ||
+      this.optionalString(body.externalId);
+
+    if (!idempotencyKey) {
+      throw new BadRequestException("X-Idempotency-Key is required");
+    }
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException("Invalid amount");
+    }
+
+    const invoice = await this.prisma.externalPaymentInvoice.upsert({
+      where: {
+        serviceId_invoiceId: {
+          serviceId: service.id,
+          invoiceId: idempotencyKey,
+        },
+      },
+      create: {
+        serviceId: service.id,
+        invoiceId: idempotencyKey,
+        amount,
+        currency,
+        standaloneExternalId: partnerExternalId,
+        description: this.optionalString(body.description),
+        email: this.optionalString(body.email),
+        lang: this.optionalString(body.lang),
+        returnUrl: this.getSafeHttpUrl(this.optionalString(body.return_url)),
+        rawInitPayload: this.toJson({
+          body,
+          auth: {
+            apiKey: auth.apiKey,
+            ip: auth.ip,
+            path: auth.path,
+            query: auth.query,
+            timestamp: auth.timestamp,
+          },
+        }),
+      },
+      update: {
+        amount,
+        currency,
+        standaloneExternalId: partnerExternalId || undefined,
+        description: this.optionalString(body.description),
+        email: this.optionalString(body.email),
+        lang: this.optionalString(body.lang),
+        returnUrl: this.getSafeHttpUrl(this.optionalString(body.return_url)),
+        rawInitPayload: this.toJson({
+          body,
+          auth: {
+            apiKey: auth.apiKey,
+            ip: auth.ip,
+            path: auth.path,
+            query: auth.query,
+            timestamp: auth.timestamp,
+          },
+        }),
+      },
+    });
+    const token = this.buildStandaloneToken(secret, invoice.id, invoice.invoiceId);
+
+    return {
+      invoice: {
+        id: invoice.id,
+        invoiceId: invoice.invoiceId,
+        amount: this.formatAmount(invoice.amount),
+        currency: invoice.currency,
+        description: invoice.description || "",
+        status: invoice.status.toLowerCase(),
+        standaloneExternalId:
+          invoice.standaloneExternalId ||
+          this.buildApiExternalOrderId(service.id, invoice.invoiceId),
+        paymentUrl: invoice.paymentUrl || "",
+        qrUrl: invoice.qrUrl || "",
+        providerPaymentId: invoice.providerPaymentId || "",
+      },
+      service: {
+        id: service.id,
+        title: service.title,
+        apiKey: service.apiKey,
+        rubPaymentCostPercent: service.rubPaymentCostPercent,
+        rubPaymentMarginPercent: service.rubPaymentMarginPercent,
+      },
+      token,
+    };
+  }
+
+  async updateApiStandaloneProvider(
+    invoiceRecordId: string,
+    payload: Record<string, unknown>,
+    request: Request,
+  ) {
+    this.assertStandaloneGatewaySecret(request);
+
+    const invoice = await this.prisma.externalPaymentInvoice.findUnique({
+      where: { id: invoiceRecordId },
+      include: { service: true },
+    });
+
+    if (!invoice || invoice.service.type !== "API") {
+      throw new NotFoundException("External payment invoice was not found");
+    }
+
+    const secret = this.secretCrypto.decrypt(invoice.service.secret)!;
+    this.assertStandaloneToken(
+      secret,
+      invoice.id,
+      invoice.invoiceId,
+      this.optionalString(payload.token),
+    );
+
+    const providerStatus = this.optionalString(payload.providerStatus);
+    const status =
+      this.toExternalPaymentStatusFromProvider(providerStatus) ||
+      EXTERNAL_PAYMENT_STATUS.WAIT;
+
+    const updated = await this.prisma.externalPaymentInvoice.update({
+      where: { id: invoice.id },
+      data: {
+        standaloneExternalId:
+          this.optionalString(payload.standaloneExternalId) ||
+          invoice.standaloneExternalId,
+        providerPaymentId:
+          this.optionalString(payload.providerPaymentId) ||
+          invoice.providerPaymentId,
+        paymentUrl: this.optionalString(payload.paymentUrl) || invoice.paymentUrl,
+        qrUrl: this.optionalString(payload.qrUrl) || invoice.qrUrl,
+        providerStatus: providerStatus || invoice.providerStatus,
+        providerPayload: this.toJson(payload.providerPayload || payload),
+        status,
+        lastStatusSendError:
+          status === EXTERNAL_PAYMENT_STATUS.ERROR
+            ? this.optionalString(payload.error)
+            : null,
+      },
+    });
+
+    return { data: updated };
+  }
+
+  async getApiStandaloneStatus(
+    payload: Record<string, unknown>,
+    request: Request,
+  ) {
+    this.assertStandaloneGatewaySecret(request);
+    const auth = this.getForwardedApiAuth(payload);
+    const service = await this.getActiveApiServiceByKey(auth.apiKey);
+    const secret = this.secretCrypto.decrypt(service.secret)!;
+
+    this.assertAllowedForwardedIp(service.allowedIps, auth.ip);
+    this.assertExternalApiSignature(auth, secret);
+
+    const params = new URLSearchParams(auth.query);
+    const id = this.optionalString(params.get("id"));
+    const externalId =
+      this.optionalString(params.get("external_id")) ||
+      this.optionalString(params.get("externalId"));
+    const invoiceId =
+      this.optionalString(params.get("invoice_id")) ||
+      this.optionalString(params.get("idempotency_key")) ||
+      this.optionalString(params.get("idempotencyKey"));
+
+    if (!id && !externalId && !invoiceId) {
+      throw new BadRequestException(
+        "id, external_id or idempotency_key is required",
+      );
+    }
+
+    const invoice = await this.prisma.externalPaymentInvoice.findFirst({
+      where: {
+        serviceId: service.id,
+        OR: [
+          ...(id ? [{ id }] : []),
+          ...(externalId ? [{ standaloneExternalId: externalId }] : []),
+          ...(invoiceId ? [{ invoiceId }] : []),
+        ],
+      },
+    });
+
+    if (!invoice) {
+      throw new NotFoundException("Payment was not found");
+    }
+
+    await this.prisma.externalPaymentInvoice.update({
+      where: { id: invoice.id },
+      data: { rawStatusPayload: this.toJson(Object.fromEntries(params)) },
+    });
+
+    return { data: this.toApiInvoiceResponse(invoice) };
+  }
+
+  async handleApiStandaloneCallback(
+    payload: Record<string, unknown>,
+    request: Request,
+  ) {
+    this.assertStandaloneGatewaySecret(request);
+    const lookupId = this.firstString(payload, [
+      "id_order",
+      "idOrder",
+      "external_id",
+      "externalId",
+      "order_id",
+      "orderId",
+      "payment_id",
+      "paymentId",
+      "externalPaymentId",
+      "external_payment_id",
+      "transaction_id",
+      "transactionId",
+      "id",
+    ]);
+
+    if (!lookupId) {
+      throw new BadRequestException("Payment callback id is required");
+    }
+
+    const invoice = await this.prisma.externalPaymentInvoice.findFirst({
+      where: {
+        service: { is: { type: "API" } },
+        OR: [
+          { standaloneExternalId: lookupId },
+          { providerPaymentId: lookupId },
+          { invoiceId: lookupId },
+        ],
+      },
+    });
+
+    if (!invoice) {
+      throw new NotFoundException("External payment invoice was not found");
+    }
+
+    const providerStatus = this.firstString(payload, [
+      "Status",
+      "status",
+      "state",
+      "payment_status",
+      "providerStatus",
+      "result",
+    ]);
+    const providerPaymentId = this.firstString(payload, [
+      "id_order_glob",
+      "payment_id",
+      "paymentId",
+      "transaction_id",
+      "transactionId",
+      "id",
+    ]);
+    const status =
+      this.toExternalPaymentStatusFromProvider(providerStatus) || invoice.status;
+    const updated = await this.prisma.externalPaymentInvoice.update({
+      where: { id: invoice.id },
+      data: {
+        status,
+        providerStatus: providerStatus || invoice.providerStatus,
+        providerPaymentId: providerPaymentId || invoice.providerPaymentId,
+        callbackPayload: this.toJson(payload),
+      },
+    });
+
+    return { data: this.toApiInvoiceResponse(updated) };
+  }
+
   async renderPaymentPage(
     serviceId: string,
     invoiceRecordId: string,
@@ -918,9 +1225,14 @@ export class ExternalPaymentsService {
     return `DG-${serviceId.slice(0, 8)}-${invoiceId}`.slice(0, 120);
   }
 
-  private maskService<T extends { secret?: string | null; id: string }>(
+  private maskService<
+    T extends { secret?: string | null; id: string; type?: string | null },
+  >(
     service: T,
   ) {
+    const publicApiUrl = this.getPublicApiUrl();
+    const isApiService = service.type === "API";
+
     return {
       ...service,
       secret: null,
@@ -933,8 +1245,12 @@ export class ExternalPaymentsService {
       hasRubPaymentTerminalKey: Boolean(
         (service as { rubPaymentTerminalKey?: string | null }).rubPaymentTerminalKey,
       ),
-      paymentUrl: `${this.getPublicApiUrl()}/api/external-payments/digiseller/${service.id}/init`,
-      paymentStatusUrl: `${this.getPublicApiUrl()}/api/external-payments/digiseller/${service.id}/status`,
+      paymentUrl: isApiService
+        ? `${publicApiUrl}/api/external-payments/api/standalone/init`
+        : `${publicApiUrl}/api/external-payments/digiseller/${service.id}/init`,
+      paymentStatusUrl: isApiService
+        ? `${publicApiUrl}/api/external-payments/api/standalone/status`
+        : `${publicApiUrl}/api/external-payments/digiseller/${service.id}/status`,
       digisellerStatusCallbackUrl: "https://oplata.info/callback/api",
     };
   }
@@ -961,6 +1277,175 @@ export class ExternalPaymentsService {
     }
 
     return { apiUrl, apiKeyAuth, terminalName, terminalKey };
+  }
+
+  private async getActiveApiServiceByKey(apiKey: string) {
+    const service = await this.prisma.externalPaymentService.findFirst({
+      where: { type: "API", apiKey, isActive: true },
+    });
+
+    if (!service) {
+      throw new ForbiddenException("Invalid API key");
+    }
+
+    return service;
+  }
+
+  private assertStandaloneGatewaySecret(request: Request) {
+    const expected = process.env.EXTERNAL_PAYMENT_STANDALONE_GATEWAY_SECRET;
+
+    if (!expected?.trim()) {
+      throw new ForbiddenException(
+        "External payment standalone gateway secret is not configured",
+      );
+    }
+
+    const received = this.headerString(request, "x-ex88-gateway-secret");
+
+    if (!this.safeEquals(expected, received)) {
+      throw new ForbiddenException("Invalid standalone gateway secret");
+    }
+  }
+
+  private getForwardedApiAuth(payload: Record<string, unknown>) {
+    const apiKey = this.requiredString(payload.apiKey, "apiKey");
+    const timestamp = this.requiredString(payload.timestamp, "timestamp");
+    const signature = this.requiredString(payload.signature, "signature")
+      .replace(/^sha256=/i, "")
+      .toLowerCase();
+    const method = (
+      this.optionalString(payload.method) || "POST"
+    ).toUpperCase();
+    const path = this.optionalString(payload.path) || "/payment-api";
+    const query = this.optionalString(payload.query) || "";
+    const bodyBase64 = this.optionalString(payload.bodyBase64) || "";
+    const idempotencyKey = this.optionalString(payload.idempotencyKey) || "";
+    const ip = this.optionalString(payload.ip) || "";
+
+    return {
+      apiKey,
+      timestamp,
+      signature,
+      method,
+      path,
+      query,
+      bodyBase64,
+      idempotencyKey,
+      ip,
+    };
+  }
+
+  private assertExternalApiSignature(
+    auth: ReturnType<ExternalPaymentsService["getForwardedApiAuth"]>,
+    secret: string,
+  ) {
+    const timestamp = Number(auth.timestamp);
+
+    if (!Number.isFinite(timestamp)) {
+      throw new ForbiddenException("Invalid X-Timestamp");
+    }
+
+    if (Math.abs(Date.now() / 1000 - timestamp) > 300) {
+      throw new ForbiddenException("Request timestamp is expired");
+    }
+
+    const rawBody = Buffer.from(auth.bodyBase64 || "", "base64").toString(
+      "utf8",
+    );
+    const signaturePayload = [
+      auth.method,
+      auth.path,
+      auth.query,
+      rawBody,
+      auth.timestamp,
+      auth.idempotencyKey,
+    ].join("\n");
+    const expected = createHmac("sha256", secret)
+      .update(signaturePayload)
+      .digest("hex");
+
+    if (!this.safeEquals(expected, auth.signature)) {
+      throw new ForbiddenException("Invalid request signature");
+    }
+  }
+
+  private decodeForwardedJsonBody(bodyBase64: string) {
+    const rawBody = Buffer.from(bodyBase64 || "", "base64").toString("utf8");
+
+    try {
+      const parsed = JSON.parse(rawBody || "{}");
+
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("JSON object is required");
+      }
+
+      return parsed as Record<string, unknown>;
+    } catch {
+      throw new BadRequestException("JSON body is required");
+    }
+  }
+
+  private assertAllowedForwardedIp(allowedIps: string[], ip?: string) {
+    if (!allowedIps.length) return;
+
+    if (!ip || !allowedIps.includes(ip)) {
+      throw new ForbiddenException("IP is not allowed");
+    }
+  }
+
+  private headerString(request: Request, name: string) {
+    const value = request.headers[name];
+
+    return Array.isArray(value) ? value[0] || "" : value || "";
+  }
+
+  private safeEquals(expected: string, received: string) {
+    const expectedBuffer = Buffer.from(expected);
+    const receivedBuffer = Buffer.from(received || "");
+
+    return (
+      expectedBuffer.length === receivedBuffer.length &&
+      timingSafeEqual(expectedBuffer, receivedBuffer)
+    );
+  }
+
+  private buildApiExternalOrderId(serviceId: string, invoiceId: string) {
+    return `API-${serviceId.slice(0, 8)}-${invoiceId || randomUUID()}`.slice(
+      0,
+      120,
+    );
+  }
+
+  private toApiInvoiceResponse(invoice: {
+    id: string;
+    invoiceId: string;
+    amount: number;
+    currency: string;
+    status: EXTERNAL_PAYMENT_STATUS;
+    description?: string | null;
+    standaloneExternalId?: string | null;
+    providerPaymentId?: string | null;
+    paymentUrl?: string | null;
+    qrUrl?: string | null;
+    lastStatusSendError?: string | null;
+    createdAt?: Date;
+    updatedAt?: Date;
+  }) {
+    return {
+      id: invoice.id,
+      idempotencyKey: invoice.invoiceId,
+      externalId: invoice.standaloneExternalId || "",
+      amount: this.formatAmount(invoice.amount),
+      currency: invoice.currency,
+      status: invoice.status.toLowerCase(),
+      description: invoice.description || "",
+      providerPaymentId: invoice.providerPaymentId || "",
+      paymentUrl: invoice.paymentUrl || "",
+      qrUrl: invoice.qrUrl || "",
+      error: invoice.lastStatusSendError || "",
+      createdAt: invoice.createdAt?.toISOString?.() || "",
+      updatedAt: invoice.updatedAt?.toISOString?.() || "",
+    };
   }
 
   private assertAllowedIp(allowedIps: string[], request: Request) {

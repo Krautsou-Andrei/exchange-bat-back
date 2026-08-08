@@ -14,8 +14,12 @@ export class CreateExternalPaymentServiceDto {
   title!: string;
 
   @IsOptional()
-  @IsIn(["DIGISELLER"])
-  type?: "DIGISELLER";
+  @IsIn(["DIGISELLER", "API"])
+  type?: "DIGISELLER" | "API";
+
+  @IsOptional()
+  @IsString()
+  apiKey?: string;
 
   @IsOptional()
   @IsString()
@@ -72,8 +76,12 @@ export class UpdateExternalPaymentServiceDto {
   title?: string;
 
   @IsOptional()
-  @IsIn(["DIGISELLER"])
-  type?: "DIGISELLER";
+  @IsIn(["DIGISELLER", "API"])
+  type?: "DIGISELLER" | "API";
+
+  @IsOptional()
+  @IsString()
+  apiKey?: string | null;
 
   @IsOptional()
   @IsString()

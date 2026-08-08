@@ -110,6 +110,7 @@ model ExternalPaymentService {
   id                      String                        @id @default(cuid())
   title                   String
   type                    EXTERNAL_PAYMENT_SERVICE_TYPE @default(DIGISELLER)
+  apiKey                  String?                       @unique
   sellerId                String?
   paymentMethodId         String?
   secret                  String
@@ -167,6 +168,7 @@ model ExternalPaymentInvoice {
 
 enum EXTERNAL_PAYMENT_SERVICE_TYPE {
   DIGISELLER
+  API
 }
 
 enum EXTERNAL_PAYMENT_STATUS {

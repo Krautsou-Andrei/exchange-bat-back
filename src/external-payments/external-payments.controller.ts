@@ -106,6 +106,53 @@ export class ExternalPaymentsController {
   }
 
   @PublicRoute()
+  @Post("/api/standalone/init")
+  initializeApiStandalonePayment(
+    @Body() body: Record<string, unknown>,
+    @Req() request: Request,
+  ) {
+    return this.externalPaymentsService.initializeApiStandalonePayment(
+      body,
+      request,
+    );
+  }
+
+  @PublicRoute()
+  @Post("/api/standalone/status")
+  getApiStandaloneStatus(
+    @Body() body: Record<string, unknown>,
+    @Req() request: Request,
+  ) {
+    return this.externalPaymentsService.getApiStandaloneStatus(body, request);
+  }
+
+  @PublicRoute()
+  @Post("/api/standalone/:invoiceRecordId/provider")
+  updateApiStandaloneProvider(
+    @Param("invoiceRecordId") invoiceRecordId: string,
+    @Body() body: Record<string, unknown>,
+    @Req() request: Request,
+  ) {
+    return this.externalPaymentsService.updateApiStandaloneProvider(
+      invoiceRecordId,
+      body,
+      request,
+    );
+  }
+
+  @PublicRoute()
+  @Post("/api/standalone/callback")
+  handleApiStandaloneCallback(
+    @Body() body: Record<string, unknown>,
+    @Req() request: Request,
+  ) {
+    return this.externalPaymentsService.handleApiStandaloneCallback(
+      body,
+      request,
+    );
+  }
+
+  @PublicRoute()
   @Get("/digiseller/:serviceId/pay/:invoiceId")
   renderPaymentPage(
     @Param("serviceId") serviceId: string,
