@@ -73,7 +73,9 @@ import {
 } from "src/exchange-api-accounts/dto/exchange-api-account.dto";
 import { ExternalPaymentsService } from "src/external-payments/external-payments.service";
 import {
+  CreateExternalPaymentPartnerDto,
   CreateExternalPaymentServiceDto,
+  UpdateExternalPaymentPartnerDto,
   UpdateExternalPaymentServiceDto,
 } from "src/external-payments/dto/external-payment-service.dto";
 
@@ -95,8 +97,8 @@ export class AdminController {
 
   @Get("/external-payment-services")
   @Roles(ROLE.SUPER_ADMIN)
-  getExternalPaymentServices() {
-    return this.externalPayments.list();
+  getExternalPaymentServices(@Query() query: Record<string, unknown>) {
+    return this.externalPayments.list(query);
   }
 
   @Get("/external-payment-services/:id")
@@ -124,6 +126,54 @@ export class AdminController {
   @Roles(ROLE.SUPER_ADMIN)
   deleteExternalPaymentService(@Param("id") id: string) {
     return this.externalPayments.remove(id);
+  }
+
+  @Get("/external-payment-partners")
+  @Roles(ROLE.SUPER_ADMIN)
+  getExternalPaymentPartners(@Query() query: Record<string, unknown>) {
+    return this.externalPayments.listPartners(query);
+  }
+
+  @Get("/external-payment-partners/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  getExternalPaymentPartner(@Param("id") id: string) {
+    return this.externalPayments.getPartner(id);
+  }
+
+  @Post("/external-payment-partners")
+  @Roles(ROLE.SUPER_ADMIN)
+  createExternalPaymentPartner(@Body() dto: CreateExternalPaymentPartnerDto) {
+    return this.externalPayments.createPartner(dto);
+  }
+
+  @Put("/external-payment-partners/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  updateExternalPaymentPartner(
+    @Param("id") id: string,
+    @Body() dto: UpdateExternalPaymentPartnerDto,
+  ) {
+    return this.externalPayments.updatePartner(id, dto);
+  }
+
+  @Delete("/external-payment-partners/:id")
+  @Roles(ROLE.SUPER_ADMIN)
+  deleteExternalPaymentPartner(@Param("id") id: string) {
+    return this.externalPayments.removePartner(id);
+  }
+
+  @Get("/external-payment-invoices")
+  @Roles(ROLE.SUPER_ADMIN)
+  getExternalPaymentInvoices(@Query() query: Record<string, unknown>) {
+    return this.externalPayments.listInvoices(query);
+  }
+
+  @Get("/external-payment-invoices/export")
+  @Roles(ROLE.SUPER_ADMIN)
+  exportExternalPaymentInvoices(
+    @Query() query: Record<string, unknown>,
+    @Res() response: Response,
+  ) {
+    return this.externalPayments.exportInvoices(query, response);
   }
 
   @Get("/exchange-api-accounts")

@@ -7,13 +7,16 @@ import {
 import { EXTERNAL_PAYMENT_STATUS } from "@prisma/client";
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { Request, Response } from "express";
+import * as XLSX from "xlsx";
 
 import { ExchangeService } from "src/exchange/exchange.service";
 import { PrismaService } from "src/prisma/prisma.service";
 import { CURRENCIES } from "src/shared/constants/currencies";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import {
+  CreateExternalPaymentPartnerDto,
   CreateExternalPaymentServiceDto,
+  UpdateExternalPaymentPartnerDto,
   UpdateExternalPaymentServiceDto,
 } from "./dto/external-payment-service.dto";
 import {
@@ -29,8 +32,12 @@ export class ExternalPaymentsService {
     private readonly secretCrypto: SecretCryptoService,
   ) {}
 
-  async list() {
+  async list(query: Record<string, unknown> = {}) {
+    const type = this.optionalString(query.type);
     const services = await this.prisma.externalPaymentService.findMany({
+      where: {
+        ...(type ? { type: type as any } : {}),
+      },
       orderBy: { createdAt: "desc" },
     });
 
@@ -54,10 +61,6 @@ export class ExternalPaymentsService {
 
   async create(dto: CreateExternalPaymentServiceDto) {
     const type = dto.type || "DIGISELLER";
-
-    if (type === "API" && !dto.apiKey?.trim()) {
-      throw new BadRequestException("API key is required for API service");
-    }
 
     const service = await this.prisma.externalPaymentService.create({
       data: {
@@ -92,13 +95,6 @@ export class ExternalPaymentsService {
 
     if (!current) {
       throw new NotFoundException("External payment service was not found");
-    }
-
-    const nextType = dto.type || current.type;
-    const nextApiKey = dto.apiKey !== undefined ? dto.apiKey : current.apiKey;
-
-    if (nextType === "API" && !nextApiKey?.trim()) {
-      throw new BadRequestException("API key is required for API service");
     }
 
     const service = await this.prisma.externalPaymentService.update({
@@ -150,6 +146,164 @@ export class ExternalPaymentsService {
     await this.prisma.externalPaymentService.delete({ where: { id } });
 
     return { id };
+  }
+
+  async listPartners(query: Record<string, unknown> = {}) {
+    const serviceId = this.optionalString(query.serviceId);
+    const partners = await this.prisma.externalPaymentPartner.findMany({
+      where: {
+        ...(serviceId ? { serviceId } : {}),
+      },
+      include: { service: true },
+      orderBy: [{ service: { title: "asc" } }, { title: "asc" }],
+    });
+
+    return {
+      data: partners.map((partner) => this.maskPartner(partner)),
+      total: partners.length,
+    };
+  }
+
+  async getPartner(id: string) {
+    const partner = await this.prisma.externalPaymentPartner.findUnique({
+      where: { id },
+      include: { service: true },
+    });
+
+    if (!partner) {
+      throw new NotFoundException("External payment partner was not found");
+    }
+
+    return this.maskPartner(partner);
+  }
+
+  async createPartner(dto: CreateExternalPaymentPartnerDto) {
+    await this.assertExternalPaymentServiceExists(dto.serviceId);
+    const partner = await this.prisma.externalPaymentPartner.create({
+      data: {
+        serviceId: dto.serviceId,
+        title: dto.title,
+        apiKey: dto.apiKey,
+        secret: this.secretCrypto.encrypt(dto.secret)!,
+        allowedIps: dto.allowedIps || [],
+        isActive: dto.isActive ?? true,
+      },
+      include: { service: true },
+    });
+
+    return this.maskPartner(partner);
+  }
+
+  async updatePartner(id: string, dto: UpdateExternalPaymentPartnerDto) {
+    const current = await this.prisma.externalPaymentPartner.findUnique({
+      where: { id },
+    });
+
+    if (!current) {
+      throw new NotFoundException("External payment partner was not found");
+    }
+
+    if (dto.serviceId) {
+      await this.assertExternalPaymentServiceExists(dto.serviceId);
+    }
+
+    const partner = await this.prisma.externalPaymentPartner.update({
+      where: { id },
+      data: {
+        ...(dto.serviceId !== undefined ? { serviceId: dto.serviceId } : {}),
+        ...(dto.title !== undefined ? { title: dto.title } : {}),
+        ...(dto.apiKey !== undefined ? { apiKey: dto.apiKey } : {}),
+        ...(dto.secret ? { secret: this.secretCrypto.encrypt(dto.secret)! } : {}),
+        ...(dto.allowedIps !== undefined ? { allowedIps: dto.allowedIps } : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+      },
+      include: { service: true },
+    });
+
+    return this.maskPartner(partner);
+  }
+
+  async removePartner(id: string) {
+    await this.prisma.externalPaymentPartner.delete({ where: { id } });
+
+    return { id };
+  }
+
+  async listInvoices(query: Record<string, unknown>) {
+    const { where, page, limit } = this.buildInvoiceQuery(query);
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.externalPaymentInvoice.findMany({
+        where,
+        include: { service: true, partner: true },
+        orderBy: { createdAt: "desc" },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      this.prisma.externalPaymentInvoice.count({ where }),
+    ]);
+
+    return {
+      data: items.map((invoice) => this.toAdminInvoiceRow(invoice)),
+      total,
+    };
+  }
+
+  async exportInvoices(query: Record<string, unknown>, response: Response) {
+    const { where } = this.buildInvoiceQuery({
+      ...query,
+      page: 1,
+      limit: 100000,
+    });
+    const rows = await this.prisma.externalPaymentInvoice.findMany({
+      where,
+      include: { service: true, partner: true },
+      orderBy: { createdAt: "desc" },
+      take: 100000,
+    });
+    const worksheet = XLSX.utils.json_to_sheet(
+      rows.map((invoice) => {
+        const row = this.toAdminInvoiceRow(invoice);
+
+        return {
+          "ID заявки EX88": row.id,
+          "Дата создания": row.createdAt,
+          "Дата обновления": row.updatedAt,
+          "Сервис": row.serviceTitle,
+          "Тип сервиса": row.serviceType,
+          "Партнёр": row.partnerTitle,
+          "API key партнёра": row.partnerApiKey,
+          "ID заявки партнёра": row.partnerInvoiceId,
+          "External ID партнёра": row.partnerExternalId,
+          "Provider payment ID": row.providerPaymentId,
+          "Сумма": row.amount,
+          "Валюта": row.currency,
+          "Статус": row.status,
+          "Описание": row.description,
+          "Payment URL": row.paymentUrl,
+          "QR URL": row.qrUrl,
+          "Ошибка": row.lastStatusSendError,
+        };
+      }),
+    );
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "External payments");
+    const buffer = XLSX.write(workbook, {
+      type: "buffer",
+      bookType: "xlsx",
+    }) as Buffer;
+
+    response.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    response.setHeader(
+      "Content-Disposition",
+      `attachment; filename="external-payments-${new Date()
+        .toISOString()
+        .slice(0, 10)}.xlsx"`,
+    );
+
+    return response.send(buffer);
   }
 
   async initializeDigisellerPayment(
@@ -219,12 +373,10 @@ export class ExternalPaymentsService {
       throw new BadRequestException("Only RUB payments are supported");
     }
 
-    const existing = await this.prisma.externalPaymentInvoice.findUnique({
+    const existing = await this.prisma.externalPaymentInvoice.findFirst({
       where: {
-        serviceId_invoiceId: {
-          serviceId: service.id,
-          invoiceId,
-        },
+        serviceId: service.id,
+        invoiceId,
       },
     });
 
@@ -314,12 +466,10 @@ export class ExternalPaymentsService {
     }
 
     const invoiceId = this.requiredString(query.invoice_id, "invoice_id");
-    const invoice = await this.prisma.externalPaymentInvoice.findUnique({
+    const invoice = await this.prisma.externalPaymentInvoice.findFirst({
       where: {
-        serviceId_invoiceId: {
-          serviceId: service.id,
-          invoiceId,
-        },
+        serviceId: service.id,
+        invoiceId,
       },
     });
 
@@ -404,38 +554,39 @@ export class ExternalPaymentsService {
       throw new BadRequestException("Invalid amount");
     }
 
-    const invoice = await this.prisma.externalPaymentInvoice.upsert({
-      where: {
-        serviceId_invoiceId: {
-          serviceId: service.id,
-          invoiceId,
-        },
-      },
-      create: {
-        serviceId: service.id,
-        invoiceId,
-        amount,
-        currency,
-        description: this.optionalString(payload.description),
-        email: this.optionalString(payload.email),
-        lang: this.optionalString(payload.lang),
-        digisellerPaymentId:
-          this.optionalString(payload.payment_id) || service.paymentMethodId,
-        returnUrl: this.getSafeHttpUrl(this.optionalString(payload.return_url)),
-        rawInitPayload: this.toJson(payload),
-      },
-      update: {
-        amount,
-        currency,
-        description: this.optionalString(payload.description),
-        email: this.optionalString(payload.email),
-        lang: this.optionalString(payload.lang),
-        digisellerPaymentId:
-          this.optionalString(payload.payment_id) || service.paymentMethodId,
-        returnUrl: this.getSafeHttpUrl(this.optionalString(payload.return_url)),
-        rawInitPayload: this.toJson(payload),
-      },
+    const existing = await this.prisma.externalPaymentInvoice.findFirst({
+      where: { serviceId: service.id, invoiceId },
     });
+    const invoice = existing
+      ? await this.prisma.externalPaymentInvoice.update({
+          where: { id: existing.id },
+          data: {
+            amount,
+            currency,
+            description: this.optionalString(payload.description),
+            email: this.optionalString(payload.email),
+            lang: this.optionalString(payload.lang),
+            digisellerPaymentId:
+              this.optionalString(payload.payment_id) || service.paymentMethodId,
+            returnUrl: this.getSafeHttpUrl(this.optionalString(payload.return_url)),
+            rawInitPayload: this.toJson(payload),
+          },
+        })
+      : await this.prisma.externalPaymentInvoice.create({
+          data: {
+            serviceId: service.id,
+            invoiceId,
+            amount,
+            currency,
+            description: this.optionalString(payload.description),
+            email: this.optionalString(payload.email),
+            lang: this.optionalString(payload.lang),
+            digisellerPaymentId:
+              this.optionalString(payload.payment_id) || service.paymentMethodId,
+            returnUrl: this.getSafeHttpUrl(this.optionalString(payload.return_url)),
+            rawInitPayload: this.toJson(payload),
+          },
+        });
     const token = this.buildStandaloneToken(secret, invoice.id, invoice.invoiceId);
 
     return {
@@ -452,6 +603,7 @@ export class ExternalPaymentsService {
           this.buildExternalOrderId(service.id, invoice.invoiceId),
         paymentUrl: invoice.paymentUrl || "",
         qrUrl: invoice.qrUrl || "",
+        returnUrl: invoice.returnUrl || "",
         providerPaymentId: invoice.providerPaymentId || "",
       },
       service: {
@@ -593,10 +745,12 @@ export class ExternalPaymentsService {
   ) {
     this.assertStandaloneGatewaySecret(request);
     const auth = this.getForwardedApiAuth(payload);
-    const service = await this.getActiveApiServiceByKey(auth.apiKey);
-    const secret = this.secretCrypto.decrypt(service.secret)!;
+    const partner = await this.getActiveApiPartnerByKey(auth.apiKey);
+    const service = partner.service;
+    const secret = this.secretCrypto.decrypt(partner.secret)!;
 
     this.assertAllowedForwardedIp(service.allowedIps, auth.ip);
+    this.assertAllowedForwardedIp(partner.allowedIps, auth.ip);
     this.assertExternalApiSignature(auth, secret);
 
     const body = this.decodeForwardedJsonBody(auth.bodyBase64);
@@ -627,54 +781,65 @@ export class ExternalPaymentsService {
       throw new BadRequestException("Invalid amount");
     }
 
-    const invoice = await this.prisma.externalPaymentInvoice.upsert({
+    const existing = await this.prisma.externalPaymentInvoice.findFirst({
       where: {
-        serviceId_invoiceId: {
-          serviceId: service.id,
-          invoiceId: idempotencyKey,
-        },
-      },
-      create: {
-        serviceId: service.id,
+        partnerId: partner.id,
         invoiceId: idempotencyKey,
-        amount,
-        currency,
-        standaloneExternalId: partnerExternalId,
-        description: this.optionalString(body.description),
-        email: this.optionalString(body.email),
-        lang: this.optionalString(body.lang),
-        returnUrl: this.getSafeHttpUrl(this.optionalString(body.return_url)),
-        rawInitPayload: this.toJson({
-          body,
-          auth: {
-            apiKey: auth.apiKey,
-            ip: auth.ip,
-            path: auth.path,
-            query: auth.query,
-            timestamp: auth.timestamp,
-          },
-        }),
-      },
-      update: {
-        amount,
-        currency,
-        standaloneExternalId: partnerExternalId || undefined,
-        description: this.optionalString(body.description),
-        email: this.optionalString(body.email),
-        lang: this.optionalString(body.lang),
-        returnUrl: this.getSafeHttpUrl(this.optionalString(body.return_url)),
-        rawInitPayload: this.toJson({
-          body,
-          auth: {
-            apiKey: auth.apiKey,
-            ip: auth.ip,
-            path: auth.path,
-            query: auth.query,
-            timestamp: auth.timestamp,
-          },
-        }),
       },
     });
+    const invoice = existing
+      ? await this.prisma.externalPaymentInvoice.update({
+          where: { id: existing.id },
+          data: {
+            serviceId: service.id,
+            partnerId: partner.id,
+            amount,
+            currency,
+            standaloneExternalId: partnerExternalId || undefined,
+            description: this.optionalString(body.description),
+            email: this.optionalString(body.email),
+            lang: this.optionalString(body.lang),
+            returnUrl: this.getSafeHttpUrl(this.optionalString(body.return_url)),
+            rawInitPayload: this.toJson({
+              body,
+              auth: {
+                apiKey: auth.apiKey,
+                partnerId: partner.id,
+                partnerTitle: partner.title,
+                ip: auth.ip,
+                path: auth.path,
+                query: auth.query,
+                timestamp: auth.timestamp,
+              },
+            }),
+          },
+        })
+      : await this.prisma.externalPaymentInvoice.create({
+          data: {
+            serviceId: service.id,
+            partnerId: partner.id,
+            invoiceId: idempotencyKey,
+            amount,
+            currency,
+            standaloneExternalId: partnerExternalId,
+            description: this.optionalString(body.description),
+            email: this.optionalString(body.email),
+            lang: this.optionalString(body.lang),
+            returnUrl: this.getSafeHttpUrl(this.optionalString(body.return_url)),
+            rawInitPayload: this.toJson({
+              body,
+              auth: {
+                apiKey: auth.apiKey,
+                partnerId: partner.id,
+                partnerTitle: partner.title,
+                ip: auth.ip,
+                path: auth.path,
+                query: auth.query,
+                timestamp: auth.timestamp,
+              },
+            }),
+          },
+        });
     const token = this.buildStandaloneToken(secret, invoice.id, invoice.invoiceId);
 
     return {
@@ -695,9 +860,13 @@ export class ExternalPaymentsService {
       service: {
         id: service.id,
         title: service.title,
-        apiKey: service.apiKey,
         rubPaymentCostPercent: service.rubPaymentCostPercent,
         rubPaymentMarginPercent: service.rubPaymentMarginPercent,
+      },
+      partner: {
+        id: partner.id,
+        title: partner.title,
+        apiKey: partner.apiKey,
       },
       token,
     };
@@ -712,14 +881,16 @@ export class ExternalPaymentsService {
 
     const invoice = await this.prisma.externalPaymentInvoice.findUnique({
       where: { id: invoiceRecordId },
-      include: { service: true },
+      include: { service: true, partner: true },
     });
 
-    if (!invoice || invoice.service.type !== "API") {
+    if (!invoice || !invoice.partnerId) {
       throw new NotFoundException("External payment invoice was not found");
     }
 
-    const secret = this.secretCrypto.decrypt(invoice.service.secret)!;
+    const secret = this.secretCrypto.decrypt(
+      invoice.partner?.secret || invoice.service.secret,
+    )!;
     this.assertStandaloneToken(
       secret,
       invoice.id,
@@ -762,10 +933,12 @@ export class ExternalPaymentsService {
   ) {
     this.assertStandaloneGatewaySecret(request);
     const auth = this.getForwardedApiAuth(payload);
-    const service = await this.getActiveApiServiceByKey(auth.apiKey);
-    const secret = this.secretCrypto.decrypt(service.secret)!;
+    const partner = await this.getActiveApiPartnerByKey(auth.apiKey);
+    const service = partner.service;
+    const secret = this.secretCrypto.decrypt(partner.secret)!;
 
     this.assertAllowedForwardedIp(service.allowedIps, auth.ip);
+    this.assertAllowedForwardedIp(partner.allowedIps, auth.ip);
     this.assertExternalApiSignature(auth, secret);
 
     const params = new URLSearchParams(auth.query);
@@ -787,6 +960,7 @@ export class ExternalPaymentsService {
     const invoice = await this.prisma.externalPaymentInvoice.findFirst({
       where: {
         serviceId: service.id,
+        partnerId: partner.id,
         OR: [
           ...(id ? [{ id }] : []),
           ...(externalId ? [{ standaloneExternalId: externalId }] : []),
@@ -834,7 +1008,7 @@ export class ExternalPaymentsService {
 
     const invoice = await this.prisma.externalPaymentInvoice.findFirst({
       where: {
-        service: { is: { type: "API" } },
+        partnerId: { not: null },
         OR: [
           { standaloneExternalId: lookupId },
           { providerPaymentId: lookupId },
@@ -1279,16 +1453,174 @@ export class ExternalPaymentsService {
     return { apiUrl, apiKeyAuth, terminalName, terminalKey };
   }
 
-  private async getActiveApiServiceByKey(apiKey: string) {
+  private buildInvoiceQuery(query: Record<string, unknown>) {
+    const page = Math.max(1, Number(query.page || 1));
+    const limit = Math.min(500, Math.max(1, Number(query.limit || 25)));
+    const serviceId = this.optionalString(query.serviceId);
+    const partnerId = this.optionalString(query.partnerId);
+    const serviceType = this.optionalString(query.serviceType);
+    const apiKey = this.optionalString(query.apiKey);
+    const status = this.optionalString(query.status)?.toUpperCase();
+    const invoiceId = this.optionalString(query.invoiceId);
+    const externalId = this.optionalString(query.externalId);
+    const providerPaymentId = this.optionalString(query.providerPaymentId);
+    const dateFrom = this.optionalDate(query.dateFrom);
+    const dateTo = this.optionalDate(query.dateTo, true);
+    const where: any = {
+      ...(serviceId ? { serviceId } : {}),
+      ...(partnerId ? { partnerId } : {}),
+      ...(status && status in EXTERNAL_PAYMENT_STATUS ? { status } : {}),
+      ...(invoiceId
+        ? { invoiceId: { contains: invoiceId, mode: "insensitive" } }
+        : {}),
+      ...(externalId
+        ? { standaloneExternalId: { contains: externalId, mode: "insensitive" } }
+        : {}),
+      ...(providerPaymentId
+        ? { providerPaymentId: { contains: providerPaymentId, mode: "insensitive" } }
+        : {}),
+      ...(dateFrom || dateTo
+        ? {
+            createdAt: {
+              ...(dateFrom ? { gte: dateFrom } : {}),
+              ...(dateTo ? { lte: dateTo } : {}),
+            },
+          }
+        : {}),
+      ...(serviceType || apiKey
+        ? {
+            ...(serviceType
+              ? { service: { is: { type: serviceType } } }
+              : {}),
+            ...(apiKey
+              ? {
+                  partner: {
+                    is: { apiKey: { contains: apiKey, mode: "insensitive" } },
+                  },
+                }
+              : {}),
+          }
+        : {}),
+    };
+
+    return { where, page, limit };
+  }
+
+  private optionalDate(value: unknown, endOfDay = false) {
+    const text = this.optionalString(value);
+
+    if (!text) return null;
+
+    const date = new Date(text);
+
+    if (Number.isNaN(date.getTime())) return null;
+
+    if (endOfDay && /^\d{4}-\d{2}-\d{2}$/.test(text)) {
+      date.setUTCHours(23, 59, 59, 999);
+    }
+
+    return date;
+  }
+
+  private toAdminInvoiceRow(invoice: {
+    id: string;
+    invoiceId: string;
+    amount: number;
+    currency: string;
+    description?: string | null;
+    standaloneExternalId?: string | null;
+    providerPaymentId?: string | null;
+    paymentUrl?: string | null;
+    qrUrl?: string | null;
+    providerStatus?: string | null;
+    status: EXTERNAL_PAYMENT_STATUS;
+    lastStatusSendError?: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+    service: {
+      id: string;
+      title: string;
+      type: string;
+      apiKey?: string | null;
+      sellerId?: string | null;
+      paymentMethodId?: string | null;
+    };
+    partner?: {
+      id: string;
+      title: string;
+      apiKey: string;
+    } | null;
+  }) {
+    return {
+      id: invoice.id,
+      serviceId: invoice.service.id,
+      serviceTitle: invoice.service.title,
+      serviceType: invoice.service.type,
+      serviceSellerId: invoice.service.sellerId || "",
+      servicePaymentMethodId: invoice.service.paymentMethodId || "",
+      partnerId: invoice.partner?.id || "",
+      partnerTitle: invoice.partner?.title || "",
+      partnerApiKey: invoice.partner?.apiKey || "",
+      sourceLabel:
+        invoice.service.type === "API"
+          ? `${invoice.service.title} / ${invoice.partner?.title || "без партнёра"}`
+          : `${invoice.service.title} / Digiseller`,
+      partnerInvoiceId: invoice.invoiceId,
+      partnerExternalId: invoice.standaloneExternalId || "",
+      providerPaymentId: invoice.providerPaymentId || "",
+      providerStatus: invoice.providerStatus || "",
+      amount: this.formatAmount(invoice.amount),
+      currency: invoice.currency,
+      status: invoice.status,
+      description: invoice.description || "",
+      paymentUrl: invoice.paymentUrl || "",
+      qrUrl: invoice.qrUrl || "",
+      lastStatusSendError: invoice.lastStatusSendError || "",
+      createdAt: invoice.createdAt.toISOString(),
+      updatedAt: invoice.updatedAt.toISOString(),
+    };
+  }
+
+  private async assertExternalPaymentServiceExists(serviceId: string) {
     const service = await this.prisma.externalPaymentService.findFirst({
-      where: { type: "API", apiKey, isActive: true },
+      where: { id: serviceId },
     });
 
     if (!service) {
+      throw new NotFoundException("External payment service was not found");
+    }
+  }
+
+  private async getActiveApiPartnerByKey(apiKey: string) {
+    const partner = await this.prisma.externalPaymentPartner.findFirst({
+      where: {
+        apiKey,
+        isActive: true,
+        service: { is: { isActive: true } },
+      },
+      include: { service: true },
+    });
+
+    if (!partner) {
       throw new ForbiddenException("Invalid API key");
     }
 
-    return service;
+    return partner;
+  }
+
+  private maskPartner<
+    T extends {
+      secret?: string | null;
+      service?: { title?: string | null; type?: string | null } | null;
+    },
+  >(partner: T) {
+    return {
+      ...partner,
+      secret: null,
+      hasSecret: Boolean(partner.secret),
+      serviceTitle: partner.service?.title || "",
+      serviceType: partner.service?.type || "",
+    };
   }
 
   private assertStandaloneGatewaySecret(request: Request) {
@@ -1427,6 +1759,7 @@ export class ExternalPaymentsService {
     providerPaymentId?: string | null;
     paymentUrl?: string | null;
     qrUrl?: string | null;
+    returnUrl?: string | null;
     lastStatusSendError?: string | null;
     createdAt?: Date;
     updatedAt?: Date;
@@ -1442,6 +1775,7 @@ export class ExternalPaymentsService {
       providerPaymentId: invoice.providerPaymentId || "",
       paymentUrl: invoice.paymentUrl || "",
       qrUrl: invoice.qrUrl || "",
+      returnUrl: invoice.returnUrl || "",
       error: invoice.lastStatusSendError || "",
       createdAt: invoice.createdAt?.toISOString?.() || "",
       updatedAt: invoice.updatedAt?.toISOString?.() || "",

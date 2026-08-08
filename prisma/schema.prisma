@@ -125,13 +125,31 @@ model ExternalPaymentService {
   createdAt               DateTime                      @default(now())
   updatedAt               DateTime                      @updatedAt
   invoices                ExternalPaymentInvoice[]
+  partners                ExternalPaymentPartner[]
 
   @@index([type, isActive])
+}
+
+model ExternalPaymentPartner {
+  id         String                   @id @default(cuid())
+  serviceId  String
+  title      String
+  apiKey     String                   @unique
+  secret     String
+  allowedIps String[]                 @default([])
+  isActive   Boolean                  @default(true)
+  createdAt  DateTime                 @default(now())
+  updatedAt  DateTime                 @updatedAt
+  service    ExternalPaymentService   @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  invoices   ExternalPaymentInvoice[]
+
+  @@index([serviceId, isActive])
 }
 
 model ExternalPaymentInvoice {
   id                   String                  @id @default(cuid())
   serviceId            String
+  partnerId            String?
   invoiceId            String
   amount               Float
   currency             String
@@ -157,9 +175,12 @@ model ExternalPaymentInvoice {
   createdAt            DateTime                @default(now())
   updatedAt            DateTime                @updatedAt
   service              ExternalPaymentService  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  partner              ExternalPaymentPartner? @relation(fields: [partnerId], references: [id], onDelete: SetNull)
 
-  @@unique([serviceId, invoiceId])
+  @@unique([partnerId, invoiceId])
+  @@index([serviceId, invoiceId])
   @@index([serviceId, status])
+  @@index([partnerId, status])
   @@index([exchangeId])
   @@index([paymentId])
   @@index([standaloneExternalId])

@@ -131,3 +131,57 @@ export class UpdateExternalPaymentServiceDto {
   @IsBoolean()
   isActive?: boolean;
 }
+
+export class CreateExternalPaymentPartnerDto {
+  @IsString()
+  serviceId!: string;
+
+  @IsString()
+  title!: string;
+
+  @IsString()
+  @MinLength(1)
+  apiKey!: string;
+
+  @IsString()
+  @MinLength(1)
+  secret!: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  allowedIps?: string[];
+
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class UpdateExternalPaymentPartnerDto {
+  @IsOptional()
+  @IsString()
+  serviceId?: string;
+
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  apiKey?: string;
+
+  @IsOptional()
+  @IsString()
+  secret?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  allowedIps?: string[];
+
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  isActive?: boolean;
+}
