@@ -535,34 +535,22 @@ export class SupportChatService {
 
   private async shouldSendSupportAutoReply(
     userId: string,
-    currentMessage: { id: string; createdAt: Date },
+    _currentMessage: { id: string; createdAt: Date },
     allowAutoReply = true,
   ) {
     if (!allowAutoReply) {
       return false;
     }
 
-    const intervalMinutes = await this.getSupportAutoReplyIntervalMinutes();
-    const previousUserMessage = await this.prisma.supportMessage.findFirst({
+    const result = await this.prisma.user.updateMany({
       where: {
-        userId,
-        source: SUPPORT_MESSAGE_SOURCE.USER,
-        id: { not: currentMessage.id },
-        createdAt: { lte: currentMessage.createdAt },
+        id: userId,
+        supportAutoReplyPending: true,
       },
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true },
+      data: { supportAutoReplyPending: false },
     });
 
-    if (!previousUserMessage) {
-      return true;
-    }
-
-    return (
-      currentMessage.createdAt.getTime() -
-        previousUserMessage.createdAt.getTime() >=
-      intervalMinutes * 60 * 1000
-    );
+    return result.count > 0;
   }
 
   private isButtonLikeSupportMessage(text?: string | null) {
@@ -592,16 +580,6 @@ export class SupportChatService {
       end: config?.exchangeWorkEndTime || "23:30",
       timeZone: config?.exchangeWorkTimeZone || "UTC+7",
     };
-  }
-
-  private async getSupportAutoReplyIntervalMinutes() {
-    const config = await this.prisma.diditConfig.findUnique({
-      where: { id: "default" },
-      select: { supportAutoReplyIntervalMinutes: true },
-    });
-    const value = Number(config?.supportAutoReplyIntervalMinutes || 15);
-
-    return Number.isInteger(value) && value > 0 ? value : 15;
   }
 
   private isBusinessTime(start: string, end: string, timeZone: string) {

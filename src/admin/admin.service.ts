@@ -842,8 +842,6 @@ export class AdminService {
         exchangeWorkStartTime: this.getDefaultExchangeWorkStartTime(),
         exchangeWorkEndTime: this.getDefaultExchangeWorkEndTime(),
         exchangeWorkTimeZone: this.getDefaultExchangeWorkTimeZone(),
-        supportAutoReplyIntervalMinutes:
-          this.getDefaultSupportAutoReplyIntervalMinutes(),
         bitazzaRateUpdateTimes: ["08:00", "15:00", "19:00"],
         cbrRateUpdateTimes: ["06:00", "10:00"],
         rapiraRateUpdateTimes: ["06:00", "10:00"],
@@ -901,7 +899,6 @@ export class AdminService {
     exchangeWorkStartTime?: string | null;
     exchangeWorkEndTime?: string | null;
     exchangeWorkTimeZone?: string | null;
-    supportAutoReplyIntervalMinutes?: number | string | null;
     bitazzaRateUpdateTimes?: string[] | null;
     cbrRateUpdateTimes?: string[] | null;
     rapiraRateUpdateTimes?: string[] | null;
@@ -980,14 +977,6 @@ export class AdminService {
           this.getDefaultExchangeWorkEndTime(),
         )
       : this.getDefaultExchangeWorkEndTime();
-    const hasSupportAutoReplyIntervalMinutes =
-      dto.supportAutoReplyIntervalMinutes !== undefined;
-    const supportAutoReplyIntervalMinutes = hasSupportAutoReplyIntervalMinutes
-      ? this.normalizePositiveInteger(
-          dto.supportAutoReplyIntervalMinutes,
-          this.getDefaultSupportAutoReplyIntervalMinutes(),
-        )
-      : this.getDefaultSupportAutoReplyIntervalMinutes();
     const hasBitazzaRateUpdateTimes = dto.bitazzaRateUpdateTimes !== undefined;
     const bitazzaRateUpdateTimes = hasBitazzaRateUpdateTimes
       ? this.normalizeTimes(dto.bitazzaRateUpdateTimes, [
@@ -1105,7 +1094,6 @@ export class AdminService {
         exchangeWorkStartTime,
         exchangeWorkEndTime,
         exchangeWorkTimeZone,
-        supportAutoReplyIntervalMinutes,
         bitazzaRateUpdateTimes,
         cbrRateUpdateTimes,
         rapiraRateUpdateTimes,
@@ -1177,9 +1165,6 @@ export class AdminService {
         ...(hasExchangeWorkStartTime ? { exchangeWorkStartTime } : {}),
         ...(hasExchangeWorkEndTime ? { exchangeWorkEndTime } : {}),
         ...(hasExchangeWorkTimeZone ? { exchangeWorkTimeZone } : {}),
-        ...(hasSupportAutoReplyIntervalMinutes
-          ? { supportAutoReplyIntervalMinutes }
-          : {}),
         ...(hasBitazzaRateUpdateTimes ? { bitazzaRateUpdateTimes } : {}),
         ...(hasCbrRateUpdateTimes ? { cbrRateUpdateTimes } : {}),
         ...(hasRapiraRateUpdateTimes ? { rapiraRateUpdateTimes } : {}),
@@ -1312,9 +1297,6 @@ export class AdminService {
         config.exchangeWorkEndTime || this.getDefaultExchangeWorkEndTime(),
       exchangeWorkTimeZone:
         config.exchangeWorkTimeZone || this.getDefaultExchangeWorkTimeZone(),
-      supportAutoReplyIntervalMinutes:
-        config.supportAutoReplyIntervalMinutes ||
-        this.getDefaultSupportAutoReplyIntervalMinutes(),
       bitazzaRateUpdateTimes: config.bitazzaRateUpdateTimes || [
         "08:00",
         "15:00",
@@ -1547,26 +1529,6 @@ export class AdminService {
     if (["false", "0", "no", "нет", "off"].includes(normalized)) return false;
 
     return fallback;
-  }
-
-  private getDefaultSupportAutoReplyIntervalMinutes() {
-    return this.normalizePositiveInteger(
-      process.env.SUPPORT_AUTO_REPLY_INTERVAL_MINUTES,
-      15,
-    );
-  }
-
-  private normalizePositiveInteger(
-    value: number | string | null | undefined,
-    fallback: number,
-  ) {
-    const numericValue = Number(value);
-
-    if (!Number.isInteger(numericValue) || numericValue < 1) {
-      return fallback;
-    }
-
-    return numericValue;
   }
 
   async getAllWithdrawals(
