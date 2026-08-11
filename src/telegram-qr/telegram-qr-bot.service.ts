@@ -134,6 +134,14 @@ export class TelegramQrBotService {
     return `${config.id}:${telegramId}`;
   }
 
+  private resetUserFlows(config: TelegramBot, ctx: Context) {
+    if (!ctx.from) return;
+    const key = this.stateKey(config, ctx.from.id);
+
+    this.states.delete(key);
+    this.rateStates.delete(key);
+  }
+
   async answerCallbackQuerySafe(
     ctx: Context,
     text?: string,
@@ -192,6 +200,9 @@ export class TelegramQrBotService {
     forceNewMessage = false,
   ) {
     if (!ctx.from) return;
+    if (forceNewMessage) {
+      this.resetUserFlows(config, ctx);
+    }
     await this.rateControl.showRootMenu(
       ctx,
       await this.getTelegramLanguage(ctx.from.id.toString()),
@@ -210,6 +221,9 @@ export class TelegramQrBotService {
     forceNewMessage = false,
   ) {
     if (!ctx.from) return;
+    if (forceNewMessage) {
+      this.resetUserFlows(config, ctx);
+    }
     await this.rateControl.syncRates(
       ctx,
       await this.getTelegramLanguage(ctx.from.id.toString()),
@@ -361,6 +375,7 @@ export class TelegramQrBotService {
 
   async beginVerification(config: TelegramBot, ctx: Context) {
     if (!ctx.from) return;
+    this.resetUserFlows(config, ctx);
     const access = await this.getQrAccess(config, ctx);
 
     if (!access?.canSendVerification) {
@@ -424,6 +439,7 @@ export class TelegramQrBotService {
 
   async begin(config: TelegramBot, ctx: Context) {
     if (!ctx.from) return;
+    this.resetUserFlows(config, ctx);
     const access = await this.getQrAccess(config, ctx);
     if (!access?.canCreateQr) {
       await ctx.reply("Недостаточно прав");
@@ -531,6 +547,88 @@ export class TelegramQrBotService {
     );
   }
 
+  private async handleMainReplyButton(
+    config: TelegramBot,
+    ctx: Context,
+    value: string,
+  ) {
+    if (value === "Обновить курсы") {
+      await this.syncQrRates(config, ctx, true);
+      return true;
+    }
+
+    if (value === "Изменить курс") {
+      await this.showQrRateMenu(config, ctx, true);
+      return true;
+    }
+
+    if (
+      value === "Создать QR" &&
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      await this.begin(config, ctx);
+      return true;
+    }
+
+    if (
+      value === "Отменить QR" &&
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      await this.cancel(config, ctx);
+      return true;
+    }
+
+    if (
+      value === "Верификация" &&
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      await this.beginVerification(config, ctx);
+      return true;
+    }
+
+    if (
+      value === "Создать менеджера" &&
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      await this.beginCreateManager(config, ctx);
+      return true;
+    }
+
+    if (
+      value === "Создать продавца" &&
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      await this.beginCreateSeller(config, ctx);
+      return true;
+    }
+
+    if (
+      value === "Сотрудники QR" &&
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      this.resetUserFlows(config, ctx);
+      await this.showQrStaff(config, ctx);
+      return true;
+    }
+
+    if (
+      value === "Продажи QR" &&
+      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      this.resetUserFlows(config, ctx);
+      await this.sendQrSalesReport(config, ctx);
+      return true;
+    }
+
+    if (value === "Отправить посты" && this.postBot.isPostingBot(config)) {
+      this.resetUserFlows(config, ctx);
+      await this.postBot.showPostMenu(config, ctx, this.postRuntime());
+      return true;
+    }
+
+    return false;
+  }
+
   async onText(config: TelegramBot, ctx: Context) {
     if (!ctx.from) return;
     const access = await this.getQrAccess(config, ctx);
@@ -543,6 +641,10 @@ export class TelegramQrBotService {
     const value = (ctx.message as { text: string }).text.trim();
     if (value.startsWith("/")) return;
 
+    if (await this.handleMainReplyButton(config, ctx, value)) {
+      return;
+    }
+
     if (
       await this.rateControl.handleTextInput(
         ctx,
@@ -551,53 +653,6 @@ export class TelegramQrBotService {
         this.rateStateStore(config, ctx),
       )
     ) {
-      return;
-    }
-
-    if (value === "Обновить курсы") {
-      await this.syncQrRates(config, ctx, true);
-      return;
-    }
-
-    if (value === "Изменить курс") {
-      await this.showQrRateMenu(config, ctx, true);
-      return;
-    }
-
-    if (
-      value === "Создать QR" &&
-      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
-    ) {
-      await this.begin(config, ctx);
-      return;
-    }
-
-    if (
-      value === "Отменить QR" &&
-      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
-    ) {
-      await this.cancel(config, ctx);
-      return;
-    }
-
-    if (
-      value === "Верификация" &&
-      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
-    ) {
-      await this.beginVerification(config, ctx);
-      return;
-    }
-
-    if (value === "Отправить посты" && this.postBot.isPostingBot(config)) {
-      await this.postBot.showPostMenu(config, ctx, this.postRuntime());
-      return;
-    }
-
-    if (
-      value === "Сотрудники QR" &&
-      config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
-    ) {
-      await this.showQrStaff(config, ctx);
       return;
     }
 
@@ -1032,13 +1087,14 @@ export class TelegramQrBotService {
 
   async cancel(config: TelegramBot, ctx: Context) {
     if (!ctx.from) return;
-    this.states.delete(this.stateKey(config, ctx.from.id));
+    this.resetUserFlows(config, ctx);
     await ctx.reply("Создание обмена отменено.");
     await this.sendCreateExchangeMenu(config, ctx);
   }
 
   async beginCreateManager(config: TelegramBot, ctx: Context) {
     if (!ctx.from) return;
+    this.resetUserFlows(config, ctx);
     const access = await this.getQrAccess(config, ctx);
     if (!access?.canCreateManager) {
       await ctx.reply(
@@ -1056,6 +1112,7 @@ export class TelegramQrBotService {
 
   async beginCreateSeller(config: TelegramBot, ctx: Context) {
     if (!ctx.from) return;
+    this.resetUserFlows(config, ctx);
     const access = await this.getQrAccess(config, ctx);
     if (!access?.canCreateSeller || !access.staff) {
       await ctx.reply("Создавать продавцов может только менеджер с доступом.");
@@ -1189,6 +1246,7 @@ export class TelegramQrBotService {
 
   async showQrStaff(config: TelegramBot, ctx: Context) {
     if (!ctx.from) return;
+    this.resetUserFlows(config, ctx);
     const access = await this.getQrAccess(config, ctx);
     if (!access) {
       await ctx.reply("Недостаточно прав");
@@ -1508,6 +1566,7 @@ export class TelegramQrBotService {
 
   async sendQrSalesReport(config: TelegramBot, ctx: Context) {
     if (!ctx.from) return;
+    this.resetUserFlows(config, ctx);
     const access = await this.getQrAccess(config, ctx);
     if (!access) {
       await ctx.reply("Недостаточно прав");
