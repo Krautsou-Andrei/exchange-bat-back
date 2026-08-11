@@ -200,20 +200,10 @@ export class SupportChatService {
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
 
-    const allowAutoReply = !this.isButtonLikeSupportMessage(text);
-    const autoReply = (await this.shouldSendSupportAutoReply(
-      user.id,
-      message,
-      allowAutoReply,
-    ))
-      ? await this.getSupportAutoReply(user.telegramLanguage)
-      : "";
-
-    if (autoReply) {
-      await this.sendAdminQuickReply(user.id, autoReply).catch((error) => {
-        console.error("Failed to send support auto reply", error);
-      });
-    }
+    await this.trySendSupportAutoReply(user.id, user.telegramLanguage, {
+      allowAutoReply: !this.isButtonLikeSupportMessage(text),
+      logPrefix: "support auto reply",
+    });
 
     return { data: message };
   }
@@ -388,22 +378,12 @@ export class SupportChatService {
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
 
-    const allowAutoReply =
-      params.allowAutoReply !== false &&
-      !this.isButtonLikeSupportMessage(params.text);
-    const autoReply = (await this.shouldSendSupportAutoReply(
-      user.id,
-      message,
-      allowAutoReply,
-    ))
-      ? await this.getSupportAutoReply(user.telegramLanguage)
-      : "";
-
-    if (autoReply) {
-      await this.sendAdminQuickReply(user.id, autoReply).catch((error) => {
-        console.error("Failed to send support bot auto reply", error);
-      });
-    }
+    await this.trySendSupportAutoReply(user.id, user.telegramLanguage, {
+      allowAutoReply:
+        params.allowAutoReply !== false &&
+        !this.isButtonLikeSupportMessage(params.text),
+      logPrefix: "support bot auto reply",
+    });
 
     return { data: message };
   }
@@ -505,6 +485,37 @@ export class SupportChatService {
     return this.telegramMessageService.supportQuickReply("HELLO", language);
   }
 
+  async trySendSupportAutoReply(
+    userId: string,
+    language?: string,
+    options: {
+      allowAutoReply?: boolean;
+      logPrefix?: string;
+    } = {},
+  ) {
+    const shouldSend = await this.shouldSendSupportAutoReply(
+      userId,
+      options.allowAutoReply,
+    );
+
+    if (!shouldSend) {
+      return false;
+    }
+
+    const autoReply = await this.getSupportAutoReply(language);
+
+    if (!autoReply) return false;
+
+    await this.sendAdminQuickReply(userId, autoReply).catch((error) => {
+      console.error(
+        `Failed to send ${options.logPrefix || "support auto reply"}`,
+        error,
+      );
+    });
+
+    return true;
+  }
+
   private async getSupportAutoReply(language?: string) {
     const workingHours = await this.getSupportWorkingHoursConfig();
 
@@ -535,10 +546,20 @@ export class SupportChatService {
 
   private async shouldSendSupportAutoReply(
     userId: string,
-    _currentMessage: { id: string; createdAt: Date },
     allowAutoReply = true,
   ) {
     if (!allowAutoReply) {
+      return false;
+    }
+
+    const config = await this.prisma.diditConfig.upsert({
+      where: { id: "default" },
+      create: { id: "default" },
+      update: {},
+      select: { supportAutoReplyEnabled: true },
+    });
+
+    if (!config.supportAutoReplyEnabled) {
       return false;
     }
 

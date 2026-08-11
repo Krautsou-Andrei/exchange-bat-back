@@ -842,6 +842,7 @@ export class AdminService {
         exchangeWorkStartTime: this.getDefaultExchangeWorkStartTime(),
         exchangeWorkEndTime: this.getDefaultExchangeWorkEndTime(),
         exchangeWorkTimeZone: this.getDefaultExchangeWorkTimeZone(),
+        supportAutoReplyEnabled: true,
         bitazzaRateUpdateTimes: ["08:00", "15:00", "19:00"],
         cbrRateUpdateTimes: ["06:00", "10:00"],
         rapiraRateUpdateTimes: ["06:00", "10:00"],
@@ -899,6 +900,7 @@ export class AdminService {
     exchangeWorkStartTime?: string | null;
     exchangeWorkEndTime?: string | null;
     exchangeWorkTimeZone?: string | null;
+    supportAutoReplyEnabled?: boolean | string | null;
     bitazzaRateUpdateTimes?: string[] | null;
     cbrRateUpdateTimes?: string[] | null;
     rapiraRateUpdateTimes?: string[] | null;
@@ -977,6 +979,11 @@ export class AdminService {
           this.getDefaultExchangeWorkEndTime(),
         )
       : this.getDefaultExchangeWorkEndTime();
+    const hasSupportAutoReplyEnabled =
+      dto.supportAutoReplyEnabled !== undefined;
+    const supportAutoReplyEnabled = hasSupportAutoReplyEnabled
+      ? this.normalizeBoolean(dto.supportAutoReplyEnabled, true)
+      : true;
     const hasBitazzaRateUpdateTimes = dto.bitazzaRateUpdateTimes !== undefined;
     const bitazzaRateUpdateTimes = hasBitazzaRateUpdateTimes
       ? this.normalizeTimes(dto.bitazzaRateUpdateTimes, [
@@ -1094,6 +1101,7 @@ export class AdminService {
         exchangeWorkStartTime,
         exchangeWorkEndTime,
         exchangeWorkTimeZone,
+        supportAutoReplyEnabled,
         bitazzaRateUpdateTimes,
         cbrRateUpdateTimes,
         rapiraRateUpdateTimes,
@@ -1165,6 +1173,7 @@ export class AdminService {
         ...(hasExchangeWorkStartTime ? { exchangeWorkStartTime } : {}),
         ...(hasExchangeWorkEndTime ? { exchangeWorkEndTime } : {}),
         ...(hasExchangeWorkTimeZone ? { exchangeWorkTimeZone } : {}),
+        ...(hasSupportAutoReplyEnabled ? { supportAutoReplyEnabled } : {}),
         ...(hasBitazzaRateUpdateTimes ? { bitazzaRateUpdateTimes } : {}),
         ...(hasCbrRateUpdateTimes ? { cbrRateUpdateTimes } : {}),
         ...(hasRapiraRateUpdateTimes ? { rapiraRateUpdateTimes } : {}),
@@ -1297,6 +1306,7 @@ export class AdminService {
         config.exchangeWorkEndTime || this.getDefaultExchangeWorkEndTime(),
       exchangeWorkTimeZone:
         config.exchangeWorkTimeZone || this.getDefaultExchangeWorkTimeZone(),
+      supportAutoReplyEnabled: config.supportAutoReplyEnabled ?? true,
       bitazzaRateUpdateTimes: config.bitazzaRateUpdateTimes || [
         "08:00",
         "15:00",
