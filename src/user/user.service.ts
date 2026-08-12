@@ -127,29 +127,27 @@ export class UserService {
       Pick<User, "firstName" | "lastName" | "photo" | "telegramLanguage">
     >,
   ): Promise<User> {
-    const referralCode = generateReferralCode();
-
     let user = await this.prisma.user.findUnique({
       where: { telegramId },
     });
 
-    const referralDefaults = await this.getReferralDefaultRates();
-    const userData: CreateUserDto = {
-      username,
-      telegramId,
-      ...(profile?.firstName ? { firstName: profile.firstName } : {}),
-      ...(profile?.lastName ? { lastName: profile.lastName } : {}),
-      ...(profile?.photo ? { photo: profile.photo } : {}),
-      ...(profile?.telegramLanguage
-        ? { telegramLanguage: profile.telegramLanguage }
-        : {}),
-      referralCode,
-      refLevel1: referralDefaults.refLevel1,
-      refLevel2: referralDefaults.refLevel2,
-      refTransaction: referralDefaults.refTransaction,
-    };
-
     if (!user) {
+      const referralDefaults = await this.getReferralDefaultRates();
+      const userData: CreateUserDto = {
+        username,
+        telegramId,
+        ...(profile?.firstName ? { firstName: profile.firstName } : {}),
+        ...(profile?.lastName ? { lastName: profile.lastName } : {}),
+        ...(profile?.photo ? { photo: profile.photo } : {}),
+        ...(profile?.telegramLanguage
+          ? { telegramLanguage: profile.telegramLanguage }
+          : {}),
+        referralCode: generateReferralCode(),
+        refLevel1: referralDefaults.refLevel1,
+        refLevel2: referralDefaults.refLevel2,
+        refTransaction: referralDefaults.refTransaction,
+      };
+
       userData.inviterCode = await this.resolveInviterCode(inviterCode);
       user = await this.prisma.user.upsert({
         where: { telegramId },
@@ -163,19 +161,31 @@ export class UserService {
     if (user && !user.referralCode) {
       user = await this.prisma.user.update({
         where: { id: user.id },
-        data: { referralCode },
+        data: { referralCode: generateReferralCode() },
       });
     }
 
-    if (profile?.firstName || profile?.lastName || profile?.photo || username) {
+    const profileUpdateData = {
+      ...(username && username !== user.username ? { username } : {}),
+      ...(profile?.firstName && profile.firstName !== user.firstName
+        ? { firstName: profile.firstName }
+        : {}),
+      ...(profile?.lastName && profile.lastName !== user.lastName
+        ? { lastName: profile.lastName }
+        : {}),
+      ...(profile?.photo && profile.photo !== user.photo
+        ? { photo: profile.photo }
+        : {}),
+      ...(profile?.telegramLanguage &&
+      profile.telegramLanguage !== user.telegramLanguage
+        ? { telegramLanguage: profile.telegramLanguage }
+        : {}),
+    };
+
+    if (Object.keys(profileUpdateData).length) {
       user = await this.prisma.user.update({
         where: { id: user.id },
-        data: {
-          ...(username ? { username } : {}),
-          ...(profile?.firstName ? { firstName: profile.firstName } : {}),
-          ...(profile?.lastName ? { lastName: profile.lastName } : {}),
-          ...(profile?.photo ? { photo: profile.photo } : {}),
-        },
+        data: profileUpdateData,
       });
     }
 
@@ -308,25 +318,26 @@ export class UserService {
       throw new NotFoundException("User not found");
     }
 
-    const countReferrals = await this.prisma.user.findMany({
-      where: { inviterCode: user.referralCode },
-    });
-
-    const referralSumm = await this.prisma.referral_Payment.aggregate({
-      _sum: {
-        amount: true,
-      },
-      where: {
-        userId,
-      },
-    });
+    const [countReferrals, referralSumm] = await Promise.all([
+      this.prisma.user.count({
+        where: { inviterCode: user.referralCode },
+      }),
+      this.prisma.referral_Payment.aggregate({
+        _sum: {
+          amount: true,
+        },
+        where: {
+          userId,
+        },
+      }),
+    ]);
 
     const totalAmount = referralSumm._sum.amount || 0;
 
     return {
       ...user,
       ...{ withdrawals: user.WithdrawalRequest },
-      ...{ countReferrals: countReferrals.length },
+      ...{ countReferrals },
       ...{ referralTotalAmount: totalAmount },
     };
   }

@@ -285,6 +285,8 @@ model User {
   transactions         Transaction[]
   supportTopics        UserSupportTopic[]
   supportMessages      SupportMessage[]
+
+  @@index([inviterCode])
 }
 
 model DiditConfig {
@@ -585,6 +587,7 @@ model Referral_Payment {
   exchange    Exchange?    @relation(fields: [exchangeId], references: [id], onDelete: Cascade)
   transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: Cascade)
 
+  @@index([userId])
   @@index([exchangeId])
   @@index([transactionId])
 }
