@@ -81,6 +81,23 @@ export class SupportChatService {
     };
   }
 
+  async getUnreadSummary(userId: string) {
+    const unreadCount = await this.prisma.supportMessage.count({
+      where: {
+        userId,
+        source: SUPPORT_MESSAGE_SOURCE.ADMIN,
+        readAt: null,
+      },
+    });
+
+    return {
+      data: {
+        unreadCount,
+        hasUnread: unreadCount > 0,
+      },
+    };
+  }
+
   async markAdminMessagesRead(userId: string) {
     await this.assertUser(userId);
 
@@ -200,7 +217,7 @@ export class SupportChatService {
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
 
-    await this.trySendSupportAutoReply(user.id, user.telegramLanguage, {
+    void this.trySendSupportAutoReply(user.id, user.telegramLanguage, {
       allowAutoReply: !this.isButtonLikeSupportMessage(text),
       logPrefix: "support auto reply",
     });
@@ -378,7 +395,7 @@ export class SupportChatService {
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
 
-    await this.trySendSupportAutoReply(user.id, user.telegramLanguage, {
+    void this.trySendSupportAutoReply(user.id, user.telegramLanguage, {
       allowAutoReply:
         params.allowAutoReply !== false &&
         !this.isButtonLikeSupportMessage(params.text),

@@ -1288,49 +1288,54 @@ export class AdminService {
   }
 
   async getPublicConfig() {
-    const config = await this.getDiditConfig();
+    const config = await this.prisma.diditConfig.findUnique({
+      where: { id: "default" },
+    });
 
     return {
       telegramChannelUrl:
-        config.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
+        config?.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
       supportContactUsername:
-        config.supportContactUsername ||
+        config?.supportContactUsername ||
         this.getDefaultSupportContactUsername(),
-      aboutUrl: config.aboutUrl || this.getDefaultAboutUrl(),
-      aboutLabel: config.aboutLabel || this.getDefaultAboutLabel(),
-      transactionMinCommission: config.transactionMinCommission || 0,
-      amlCheckCost: config.amlCheckCost || 0,
+      aboutUrl: config?.aboutUrl || this.getDefaultAboutUrl(),
+      aboutLabel: config?.aboutLabel || this.getDefaultAboutLabel(),
+      transactionMinCommission: config?.transactionMinCommission || 0,
+      amlCheckCost: config?.amlCheckCost || 0,
       exchangeWorkStartTime:
-        config.exchangeWorkStartTime || this.getDefaultExchangeWorkStartTime(),
+        config?.exchangeWorkStartTime || this.getDefaultExchangeWorkStartTime(),
       exchangeWorkEndTime:
-        config.exchangeWorkEndTime || this.getDefaultExchangeWorkEndTime(),
+        config?.exchangeWorkEndTime || this.getDefaultExchangeWorkEndTime(),
       exchangeWorkTimeZone:
-        config.exchangeWorkTimeZone || this.getDefaultExchangeWorkTimeZone(),
-      supportAutoReplyEnabled: config.supportAutoReplyEnabled ?? true,
-      bitazzaRateUpdateTimes: config.bitazzaRateUpdateTimes || [
+        config?.exchangeWorkTimeZone || this.getDefaultExchangeWorkTimeZone(),
+      supportAutoReplyEnabled: config?.supportAutoReplyEnabled ?? true,
+      bitazzaRateUpdateTimes: config?.bitazzaRateUpdateTimes || [
         "08:00",
         "15:00",
         "19:00",
       ],
-      cbrRateUpdateTimes: config.cbrRateUpdateTimes || ["06:00", "10:00"],
-      rapiraRateUpdateTimes: config.rapiraRateUpdateTimes || ["06:00", "10:00"],
-      cbrRateUpdateSchedule: config.cbrRateUpdateSchedule || "CUSTOM",
-      rapiraRateUpdateSchedule: config.rapiraRateUpdateSchedule || "CUSTOM",
-      binanceRateUpdateSchedule: config.binanceRateUpdateSchedule || "CUSTOM",
+      cbrRateUpdateTimes: config?.cbrRateUpdateTimes || ["06:00", "10:00"],
+      rapiraRateUpdateTimes: config?.rapiraRateUpdateTimes || [
+        "06:00",
+        "10:00",
+      ],
+      cbrRateUpdateSchedule: config?.cbrRateUpdateSchedule || "CUSTOM",
+      rapiraRateUpdateSchedule: config?.rapiraRateUpdateSchedule || "CUSTOM",
+      binanceRateUpdateSchedule: config?.binanceRateUpdateSchedule || "CUSTOM",
       rateAutoUpdateAllSourcesTogether:
-        config.rateAutoUpdateAllSourcesTogether ?? true,
-      rateAutoUpdateEnabled: config.rateAutoUpdateEnabled ?? true,
-      rubUsdtRateSource: config.rubUsdtRateSource || "CBR",
-      cbrCostMarkupPercent: config.cbrCostMarkupPercent ?? 5,
-      rapiraCostMarkupPercent: config.rapiraCostMarkupPercent ?? 3,
-      cbrMarginPercent: config.cbrMarginPercent ?? 2,
-      rapiraMarginPercent: config.rapiraMarginPercent ?? 2,
-      binanceCostMarkupPercent: config.binanceCostMarkupPercent ?? 0.25,
-      binanceMarginPercent: config.binanceMarginPercent ?? 2,
-      vexoMarginPercent: config.vexoMarginPercent ?? 4,
-      reverseDiscountPercent: config.reverseDiscountPercent ?? 15,
-      rubThbMethodDelta: config.rubThbMethodDelta ?? 0.03,
-      usdThbMethodDelta: config.usdThbMethodDelta ?? -0.3,
+        config?.rateAutoUpdateAllSourcesTogether ?? true,
+      rateAutoUpdateEnabled: config?.rateAutoUpdateEnabled ?? true,
+      rubUsdtRateSource: config?.rubUsdtRateSource || "CBR",
+      cbrCostMarkupPercent: config?.cbrCostMarkupPercent ?? 5,
+      rapiraCostMarkupPercent: config?.rapiraCostMarkupPercent ?? 3,
+      cbrMarginPercent: config?.cbrMarginPercent ?? 2,
+      rapiraMarginPercent: config?.rapiraMarginPercent ?? 2,
+      binanceCostMarkupPercent: config?.binanceCostMarkupPercent ?? 0.25,
+      binanceMarginPercent: config?.binanceMarginPercent ?? 2,
+      vexoMarginPercent: config?.vexoMarginPercent ?? 4,
+      reverseDiscountPercent: config?.reverseDiscountPercent ?? 15,
+      rubThbMethodDelta: config?.rubThbMethodDelta ?? 0.03,
+      usdThbMethodDelta: config?.usdThbMethodDelta ?? -0.3,
     };
   }
 

@@ -64,7 +64,7 @@ export class AuthGuard implements CanActivate {
       if (Object.values(ADMIN_ROLES).includes(payload.role)) {
         user = await this.adminService.getAdminById(payload.id);
       } else {
-        user = await this.userService.getUserById(payload.id);
+        user = await this.userService.getAuthUserById(payload.id);
       }
     } catch (error) {
       if (error instanceof NotFoundException) {

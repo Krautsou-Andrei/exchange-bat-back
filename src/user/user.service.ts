@@ -342,6 +342,18 @@ export class UserService {
     };
   }
 
+  async getAuthUserById(userId: string): Promise<User> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException("User not found");
+    }
+
+    return user;
+  }
+
   async getUserReferralPayments(user: User, page: number, limit: number) {
     const skip = (page - 1) * limit;
 

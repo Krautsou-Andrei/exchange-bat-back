@@ -22,6 +22,22 @@ async function bootstrap() {
     // origin: ['https://127.0.0.1:5173', 'https://124f-178-185-45-73.ngrok-free.app', 'https://aa00-178-185-45-73.ngrok-free.app', 'https://meme-factory.site'],
     methods: "GET,HEAD,PUT,PATCH,POST,DELETE",
   });
+  app.use((req, res, next) => {
+    const startedAt = Date.now();
+
+    res.on("finish", () => {
+      const duration = Date.now() - startedAt;
+      const threshold = Number(process.env.SLOW_HTTP_LOG_MS || 1500);
+
+      if (duration >= threshold) {
+        console.warn(
+          `[slow-http] ${req.method} ${req.originalUrl || req.url} ${res.statusCode} ${duration}ms`,
+        );
+      }
+    });
+
+    next();
+  });
   app.useGlobalFilters(new AllExceptionsFilter());
   app.useGlobalPipes(
     new ValidationPipe({

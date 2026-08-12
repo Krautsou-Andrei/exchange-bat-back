@@ -31,6 +31,11 @@ export class SupportChatController {
     return this.supportChatService.getMessages(req.currentUser.id, before);
   }
 
+  @Get("unread")
+  getUnreadSummary(@Req() req: RequestWithCurrentUser) {
+    return this.supportChatService.getUnreadSummary(req.currentUser.id);
+  }
+
   @Patch("messages/read")
   markMessagesRead(@Req() req: RequestWithCurrentUser) {
     return this.supportChatService.markAdminMessagesRead(req.currentUser.id);
