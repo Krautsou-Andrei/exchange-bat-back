@@ -556,22 +556,58 @@ export class SupportChatService {
       where: { id: "default" },
       create: { id: "default" },
       update: {},
-      select: { supportAutoReplyEnabled: true },
+      select: {
+        supportAutoReplyEnabled: true,
+        exchangeWorkStartTime: true,
+        exchangeWorkTimeZone: true,
+      },
     });
 
     if (!config.supportAutoReplyEnabled) {
       return false;
     }
 
+    const windowDate = this.getSupportAutoReplyWindowDate(
+      config.exchangeWorkStartTime || "10:00",
+      config.exchangeWorkTimeZone || "UTC+7",
+    );
     const result = await this.prisma.user.updateMany({
       where: {
         id: userId,
-        supportAutoReplyPending: true,
+        OR: [
+          { supportAutoReplyWindowDate: null },
+          { supportAutoReplyWindowDate: { not: windowDate } },
+        ],
       },
-      data: { supportAutoReplyPending: false },
+      data: {
+        supportAutoReplyPending: false,
+        supportAutoReplyWindowDate: windowDate,
+      },
     });
 
     return result.count > 0;
+  }
+
+  private getSupportAutoReplyWindowDate(start: string, timeZone: string) {
+    const offset = this.parseUtcOffset(timeZone);
+    const localNow = new Date(Date.now() + offset * 60 * 60 * 1000);
+    const startMinutes = this.parseTimeMinutes(start) ?? 10 * 60;
+    const currentMinutes =
+      localNow.getUTCHours() * 60 + localNow.getUTCMinutes();
+
+    if (currentMinutes < startMinutes) {
+      localNow.setUTCDate(localNow.getUTCDate() - 1);
+    }
+
+    return this.formatLocalDate(localNow);
+  }
+
+  private formatLocalDate(date: Date) {
+    const year = date.getUTCFullYear();
+    const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(date.getUTCDate()).padStart(2, "0");
+
+    return `${year}-${month}-${day}`;
   }
 
   private isButtonLikeSupportMessage(text?: string | null) {
@@ -641,10 +677,16 @@ export class SupportChatService {
   }
 
   private parseUtcOffset(value: string) {
-    const normalized = value.replace("UTC", "");
-    const offset = Number(normalized);
+    const normalized = String(value || "").trim();
+    const match = normalized.match(/^UTC\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?$/i);
 
-    return Number.isFinite(offset) ? offset : 7;
+    if (!match) return 7;
+
+    const sign = match[1] === "-" ? -1 : 1;
+    const hours = Number(match[2] || 0);
+    const minutes = Number(match[3] || 0);
+
+    return sign * (hours + minutes / 60);
   }
 
   private async getOrCreateTopic(

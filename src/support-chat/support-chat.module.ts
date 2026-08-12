@@ -5,7 +5,6 @@ import { TelegramModule } from "src/telegram/telegram.module";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 
 import { SupportChatController } from "./support-chat.controller";
-import { SupportAutoReplyResetService } from "./support-auto-reply-reset.service";
 import { SupportChatGateway } from "./support-chat.gateway";
 import { SupportChatService } from "./support-chat.service";
 
@@ -15,7 +14,6 @@ import { SupportChatService } from "./support-chat.service";
   providers: [
     SupportChatService,
     SupportChatGateway,
-    SupportAutoReplyResetService,
     TelegramMessageService,
   ],
   exports: [SupportChatService, SupportChatGateway],

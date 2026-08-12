@@ -252,10 +252,11 @@ model User {
   altunWallet       String?
   wallet            String?
   error             String?
-  isExamplePassport Boolean   @default(false)
-  isExampleRegister Boolean   @default(false)
-  isExampleSelfy    Boolean   @default(false)
-  supportAutoReplyPending Boolean @default(true)
+  isExamplePassport          Boolean @default(false)
+  isExampleRegister          Boolean @default(false)
+  isExampleSelfy             Boolean @default(false)
+  supportAutoReplyPending    Boolean @default(true)
+  supportAutoReplyWindowDate String?
 
   referralCode      String?    @unique
   inviterCode       String?
