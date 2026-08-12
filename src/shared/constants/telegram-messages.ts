@@ -689,13 +689,6 @@ Need Baht? Message @usdbkk`,
     textZh:
       "未来一小时的当前汇率\n\n最后更新时间：{{updatedAt}} (UTC +7 Bangkok)\n\n<b>RUB - THB:</b> {{rubThbRate}}\n{{rubThbAmount}}{{rubThbMethodRates}}\n\n<b>USDT - THB:</b> {{usdtThbRate}}\n{{usdtThbAmount}}{{usdtThbMethodRates}}\n\n🌴 兑换金额越大，汇率越优惠\n\n您想计算多少金额？\n\n请在聊天中发送消息，客服会接入并为您计算。",
   },
-  SUPPORT_OPERATOR_ON_WAY: {
-    label: "Поддержка: оператор уже в пути",
-    text: "Оператор ответит вам в ближайшее время.",
-    textEn: "An operator will reply to you shortly.",
-    textTh: "เจ้าหน้าที่จะตอบกลับคุณในไม่ช้า",
-    textZh: "客服会尽快回复您。",
-  },
   SUPPORT_MINI_APP_MESSAGE_TITLE: {
     label: "Поддержка: заголовок сообщения из mini app",
     text: "Сообщение из мини-аппа",

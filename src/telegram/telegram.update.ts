@@ -356,7 +356,8 @@ export class TelegramUpdate implements OnModuleInit {
       ctx.from.id.toString(),
       ctx.from.username,
     );
-    const text = await this.supportChatService.getOperatorAutoReply(
+    const text = await this.telegramMessageService.supportQuickReply(
+      "HELLO",
       user.telegramLanguage,
     );
 

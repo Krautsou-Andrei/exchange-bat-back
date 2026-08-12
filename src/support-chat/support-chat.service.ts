@@ -32,7 +32,6 @@ type ForwardUserTelegramMessageParams = {
   sourceChatId: string | number;
   messageId: number;
   text: string;
-  allowAutoReply?: boolean;
 };
 
 @Injectable()
@@ -45,7 +44,6 @@ export class SupportChatService {
   ) {}
 
   async getMessages(userId: string, before?: string) {
-    await this.assertUser(userId);
     const beforeDate = before ? new Date(before) : undefined;
 
     if (before && Number.isNaN(beforeDate?.getTime())) {
@@ -56,23 +54,15 @@ export class SupportChatService {
       userId,
       ...(beforeDate ? { createdAt: { lt: beforeDate } } : {}),
     };
-    const messages = await this.prisma.supportMessage.findMany({
+    const limit = SUPPORT_CHAT_LIMITS.HISTORY_LIMIT;
+    const rows = await this.prisma.supportMessage.findMany({
       where,
       orderBy: { createdAt: "desc" },
-      take: SUPPORT_CHAT_LIMITS.HISTORY_LIMIT,
+      take: limit + 1,
     });
+    const hasMore = rows.length > limit;
+    const messages = hasMore ? rows.slice(0, limit) : rows;
     const oldestMessage = messages[messages.length - 1];
-    const hasMore = oldestMessage
-      ? Boolean(
-          await this.prisma.supportMessage.findFirst({
-            where: {
-              userId,
-              createdAt: { lt: oldestMessage.createdAt },
-            },
-            select: { id: true },
-          }),
-        )
-      : false;
 
     return {
       data: messages.reverse(),
@@ -99,8 +89,6 @@ export class SupportChatService {
   }
 
   async markAdminMessagesRead(userId: string) {
-    await this.assertUser(userId);
-
     await this.prisma.supportMessage.updateMany({
       where: {
         userId,
@@ -216,11 +204,6 @@ export class SupportChatService {
     });
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
-
-    void this.trySendSupportAutoReply(user.id, user.telegramLanguage, {
-      allowAutoReply: !this.isButtonLikeSupportMessage(text),
-      logPrefix: "support auto reply",
-    });
 
     return { data: message };
   }
@@ -395,13 +378,6 @@ export class SupportChatService {
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
 
-    void this.trySendSupportAutoReply(user.id, user.telegramLanguage, {
-      allowAutoReply:
-        params.allowAutoReply !== false &&
-        !this.isButtonLikeSupportMessage(params.text),
-      logPrefix: "support bot auto reply",
-    });
-
     return { data: message };
   }
 
@@ -490,220 +466,6 @@ export class SupportChatService {
         messageThreadId: forumTopic.message_thread_id,
       },
     });
-  }
-
-  async getOperatorAutoReply(language?: string) {
-    const autoReply = await this.getSupportAutoReply(language);
-
-    if (autoReply) {
-      return autoReply;
-    }
-
-    return this.telegramMessageService.supportQuickReply("HELLO", language);
-  }
-
-  async trySendSupportAutoReply(
-    userId: string,
-    language?: string,
-    options: {
-      allowAutoReply?: boolean;
-      logPrefix?: string;
-    } = {},
-  ) {
-    const shouldSend = await this.shouldSendSupportAutoReply(
-      userId,
-      options.allowAutoReply,
-    );
-
-    if (!shouldSend) {
-      return false;
-    }
-
-    const autoReply = await this.getSupportAutoReply(language);
-
-    if (!autoReply) return false;
-
-    await this.sendAdminQuickReply(userId, autoReply).catch((error) => {
-      console.error(
-        `Failed to send ${options.logPrefix || "support auto reply"}`,
-        error,
-      );
-    });
-
-    return true;
-  }
-
-  private async getSupportAutoReply(language?: string) {
-    const workingHours = await this.getSupportWorkingHoursConfig();
-
-    if (
-      this.isBusinessTime(
-        workingHours.start,
-        workingHours.end,
-        workingHours.timeZone,
-      )
-    ) {
-      return this.telegramMessageService.renderTemplate(
-        "SUPPORT_OPERATOR_ON_WAY",
-        {},
-        language,
-      );
-    }
-
-    return this.telegramMessageService.renderTemplate(
-      "SUPPORT_WORKING_HOURS_OFFLINE",
-      {
-        workStart: workingHours.start,
-        workEnd: workingHours.end,
-        workTimeZone: workingHours.timeZone,
-      },
-      language,
-    );
-  }
-
-  private async shouldSendSupportAutoReply(
-    userId: string,
-    allowAutoReply = true,
-  ) {
-    if (!allowAutoReply) {
-      return false;
-    }
-
-    const config = await this.prisma.diditConfig.upsert({
-      where: { id: "default" },
-      create: { id: "default" },
-      update: {},
-      select: {
-        supportAutoReplyEnabled: true,
-        exchangeWorkStartTime: true,
-        exchangeWorkTimeZone: true,
-      },
-    });
-
-    if (!config.supportAutoReplyEnabled) {
-      return false;
-    }
-
-    const windowDate = this.getSupportAutoReplyWindowDate(
-      config.exchangeWorkStartTime || "10:00",
-      config.exchangeWorkTimeZone || "UTC+7",
-    );
-    const result = await this.prisma.user.updateMany({
-      where: {
-        id: userId,
-        OR: [
-          { supportAutoReplyWindowDate: null },
-          { supportAutoReplyWindowDate: { not: windowDate } },
-        ],
-      },
-      data: {
-        supportAutoReplyPending: false,
-        supportAutoReplyWindowDate: windowDate,
-      },
-    });
-
-    return result.count > 0;
-  }
-
-  private getSupportAutoReplyWindowDate(start: string, timeZone: string) {
-    const offset = this.parseUtcOffset(timeZone);
-    const localNow = new Date(Date.now() + offset * 60 * 60 * 1000);
-    const startMinutes = this.parseTimeMinutes(start) ?? 10 * 60;
-    const currentMinutes =
-      localNow.getUTCHours() * 60 + localNow.getUTCMinutes();
-
-    if (currentMinutes < startMinutes) {
-      localNow.setUTCDate(localNow.getUTCDate() - 1);
-    }
-
-    return this.formatLocalDate(localNow);
-  }
-
-  private formatLocalDate(date: Date) {
-    const year = date.getUTCFullYear();
-    const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-    const day = String(date.getUTCDate()).padStart(2, "0");
-
-    return `${year}-${month}-${day}`;
-  }
-
-  private isButtonLikeSupportMessage(text?: string | null) {
-    const normalized = String(text || "")
-      .trim()
-      .toLowerCase();
-
-    if (!normalized) {
-      return false;
-    }
-
-    return SUPPORT_BUTTON_TEXTS.has(normalized);
-  }
-
-  private async getSupportWorkingHoursConfig() {
-    const config = await this.prisma.diditConfig.findUnique({
-      where: { id: "default" },
-      select: {
-        exchangeWorkStartTime: true,
-        exchangeWorkEndTime: true,
-        exchangeWorkTimeZone: true,
-      },
-    });
-
-    return {
-      start: config?.exchangeWorkStartTime || "10:00",
-      end: config?.exchangeWorkEndTime || "23:30",
-      timeZone: config?.exchangeWorkTimeZone || "UTC+7",
-    };
-  }
-
-  private isBusinessTime(start: string, end: string, timeZone: string) {
-    const offset = this.parseUtcOffset(timeZone);
-    const now = new Date(Date.now() + offset * 60 * 60 * 1000);
-    const minutesNow = now.getUTCHours() * 60 + now.getUTCMinutes();
-    const startMinutes = this.parseTimeMinutes(start);
-    const endMinutes = this.parseTimeMinutes(end);
-
-    if (startMinutes === null || endMinutes === null) {
-      return true;
-    }
-
-    if (startMinutes <= endMinutes) {
-      return minutesNow >= startMinutes && minutesNow <= endMinutes;
-    }
-
-    return minutesNow >= startMinutes || minutesNow <= endMinutes;
-  }
-
-  private parseTimeMinutes(value: string) {
-    const [hoursText, minutesText] = value.split(":");
-    const hours = Number(hoursText);
-    const minutes = Number(minutesText);
-
-    if (
-      !Number.isInteger(hours) ||
-      !Number.isInteger(minutes) ||
-      hours < 0 ||
-      hours > 23 ||
-      minutes < 0 ||
-      minutes > 59
-    ) {
-      return null;
-    }
-
-    return hours * 60 + minutes;
-  }
-
-  private parseUtcOffset(value: string) {
-    const normalized = String(value || "").trim();
-    const match = normalized.match(/^UTC\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?$/i);
-
-    if (!match) return 7;
-
-    const sign = match[1] === "-" ? -1 : 1;
-    const hours = Number(match[2] || 0);
-    const minutes = Number(match[3] || 0);
-
-    return sign * (hours + minutes / 60);
   }
 
   private async getOrCreateTopic(
@@ -912,36 +674,3 @@ export class SupportChatService {
 
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-const SUPPORT_BUTTON_TEXTS = new Set(
-  [
-    "Курс валют",
-    "Получить курс",
-    "Exchange rate",
-    "Get rate",
-    "Calculate rate",
-    "อัตราแลกเปลี่ยน",
-    "Оператор",
-    "Operator",
-    "โอเปอเรเตอร์",
-    "客服",
-    "О нас",
-    "About us",
-    "เกี่ยวกับเรา",
-    "关于我们",
-    "Рефка",
-    "Referral",
-    "แนะนำเพื่อน",
-    "RUS/EN/TH",
-    "Обновить курсы",
-    "Изменить курс",
-    "Создать QR",
-    "Отменить QR",
-    "Верификация",
-    "Сотрудники QR",
-    "Продажи QR",
-    "Отправить посты",
-    "Проверить балансы",
-    "Сгенерировать список имен",
-  ].map((value) => value.toLowerCase()),
-);

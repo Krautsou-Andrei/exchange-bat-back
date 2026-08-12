@@ -255,8 +255,6 @@ model User {
   isExamplePassport          Boolean @default(false)
   isExampleRegister          Boolean @default(false)
   isExampleSelfy             Boolean @default(false)
-  supportAutoReplyPending    Boolean @default(true)
-  supportAutoReplyWindowDate String?
 
   referralCode      String?    @unique
   inviterCode       String?
@@ -308,8 +306,6 @@ model DiditConfig {
   exchangeWorkStartTime                String   @default("10:00")
   exchangeWorkEndTime                  String   @default("23:30")
   exchangeWorkTimeZone                 String   @default("UTC+7")
-  supportAutoReplyEnabled              Boolean  @default(true)
-  supportAutoReplyLastResetDate        String?
   bitazzaRateUpdateTimes               String[] @default(["08:00", "15:00", "19:00"])
   cbrRateUpdateTimes                   String[] @default(["06:00", "10:00"])
   rapiraRateUpdateTimes                String[] @default(["06:00", "10:00"])
