@@ -415,23 +415,42 @@ export class TelegramQrBotService {
         );
 
       this.states.delete(key);
+      if (data.alreadyVerified) {
+        await ctx.reply(
+          [
+            "Пользователь уже прошёл Didit KYC.",
+            `Telegram ID: ${telegramId}`,
+            data.userId ? `ID в БД: ${data.userId}` : undefined,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          await this.createMainKeyboard(config, ctx),
+        );
+        return;
+      }
+
       await ctx.reply(
         [
           "Ссылка на прохождение Didit KYC создана.",
           `Telegram ID: ${telegramId}`,
+          data.userId ? `ID в БД: ${data.userId}` : undefined,
           "",
           data.url,
           "",
-          "Скопируйте ссылку и отправьте её пользователю. Пользователь будет создан в БД после успешного прохождения верификации.",
-        ].join("\n"),
+          "Скопируйте ссылку и отправьте её пользователю. После успешного прохождения Didit KYC пользователь будет отмечен в БД как верифицированный.",
+        ]
+          .filter((line) => line !== undefined)
+          .join("\n"),
         await this.createMainKeyboard(config, ctx),
       );
     } catch (error) {
+      this.states.delete(key);
       await ctx.reply(
         [
           "Не удалось создать ссылку на верификацию.",
           this.getSafeErrorMessage(error),
         ].join("\n"),
+        await this.createMainKeyboard(config, ctx),
       );
       return;
     }

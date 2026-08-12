@@ -181,7 +181,45 @@ export class DiditVerificationService {
       );
     }
 
+    const existingUser = await this.prisma.user.findUnique({
+      where: { telegramId: normalizedTelegramId },
+    });
+
+    if (existingUser?.startVerify === START_VERIFY.SUCCESS) {
+      return {
+        data: {
+          sessionId: existingUser.diditSessionId,
+          url: existingUser.diditSessionUrl,
+          status: existingUser.diditStatus,
+          telegramId: normalizedTelegramId,
+          alreadyVerified: true,
+          userId: existingUser.id,
+        },
+      };
+    }
+
     const session = await this.createFreshTelegramSession(normalizedTelegramId);
+
+    if (existingUser) {
+      const status = this.mapStatus(session.status);
+
+      await this.prisma.user.update({
+        where: { id: existingUser.id },
+        data: {
+          startVerify: status.startVerify,
+          verify: status.verify,
+          diditSessionId: session.session_id,
+          diditSessionUrl: session.url,
+          diditStatus: session.status || null,
+          diditPayload: this.toJson(this.sanitizePayload(session)),
+          diditVerifiedAt: null,
+          diditExportedAt: null,
+          diditExportError: null,
+          diditExportChatId: null,
+          error: null,
+        },
+      });
+    }
 
     return {
       data: {
@@ -190,6 +228,8 @@ export class DiditVerificationService {
         url: session.url,
         status: session.status,
         telegramId: normalizedTelegramId,
+        alreadyVerified: false,
+        userId: existingUser?.id || null,
       },
     };
   }
@@ -321,9 +361,19 @@ export class DiditVerificationService {
         ? await this.retrieveDecision(sessionId)
         : payload;
       const status = this.mapStatus(this.getStatus(decisionPayload));
+      const existingTelegramUser = await this.prisma.user.findUnique({
+        where: { telegramId },
+      });
 
-      if (status.startVerify !== START_VERIFY.SUCCESS) {
-        return { success: true, deferredUserCreation: true };
+      if (
+        !existingTelegramUser &&
+        status.startVerify !== START_VERIFY.SUCCESS
+      ) {
+        return {
+          success: true,
+          deferredUserCreation: true,
+          verified: false,
+        };
       }
 
       const user = await this.findOrCreateTelegramDiditUser(
@@ -334,7 +384,11 @@ export class DiditVerificationService {
       );
       await this.updateUserStatus(user, status, decisionPayload, payload);
 
-      return { success: true, createdFromTelegramId: telegramId };
+      return {
+        success: true,
+        createdFromTelegramId: telegramId,
+        verified: status.startVerify === START_VERIFY.SUCCESS,
+      };
     }
 
     const user = await this.prisma.user.findFirst({
@@ -354,9 +408,19 @@ export class DiditVerificationService {
 
         if (telegramIdFromDecision) {
           const status = this.mapStatus(this.getStatus(decisionPayload));
+          const existingTelegramUser = await this.prisma.user.findUnique({
+            where: { telegramId: telegramIdFromDecision },
+          });
 
-          if (status.startVerify !== START_VERIFY.SUCCESS) {
-            return { success: true, deferredUserCreation: true };
+          if (
+            !existingTelegramUser &&
+            status.startVerify !== START_VERIFY.SUCCESS
+          ) {
+            return {
+              success: true,
+              deferredUserCreation: true,
+              verified: false,
+            };
           }
 
           const createdUser = await this.findOrCreateTelegramDiditUser(
@@ -375,6 +439,7 @@ export class DiditVerificationService {
           return {
             success: true,
             createdFromTelegramId: telegramIdFromDecision,
+            verified: status.startVerify === START_VERIFY.SUCCESS,
           };
         }
       }
@@ -416,9 +481,19 @@ export class DiditVerificationService {
 
       if (telegramId) {
         const status = this.mapStatus(this.getStatus(decisionPayload));
+        const existingTelegramUser = await this.prisma.user.findUnique({
+          where: { telegramId },
+        });
 
-        if (status.startVerify !== START_VERIFY.SUCCESS) {
-          return { success: true, deferredUserCreation: true };
+        if (
+          !existingTelegramUser &&
+          status.startVerify !== START_VERIFY.SUCCESS
+        ) {
+          return {
+            success: true,
+            deferredUserCreation: true,
+            verified: false,
+          };
         }
 
         const createdUser = await this.findOrCreateTelegramDiditUser(
