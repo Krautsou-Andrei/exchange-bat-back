@@ -1532,7 +1532,7 @@ export class TelegramUpdate implements OnModuleInit {
 
   @Action(
     new RegExp(
-      "^admin_rates:edit:(cbrCostMarkupPercent|rapiraCostMarkupPercent|cbrMarginPercent|rapiraMarginPercent|binanceCostMarkupPercent|binanceMarginPercent|vexoMarginPercent|reverseDiscountPercent|rubThbMethodDelta|usdThbMethodDelta)$",
+      "^admin_rates:edit:(cbrCostMarkupPercent|rapiraCostMarkupPercent|cbrMarginPercent|rapiraMarginPercent|cbrPairCostMarkupPercent|rapiraPairCostMarkupPercent|cbrPairMarginPercent|rapiraPairMarginPercent|binanceCostMarkupPercent|binanceMarginPercent|vexoMarginPercent|reverseDiscountPercent|rubThbMethodDelta|usdThbMethodDelta)$",
     ),
   )
   async adminRatesEdit(@Ctx() ctx: Context) {
@@ -1550,6 +1550,24 @@ export class TelegramUpdate implements OnModuleInit {
     const source = data.replace("admin_rates:source:", "") as RubUsdtRateSource;
 
     await this.telegramRateControl.updateSource(
+      ctx,
+      source,
+      ctx.from
+        ? await this.getTelegramLanguage(ctx.from.id.toString())
+        : "ru",
+    );
+  }
+
+  @Action(new RegExp("^admin_rates:pair-source:(CBR|RAPIRA)$"))
+  async adminRatesPairSource(@Ctx() ctx: Context) {
+    const data =
+      (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
+    const source = data.replace(
+      "admin_rates:pair-source:",
+      "",
+    ) as RubUsdtRateSource;
+
+    await this.telegramRateControl.updatePairSource(
       ctx,
       source,
       ctx.from

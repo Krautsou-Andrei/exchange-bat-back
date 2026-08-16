@@ -500,10 +500,20 @@ export class TelegramButtonService {
   async adminRateSettingsMenu(language?: string) {
     return [
       [
-        { text: "Источник: ЦБ", callback_data: "admin_rates:source:CBR" },
+        { text: "Формулы: ЦБ", callback_data: "admin_rates:source:CBR" },
         {
-          text: "Источник: Rapira",
+          text: "Формулы: Rapira",
           callback_data: "admin_rates:source:RAPIRA",
+        },
+      ],
+      [
+        {
+          text: "Пара RUB/USD: ЦБ",
+          callback_data: "admin_rates:pair-source:CBR",
+        },
+        {
+          text: "Пара RUB/USD: Rapira",
+          callback_data: "admin_rates:pair-source:RAPIRA",
         },
       ],
       [
@@ -533,6 +543,30 @@ export class TelegramButtonService {
           "admin_rates:edit:rapiraMarginPercent",
           language,
         ),
+      ],
+      [
+        {
+          text: "Пара RUB/USD: ЦБ себестоимость",
+          callback_data: "admin_rates:edit:cbrPairCostMarkupPercent",
+        },
+      ],
+      [
+        {
+          text: "Пара RUB/USD: Rapira себестоимость",
+          callback_data: "admin_rates:edit:rapiraPairCostMarkupPercent",
+        },
+      ],
+      [
+        {
+          text: "Пара RUB/USD: ЦБ маржа",
+          callback_data: "admin_rates:edit:cbrPairMarginPercent",
+        },
+      ],
+      [
+        {
+          text: "Пара RUB/USD: Rapira маржа",
+          callback_data: "admin_rates:edit:rapiraPairMarginPercent",
+        },
       ],
       [
         await this.getCallbackButton(

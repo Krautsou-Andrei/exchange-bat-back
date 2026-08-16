@@ -988,10 +988,15 @@ export class AdminController {
       rateAutoUpdateAllSourcesTogether?: boolean | string | null;
       rateAutoUpdateEnabled?: boolean | string | null;
       rubUsdtRateSource?: string | null;
+      rubUsdtPairRateSource?: string | null;
       cbrCostMarkupPercent?: number | string | null;
       rapiraCostMarkupPercent?: number | string | null;
       cbrMarginPercent?: number | string | null;
       rapiraMarginPercent?: number | string | null;
+      cbrPairCostMarkupPercent?: number | string | null;
+      rapiraPairCostMarkupPercent?: number | string | null;
+      cbrPairMarginPercent?: number | string | null;
+      rapiraPairMarginPercent?: number | string | null;
       binanceCostMarkupPercent?: number | string | null;
       binanceMarginPercent?: number | string | null;
       vexoMarginPercent?: number | string | null;
@@ -1013,7 +1018,15 @@ export class AdminController {
                   .toUpperCase() === "RAPIRA"
               ? "RAPIRA"
               : "CBR";
-        await this.rateAutoUpdateService.assertStoredSourceRates(source);
+        const pairSource =
+          dto.rubUsdtPairRateSource === undefined
+            ? undefined
+            : String(dto.rubUsdtPairRateSource || "")
+                  .trim()
+                  .toUpperCase() === "RAPIRA"
+              ? "RAPIRA"
+              : "CBR";
+        await this.rateAutoUpdateService.assertStoredSourceRates(source, pairSource);
       }
 
       const config = await this.adminService.updateDiditConfig(dto);
@@ -1103,10 +1116,15 @@ export class AdminController {
     const current = await this.adminService.getDiditConfig();
     const keys = [
       "rubUsdtRateSource",
+      "rubUsdtPairRateSource",
       "cbrCostMarkupPercent",
       "rapiraCostMarkupPercent",
       "cbrMarginPercent",
       "rapiraMarginPercent",
+      "cbrPairCostMarkupPercent",
+      "rapiraPairCostMarkupPercent",
+      "cbrPairMarginPercent",
+      "rapiraPairMarginPercent",
       "binanceCostMarkupPercent",
       "binanceMarginPercent",
       "vexoMarginPercent",
@@ -1118,7 +1136,7 @@ export class AdminController {
     return keys.some((key) => {
       if (dto[key] === undefined) return false;
 
-      if (key === "rubUsdtRateSource") {
+      if (key === "rubUsdtRateSource" || key === "rubUsdtPairRateSource") {
         return (
           String(dto[key] || "CBR")
             .trim()

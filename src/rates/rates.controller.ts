@@ -11,7 +11,7 @@ export class RatesController {
   @PublicRoute()
   @Get("rates")
   getRates(@Query() query: GetRatesDto) {
-    return this.ratesService.getRates(query);
+    return this.ratesService.getRates({ ...query, hideHiddenInMiniApp: true });
   }
 
   @PublicRoute()

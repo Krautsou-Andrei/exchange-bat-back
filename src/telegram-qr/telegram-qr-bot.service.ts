@@ -285,6 +285,16 @@ export class TelegramQrBotService {
       return;
     }
 
+    if (data.startsWith("admin_rates:pair-source:")) {
+      await this.rateControl.updatePairSource(
+        ctx,
+        data.replace("admin_rates:pair-source:", "") as any,
+        language,
+        store,
+      );
+      return;
+    }
+
     if (data.startsWith("admin_rates:source:")) {
       await this.rateControl.updateSource(
         ctx,

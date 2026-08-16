@@ -34,8 +34,18 @@ type ForwardUserTelegramMessageParams = {
   text: string;
 };
 
+type SupportWorkingHoursConfig = {
+  start: string;
+  end: string;
+  timeZone: string;
+};
+
 @Injectable()
 export class SupportChatService {
+  private workingHoursCache:
+    | { expiresAt: number; value: SupportWorkingHoursConfig }
+    | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly telegramService: TelegramService,
@@ -204,6 +214,9 @@ export class SupportChatService {
     });
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
+    void this.sendOffHoursSupportAutoReply(user).catch((error) => {
+      console.error("Failed to send off-hours support auto reply", error);
+    });
 
     return { data: message };
   }
@@ -377,8 +390,122 @@ export class SupportChatService {
     });
 
     this.supportChatGateway.emitSupportMessage(user.id, message);
+    void this.sendOffHoursSupportAutoReply(user).catch((error) => {
+      console.error("Failed to send off-hours support bot auto reply", error);
+    });
 
     return { data: message };
+  }
+
+  private async sendOffHoursSupportAutoReply(
+    user: Pick<User, "id" | "telegramId" | "telegramLanguage">,
+  ) {
+    const workingHours = await this.getSupportWorkingHoursConfig();
+
+    if (
+      this.isBusinessTime(
+        workingHours.start,
+        workingHours.end,
+        workingHours.timeZone,
+      )
+    ) {
+      return false;
+    }
+
+    const text = await this.telegramMessageService.renderTemplate(
+      "SUPPORT_WORKING_HOURS_OFFLINE",
+      {
+        workStart: workingHours.start,
+        workEnd: workingHours.end,
+        workTimeZone: workingHours.timeZone,
+      },
+      user.telegramLanguage,
+    );
+
+    if (!text) return false;
+
+    await this.sendAdminQuickReply(user.id, text);
+
+    return true;
+  }
+
+  private async getSupportWorkingHoursConfig(): Promise<SupportWorkingHoursConfig> {
+    const now = Date.now();
+
+    if (this.workingHoursCache && this.workingHoursCache.expiresAt > now) {
+      return this.workingHoursCache.value;
+    }
+
+    const config = await this.prisma.diditConfig.findUnique({
+      where: { id: "default" },
+      select: {
+        exchangeWorkStartTime: true,
+        exchangeWorkEndTime: true,
+        exchangeWorkTimeZone: true,
+      },
+    });
+    const value = {
+      start: config?.exchangeWorkStartTime || "10:00",
+      end: config?.exchangeWorkEndTime || "23:30",
+      timeZone: config?.exchangeWorkTimeZone || "UTC+7",
+    };
+
+    this.workingHoursCache = {
+      value,
+      expiresAt: now + 30_000,
+    };
+
+    return value;
+  }
+
+  private isBusinessTime(start: string, end: string, timeZone: string) {
+    const offset = this.parseUtcOffset(timeZone);
+    const now = new Date(Date.now() + offset * 60 * 60 * 1000);
+    const minutesNow = now.getUTCHours() * 60 + now.getUTCMinutes();
+    const startMinutes = this.parseTimeMinutes(start);
+    const endMinutes = this.parseTimeMinutes(end);
+
+    if (startMinutes === null || endMinutes === null) {
+      return true;
+    }
+
+    if (startMinutes <= endMinutes) {
+      return minutesNow >= startMinutes && minutesNow <= endMinutes;
+    }
+
+    return minutesNow >= startMinutes || minutesNow <= endMinutes;
+  }
+
+  private parseTimeMinutes(value: string) {
+    const [hoursText, minutesText] = value.split(":");
+    const hours = Number(hoursText);
+    const minutes = Number(minutesText);
+
+    if (
+      !Number.isInteger(hours) ||
+      !Number.isInteger(minutes) ||
+      hours < 0 ||
+      hours > 23 ||
+      minutes < 0 ||
+      minutes > 59
+    ) {
+      return null;
+    }
+
+    return hours * 60 + minutes;
+  }
+
+  private parseUtcOffset(value: string) {
+    const normalized = String(value || "").trim();
+    const match = normalized.match(/^UTC\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?$/i);
+
+    if (!match) return 7;
+
+    const sign = match[1] === "-" ? -1 : 1;
+    const hours = Number(match[2] || 0);
+    const minutes = Number(match[3] || 0);
+
+    return sign * (hours + minutes / 60);
   }
 
   private async sendMessageToTopic(

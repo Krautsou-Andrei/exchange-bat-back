@@ -12,6 +12,10 @@ export type RatePercentSetting =
   | "rapiraCostMarkupPercent"
   | "cbrMarginPercent"
   | "rapiraMarginPercent"
+  | "cbrPairCostMarkupPercent"
+  | "rapiraPairCostMarkupPercent"
+  | "cbrPairMarginPercent"
+  | "rapiraPairMarginPercent"
   | "binanceCostMarkupPercent"
   | "binanceMarginPercent"
   | "vexoMarginPercent"
@@ -24,6 +28,10 @@ const RATE_PERCENT_DEFAULTS: Record<RatePercentSetting, number> = {
   rapiraCostMarkupPercent: 3,
   cbrMarginPercent: 2,
   rapiraMarginPercent: 2,
+  cbrPairCostMarkupPercent: 5,
+  rapiraPairCostMarkupPercent: 3,
+  cbrPairMarginPercent: 2,
+  rapiraPairMarginPercent: 2,
   binanceCostMarkupPercent: 0.25,
   binanceMarginPercent: 2,
   vexoMarginPercent: 4,
@@ -34,6 +42,7 @@ const RATE_PERCENT_DEFAULTS: Record<RatePercentSetting, number> = {
 
 export type RateCalculationSettings = Record<RatePercentSetting, number> & {
   rubUsdtRateSource: RubUsdtRateSource;
+  rubUsdtPairRateSource: RubUsdtRateSource;
 };
 
 @Injectable()
@@ -417,6 +426,9 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       rubUsdtRateSource: this.normalizeRubUsdtRateSource(
         config.rubUsdtRateSource,
       ),
+      rubUsdtPairRateSource: this.normalizeRubUsdtRateSource(
+        config.rubUsdtPairRateSource,
+      ),
       cbrCostMarkupPercent:
         config.cbrCostMarkupPercent ??
         RATE_PERCENT_DEFAULTS.cbrCostMarkupPercent,
@@ -427,6 +439,18 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
         config.cbrMarginPercent ?? RATE_PERCENT_DEFAULTS.cbrMarginPercent,
       rapiraMarginPercent:
         config.rapiraMarginPercent ?? RATE_PERCENT_DEFAULTS.rapiraMarginPercent,
+      cbrPairCostMarkupPercent:
+        config.cbrPairCostMarkupPercent ??
+        RATE_PERCENT_DEFAULTS.cbrPairCostMarkupPercent,
+      rapiraPairCostMarkupPercent:
+        config.rapiraPairCostMarkupPercent ??
+        RATE_PERCENT_DEFAULTS.rapiraPairCostMarkupPercent,
+      cbrPairMarginPercent:
+        config.cbrPairMarginPercent ??
+        RATE_PERCENT_DEFAULTS.cbrPairMarginPercent,
+      rapiraPairMarginPercent:
+        config.rapiraPairMarginPercent ??
+        RATE_PERCENT_DEFAULTS.rapiraPairMarginPercent,
       binanceCostMarkupPercent:
         config.binanceCostMarkupPercent ??
         RATE_PERCENT_DEFAULTS.binanceCostMarkupPercent,
@@ -475,7 +499,24 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     return this.recalculateFromStoredRates();
   }
 
-  async assertStoredSourceRates(sourceOverride?: RubUsdtRateSource) {
+  async updateRubUsdtPairRateSource(source: RubUsdtRateSource | string) {
+    const rubUsdtPairRateSource = this.normalizeRubUsdtRateSource(source);
+
+    await this.assertStoredSourceRates(undefined, rubUsdtPairRateSource);
+
+    await this.prisma.diditConfig.upsert({
+      where: { id: "default" },
+      create: { id: "default", rubUsdtPairRateSource },
+      update: { rubUsdtPairRateSource },
+    });
+
+    return this.recalculateFromStoredRates();
+  }
+
+  async assertStoredSourceRates(
+    sourceOverride?: RubUsdtRateSource,
+    pairSourceOverride?: RubUsdtRateSource,
+  ) {
     const config = await this.prisma.diditConfig.upsert({
       where: { id: "default" },
       create: { id: "default" },
@@ -485,13 +526,17 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     const source =
       sourceOverride ||
       this.normalizeRubUsdtRateSource(config.rubUsdtRateSource);
-    const hasSelectedRubUsdtRate =
-      source === "RAPIRA"
+    const pairSource =
+      pairSourceOverride ||
+      this.normalizeRubUsdtRateSource(config.rubUsdtPairRateSource);
+    const hasRateForSource = (value: RubUsdtRateSource) =>
+      value === "RAPIRA"
         ? Number.isFinite(config.lastRapiraUsdtRubRate)
         : Number.isFinite(config.lastCbrUsdRubRate);
 
     if (
-      !hasSelectedRubUsdtRate ||
+      !hasRateForSource(source) ||
+      !hasRateForSource(pairSource) ||
       !Number.isFinite(config.lastBinanceUsdtThbRate) ||
       !Number.isFinite(config.lastVexoUsdtVndRate)
     ) {
@@ -526,28 +571,59 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     const rapiraCost = this.roundRate(
       this.applyTotalPercent(rapiraRate, settings.rapiraCostMarkupPercent),
     );
-    const rubUsdtSourceRate =
+    const cbrPairCost = this.roundRate(
+      this.applyTotalPercent(cbrRate, settings.cbrPairCostMarkupPercent),
+    );
+    const rapiraPairCost = this.roundRate(
+      this.applyTotalPercent(rapiraRate, settings.rapiraPairCostMarkupPercent),
+    );
+
+    const formulaRubUsdtSourceRate =
       settings.rubUsdtRateSource === "RAPIRA" ? rapiraRate : cbrRate;
-    const rubUsdtCostPercent =
+    const formulaRubUsdtCostPercent =
       settings.rubUsdtRateSource === "RAPIRA"
         ? settings.rapiraCostMarkupPercent
         : settings.cbrCostMarkupPercent;
-    const rubUsdtMarginPercent =
+    const formulaRubUsdtMarginPercent =
       settings.rubUsdtRateSource === "RAPIRA"
         ? settings.rapiraMarginPercent
         : settings.cbrMarginPercent;
-    const rubUsdtCost = this.roundRate(
-      this.applyTotalPercent(rubUsdtSourceRate, rubUsdtCostPercent),
+    const formulaRubUsdtCost = this.roundRate(
+      this.applyTotalPercent(
+        formulaRubUsdtSourceRate,
+        formulaRubUsdtCostPercent,
+      ),
+    );
+    const formulaRubUsdOnline = this.roundRate(
+      this.applyTotalPercent(
+        formulaRubUsdtSourceRate,
+        formulaRubUsdtCostPercent + formulaRubUsdtMarginPercent,
+      ),
+    );
+
+    const pairRubUsdtSourceRate =
+      settings.rubUsdtPairRateSource === "RAPIRA" ? rapiraRate : cbrRate;
+    const pairRubUsdtCostPercent =
+      settings.rubUsdtPairRateSource === "RAPIRA"
+        ? settings.rapiraPairCostMarkupPercent
+        : settings.cbrPairCostMarkupPercent;
+    const pairRubUsdtMarginPercent =
+      settings.rubUsdtPairRateSource === "RAPIRA"
+        ? settings.rapiraPairMarginPercent
+        : settings.cbrPairMarginPercent;
+    const pairRubUsdtCost = this.roundRate(
+      this.applyTotalPercent(pairRubUsdtSourceRate, pairRubUsdtCostPercent),
     );
     const rubUsdOnline = this.roundRate(
       this.applyTotalPercent(
-        rubUsdtSourceRate,
-        rubUsdtCostPercent + rubUsdtMarginPercent,
+        pairRubUsdtSourceRate,
+        pairRubUsdtCostPercent + pairRubUsdtMarginPercent,
       ),
     );
     const usdOnlineRub = this.roundRate(
       this.applyDiscount(rubUsdOnline, settings.reverseDiscountPercent),
     );
+
     const binanceCost = this.roundRate(
       this.applyTotalPercent(binanceRate, settings.binanceCostMarkupPercent),
     );
@@ -560,7 +636,7 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     const thbUsdOnline = this.roundRate(
       this.applyDiscount(usdOnlineThb, settings.reverseDiscountPercent),
     );
-    const rubThb = this.roundRate(rubUsdOnline / usdOnlineThb);
+    const rubThb = this.roundRate(formulaRubUsdOnline / usdOnlineThb);
     const thbRub = this.roundRate(
       this.applyDiscount(rubThb, settings.reverseDiscountPercent),
     );
@@ -571,7 +647,7 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     const vndUsdOnline = this.roundRate(
       this.applyDiscount(usdOnlineVnd, settings.reverseDiscountPercent),
     );
-    const rubVnd = this.roundRate(usdOnlineVnd / rubUsdOnline);
+    const rubVnd = this.roundRate(usdOnlineVnd / formulaRubUsdOnline);
     const vndRub = this.roundRate(
       this.applyDiscount(rubVnd, settings.reverseDiscountPercent),
     );
@@ -580,7 +656,10 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       costRates: {
         cbrCost,
         rapiraCost,
-        rubUsdtCost,
+        cbrPairCost,
+        rapiraPairCost,
+        rubUsdtCost: formulaRubUsdtCost,
+        pairRubUsdtCost,
         binanceCost,
         vexoCost,
       },

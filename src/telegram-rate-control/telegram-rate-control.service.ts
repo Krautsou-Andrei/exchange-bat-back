@@ -47,6 +47,10 @@ const RATE_PERCENT_LABELS: Record<RatePercentSetting, string> = {
   rapiraCostMarkupPercent: "Rapira: себестоимость",
   cbrMarginPercent: "ЦБ: маржа",
   rapiraMarginPercent: "Rapira: маржа",
+  cbrPairCostMarkupPercent: "Пара RUB↔USD: ЦБ себестоимость",
+  rapiraPairCostMarkupPercent: "Пара RUB↔USD: Rapira себестоимость",
+  cbrPairMarginPercent: "Пара RUB↔USD: ЦБ маржа",
+  rapiraPairMarginPercent: "Пара RUB↔USD: Rapira маржа",
   binanceCostMarkupPercent: "Binance TH: себестоимость",
   binanceMarginPercent: "Binance TH: маржа",
   vexoMarginPercent: "Vexo VND: маржа",
@@ -333,6 +337,47 @@ export class TelegramRateControlService {
       await this.sendOrEditRateMessage(
         ctx,
         `Не удалось переключить источник курса: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        {
+          inlineKeyboard: this.withBackButton(
+            await this.telegramButtonService.adminRateSettingsMenu(language),
+            "admin_rates:formulas",
+          ),
+        },
+        store,
+      );
+    }
+  }
+
+  async updatePairSource(
+    ctx: Context,
+    source: RubUsdtRateSource,
+    language = "ru",
+    store?: TelegramRateControlStateStore,
+  ) {
+    if (!(await this.canEdit(ctx))) return;
+    await this.answerCallbackQuerySafe(ctx);
+
+    try {
+      const result =
+        await this.rateAutoUpdateService.updateRubUsdtPairRateSource(source);
+      await this.sendOrEditRateMessage(
+        ctx,
+        this.buildRateUpdateReport(result),
+        {
+          parse_mode: "HTML",
+          inlineKeyboard: this.withBackButton(
+            await this.telegramButtonService.adminRateSettingsMenu(language),
+            "admin_rates:formulas",
+          ),
+        },
+        store,
+      );
+    } catch (error) {
+      await this.sendOrEditRateMessage(
+        ctx,
+        `Не удалось переключить источник курса пары RUB↔USD: ${
           error instanceof Error ? error.message : String(error)
         }`,
         {
@@ -723,8 +768,11 @@ export class TelegramRateControlService {
       ...this.formatRateSettings(result.settings),
       "",
       "<b>Курсы себестоимости</b>",
-      `Источник RUB/USDT: <code>${this.formatRubUsdtRateSource(
+      `Источник RUB/USDT для формул: <code>${this.formatRubUsdtRateSource(
         result.settings.rubUsdtRateSource,
+      )}</code>`,
+      `Источник RUB↔USD пары: <code>${this.formatRubUsdtRateSource(
+        result.settings.rubUsdtPairRateSource,
       )}</code>`,
       `ЦБ себестоимость: <code>${this.formatRateNumber(
         result.costRates.cbrCost,
@@ -732,8 +780,11 @@ export class TelegramRateControlService {
       `Rapira себестоимость: <code>${this.formatRateNumber(
         result.costRates.rapiraCost,
       )}</code>`,
-      `Выбранная RUB/USDT себестоимость: <code>${this.formatRateNumber(
+      `RUB/USDT себестоимость для формул: <code>${this.formatRateNumber(
         result.costRates.rubUsdtCost,
+      )}</code>`,
+      `RUB↔USD себестоимость пары: <code>${this.formatRateNumber(
+        result.costRates.pairRubUsdtCost,
       )}</code>`,
       `Binance себестоимость: <code>${this.formatRateNumber(
         result.costRates.binanceCost,
@@ -757,8 +808,11 @@ export class TelegramRateControlService {
 
   private formatRateSettings(settings: RateCalculationSettings) {
     return [
-      `Источник RUB/USDT: <code>${this.formatRubUsdtRateSource(
+      `Источник RUB/USDT для формул: <code>${this.formatRubUsdtRateSource(
         settings.rubUsdtRateSource,
+      )}</code>`,
+      `Источник RUB↔USD пары: <code>${this.formatRubUsdtRateSource(
+        settings.rubUsdtPairRateSource,
       )}</code>`,
       ...(Object.keys(RATE_PERCENT_LABELS) as RatePercentSetting[]).map(
         (key) =>

@@ -121,6 +121,11 @@ export class UpsertRateDto {
   showInQrBot?: boolean;
 
   @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  hiddenInMiniApp?: boolean;
+
+  @IsOptional()
   @Type(() => Number)
   @IsNumber()
   roundingStep?: number;

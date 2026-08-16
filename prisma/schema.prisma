@@ -315,10 +315,15 @@ model DiditConfig {
   rateAutoUpdateAllSourcesTogether     Boolean  @default(true)
   rateAutoUpdateEnabled                Boolean  @default(true)
   rubUsdtRateSource                    String   @default("CBR")
+  rubUsdtPairRateSource                String   @default("CBR")
   cbrCostMarkupPercent                 Float    @default(5)
   rapiraCostMarkupPercent              Float    @default(3)
   cbrMarginPercent                     Float    @default(2)
   rapiraMarginPercent                  Float    @default(2)
+  cbrPairCostMarkupPercent             Float    @default(5)
+  rapiraPairCostMarkupPercent          Float    @default(3)
+  cbrPairMarginPercent                 Float    @default(2)
+  rapiraPairMarginPercent              Float    @default(2)
   binanceCostMarkupPercent             Float    @default(0.25)
   binanceMarginPercent                 Float    @default(2)
   vexoMarginPercent                    Float    @default(4)
@@ -374,6 +379,7 @@ model CurrencyRate {
   rounded           Boolean  @default(false)
   roundingStep      Float    @default(100)
   showInQrBot       Boolean  @default(false)
+  hiddenInMiniApp    Boolean  @default(false)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 

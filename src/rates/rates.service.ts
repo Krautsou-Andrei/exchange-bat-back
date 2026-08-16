@@ -16,6 +16,7 @@ type RateQuery = {
   toCurrency?: string;
   amount?: string;
   receiveMethodId?: string;
+  hideHiddenInMiniApp?: boolean;
 };
 
 type TelegramRateMethodDeltaSide = "from" | "to";
@@ -54,6 +55,7 @@ type RatePairResponse = {
   rounded: boolean;
   roundingStep: number;
   showInQrBot: boolean;
+  hiddenInMiniApp: boolean;
   rate: string;
 };
 
@@ -225,6 +227,7 @@ export class RatesService {
       rounded: rate.rounded,
       roundingStep: rate.roundingStep,
       showInQrBot: rate.showInQrBot,
+      hiddenInMiniApp: rate.hiddenInMiniApp,
     }));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Rates");
@@ -265,6 +268,7 @@ export class RatesService {
           rounded: this.booleanCell(row, "rounded", false),
           roundingStep: this.numberCell(row, "roundingStep", 100),
           showInQrBot: this.booleanCell(row, "showInQrBot", false),
+          hiddenInMiniApp: this.booleanCell(row, "hiddenInMiniApp", false),
           ranges: [],
         } as UpsertRateDto);
       dto.ranges.push({
@@ -586,6 +590,7 @@ export class RatesService {
         rounded: dto.rounded ?? false,
         roundingStep: this.normalizeRoundingStep(dto.roundingStep),
         showInQrBot: dto.showInQrBot ?? false,
+        hiddenInMiniApp: dto.hiddenInMiniApp ?? false,
       };
     });
   }
@@ -652,6 +657,7 @@ export class RatesService {
         ...(params?.toCurrency
           ? [{ toCurrency: params.toCurrency.toUpperCase() }]
           : []),
+        ...(params?.hideHiddenInMiniApp ? [{ hiddenInMiniApp: false }] : []),
       ],
     };
   }
@@ -689,6 +695,7 @@ export class RatesService {
         rounded: first.rounded,
         roundingStep: first.roundingStep,
         showInQrBot: first.showInQrBot,
+        hiddenInMiniApp: first.hiddenInMiniApp,
         paymentMethodIds: first.paymentMethodIds,
         receiveMethodIds: first.receiveMethodIds,
         paymentMethods: this.resolveMethods(
