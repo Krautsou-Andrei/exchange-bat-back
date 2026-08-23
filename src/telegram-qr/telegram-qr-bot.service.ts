@@ -40,6 +40,8 @@ import {
   shortId,
 } from "./utils/qr-bot.helpers";
 
+const USD_THB_CALCULATOR_RATE_ID = "__calculator_usd_online_thb";
+
 @Injectable()
 export class TelegramQrBotService {
   private readonly states = new Map<string, TelegramBotWizardState>();
@@ -506,7 +508,7 @@ export class TelegramQrBotService {
   }
 
   async showPairs(ctx: Context, state: TelegramBotWizardState) {
-    const [allRates, methods] = await Promise.all([
+    const [allRates, methods, calculatorRate] = await Promise.all([
       this.prisma.currencyRate.findMany({
         where: { showInQrBot: true },
         orderBy: [
@@ -517,34 +519,50 @@ export class TelegramQrBotService {
         ],
       }),
       this.prisma.exchangeMethod.findMany({ where: { isActive: true } }),
+      this.prisma.currencyRate.findFirst({
+        where: {
+          fromCurrency: "USD ONLINE",
+          toCurrency: "THB",
+          receiveMethodId: null,
+        },
+        orderBy: { minAmount: "asc" },
+      }),
     ]);
     const methodTitleById = new Map(
       methods.map((method) => [method.id, method.title]),
     );
     const rates = this.groupQrBotRates(allRates);
-    if (!rates.length) {
+    if (!rates.length && !calculatorRate) {
       await ctx.reply("Нет валютных пар, включенных для QR-бота.");
       return;
     }
     state.step = "pair";
+    const buttons = rates.map((rate) => {
+      const methodTitle = rate.receiveMethodId
+        ? methodTitleById.get(rate.receiveMethodId) || rate.receiveMethodId
+        : "";
+      const rangeTitle = formatQrRateButtonTitle(rate, methodTitle);
+
+      return [
+        Markup.button.callback(rangeTitle, `create:pair:${rate.id}`),
+        Markup.button.callback(
+          "Обратный обмен",
+          `create:pair:${rate.id}:reverse`,
+        ),
+      ];
+    });
+    if (calculatorRate) {
+      buttons.push([
+        Markup.button.callback(
+          "Калькулятор USD ONLINE → THB",
+          `create:pair:${USD_THB_CALCULATOR_RATE_ID}`,
+        ),
+      ]);
+    }
+
     await ctx.reply(
       "Выберите валютную пару:",
-      Markup.inlineKeyboard(
-        rates.map((rate) => {
-          const methodTitle = rate.receiveMethodId
-            ? methodTitleById.get(rate.receiveMethodId) || rate.receiveMethodId
-            : "";
-          const rangeTitle = formatQrRateButtonTitle(rate, methodTitle);
-
-          return [
-            Markup.button.callback(rangeTitle, `create:pair:${rate.id}`),
-            Markup.button.callback(
-              "Обратный обмен",
-              `create:pair:${rate.id}:reverse`,
-            ),
-          ];
-        }),
-      ),
+      Markup.inlineKeyboard(buttons),
     );
   }
 
@@ -556,10 +574,21 @@ export class TelegramQrBotService {
     const pairPayload = data.replace("create:pair:", "");
     const reverse = pairPayload.endsWith(":reverse");
     const rateId = reverse ? pairPayload.replace(/:reverse$/, "") : pairPayload;
-    const rate = await this.prisma.currencyRate.findUnique({
-      where: { id: rateId },
-    });
-    if (!state || !rate || !rate.showInQrBot) return;
+    const calculatorOnly = rateId === USD_THB_CALCULATOR_RATE_ID;
+    const rate = calculatorOnly
+      ? await this.prisma.currencyRate.findFirst({
+          where: {
+            fromCurrency: "USD ONLINE",
+            toCurrency: "THB",
+            receiveMethodId: null,
+          },
+          orderBy: { minAmount: "asc" },
+        })
+      : await this.prisma.currencyRate.findUnique({
+          where: { id: rateId },
+        });
+
+    if (!state || !rate || (!calculatorOnly && !rate.showInQrBot)) return;
     Object.assign(state, {
       step: "from",
       rateId: rate.id,
@@ -567,6 +596,7 @@ export class TelegramQrBotService {
       fromCurrency: rate.fromCurrency,
       toCurrency: rate.toCurrency,
       amountMode: reverse ? "to" : "from",
+      calculatorOnly,
     });
 
     await ctx.reply(
@@ -818,7 +848,7 @@ export class TelegramQrBotService {
         ].join("\n"),
         {
           parse_mode: "HTML",
-          ...this.createConfirmKeyboard(),
+          ...this.createConfirmKeyboard(state),
         },
       );
     } catch (error) {
@@ -838,7 +868,7 @@ export class TelegramQrBotService {
         where: {
           fromCurrency: state.fromCurrency!,
           toCurrency: state.toCurrency!,
-          showInQrBot: true,
+          ...(state.calculatorOnly ? {} : { showInQrBot: true }),
           receiveMethodId: state.receiveMethodId || null,
         },
         orderBy: { minAmount: "asc" },
@@ -893,7 +923,7 @@ export class TelegramQrBotService {
         ].join("\n"),
         {
           parse_mode: "HTML",
-          ...this.createConfirmKeyboard(),
+          ...this.createConfirmKeyboard(state),
         },
       );
     } catch (error) {
@@ -908,6 +938,12 @@ export class TelegramQrBotService {
     if (!ctx.from || !(await this.allowed(config, ctx))) return;
     const state = this.states.get(this.stateKey(config, ctx.from.id));
     if (!state || state.step !== "confirm") return;
+    if (state.calculatorOnly) {
+      await ctx.reply(
+        "Для этого направления доступен только калькулятор, QR не создаётся.",
+      );
+      return;
+    }
     await this.createQr(config, ctx, state);
   }
 
@@ -985,14 +1021,16 @@ export class TelegramQrBotService {
       ].join("\n"),
       {
         parse_mode: "HTML",
-        ...this.createConfirmKeyboard(),
+        ...this.createConfirmKeyboard(state),
       },
     );
   }
 
-  createConfirmKeyboard() {
+  createConfirmKeyboard(state?: TelegramBotWizardState) {
     return Markup.inlineKeyboard([
-      [Markup.button.callback("Создать QR", "create:confirm")],
+      ...(state?.calculatorOnly
+        ? []
+        : [[Markup.button.callback("Создать QR", "create:confirm")]]),
       [
         Markup.button.callback("Изменить сумму отдачи", "create:edit-from"),
         Markup.button.callback("Изменить сумму получения", "create:edit-to"),
@@ -1007,6 +1045,12 @@ export class TelegramQrBotService {
   ) {
     if (!ctx.from || !state.fromAmount || !state.toAmount || !state.rate)
       return;
+    if (state.calculatorOnly) {
+      await ctx.reply(
+        "Для этого направления доступен только калькулятор, QR не создаётся.",
+      );
+      return;
+    }
     const key = this.stateKey(config, ctx.from.id);
     state.step = "creating";
 
@@ -1966,7 +2010,7 @@ export class TelegramQrBotService {
       where: {
         fromCurrency: state.fromCurrency,
         toCurrency: state.toCurrency,
-        showInQrBot: true,
+        ...(state.calculatorOnly ? {} : { showInQrBot: true }),
         receiveMethodId: state.receiveMethodId || null,
       },
       orderBy: { minAmount: "asc" },

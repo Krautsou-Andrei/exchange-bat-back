@@ -29,6 +29,7 @@ export type TelegramBotWizardState = {
   toAmount?: number;
   rate?: string;
   amountMode?: "from" | "to";
+  calculatorOnly?: boolean;
   creatorStaffId?: string;
   creatorMinPercent?: number;
   rateAdjustedByRole?: boolean;
