@@ -547,13 +547,74 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getCurrentRatesSummary() {
-    const [settings, pairs] = await Promise.all([
+    const [settings, pairs, config] = await Promise.all([
       this.getRatePercentSettings(),
       this.ratesService.getTelegramRatePairs(1, 1000),
+      this.prisma.diditConfig.upsert({
+        where: { id: "default" },
+        create: { id: "default" },
+        update: {},
+      }),
     ]);
+    const formulaRubUsdtRate =
+      settings.rubUsdtRateSource === "RAPIRA"
+        ? config.lastRapiraUsdtRubRate
+        : config.lastCbrUsdRubRate;
+    const pairRubUsdtRate =
+      settings.rubUsdtPairRateSource === "RAPIRA"
+        ? config.lastRapiraUsdtRubRate
+        : config.lastCbrUsdRubRate;
+    const formulaCostPercent =
+      settings.rubUsdtRateSource === "RAPIRA"
+        ? settings.rapiraCostMarkupPercent
+        : settings.cbrCostMarkupPercent;
+    const formulaMarginPercent =
+      settings.rubUsdtRateSource === "RAPIRA"
+        ? settings.rapiraMarginPercent
+        : settings.cbrMarginPercent;
+    const pairCostPercent =
+      settings.rubUsdtPairRateSource === "RAPIRA"
+        ? settings.rapiraPairCostMarkupPercent
+        : settings.cbrPairCostMarkupPercent;
+    const pairMarginPercent =
+      settings.rubUsdtPairRateSource === "RAPIRA"
+        ? settings.rapiraPairMarginPercent
+        : settings.cbrPairMarginPercent;
 
     return {
       settings,
+      storedRates: {
+        cbrUsdRub: config.lastCbrUsdRubRate,
+        rapiraUsdtRub: config.lastRapiraUsdtRubRate,
+        formulaRubUsdtRate,
+        formulaRubUsdtCostRate: Number.isFinite(formulaRubUsdtRate)
+          ? this.roundRate(
+              this.applyTotalPercent(formulaRubUsdtRate!, formulaCostPercent),
+            )
+          : null,
+        formulaRubUsdtAppliedRate: Number.isFinite(formulaRubUsdtRate)
+          ? this.roundRate(
+              this.applyTotalPercent(
+                formulaRubUsdtRate!,
+                formulaCostPercent + formulaMarginPercent,
+              ),
+            )
+          : null,
+        pairRubUsdtRate,
+        pairRubUsdtCostRate: Number.isFinite(pairRubUsdtRate)
+          ? this.roundRate(
+              this.applyTotalPercent(pairRubUsdtRate!, pairCostPercent),
+            )
+          : null,
+        pairRubUsdtAppliedRate: Number.isFinite(pairRubUsdtRate)
+          ? this.roundRate(
+              this.applyTotalPercent(
+                pairRubUsdtRate!,
+                pairCostPercent + pairMarginPercent,
+              ),
+            )
+          : null,
+      },
       pairs: pairs.data,
     };
   }
@@ -665,6 +726,7 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
         cbrPairCost,
         rapiraPairCost,
         rubUsdtCost: formulaRubUsdtCost,
+        formulaRubUsdtAppliedRate: formulaRubUsdOnline,
         pairRubUsdtCost,
         binanceCost,
         vexoCost,

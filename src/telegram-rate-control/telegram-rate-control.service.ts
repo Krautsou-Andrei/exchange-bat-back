@@ -529,6 +529,9 @@ export class TelegramRateControlService {
             toAmount,
           )} ${pair.toCurrency}</code>`,
           "",
+          "<b>Применяемые курсы RUB/USDT</b>",
+          ...this.formatStoredRubUsdtRates(summary),
+          "",
           ...this.formatTelegramPairs(summary.pairs),
         ].join("\n"),
         {
@@ -749,6 +752,9 @@ export class TelegramRateControlService {
       "<b>Настройки курса</b>",
       ...this.formatRateSettings(summary.settings),
       "",
+      "<b>Применяемые курсы RUB/USDT</b>",
+      ...this.formatStoredRubUsdtRates(summary),
+      "",
       "<b>Текущие курсы для пользователя</b>",
       ...this.formatTelegramPairs(summary.pairs),
       "",
@@ -766,6 +772,9 @@ export class TelegramRateControlService {
       "",
       "<b>Настройки курса</b>",
       ...this.formatRateSettings(result.settings),
+      "",
+      "<b>Применяемые курсы RUB/USDT</b>",
+      ...this.formatUpdatedRubUsdtRates(result),
       "",
       "<b>Курсы себестоимости</b>",
       `Источник RUB/USDT для формул: <code>${this.formatRubUsdtRateSource(
@@ -823,8 +832,48 @@ export class TelegramRateControlService {
     ];
   }
 
+  private formatStoredRubUsdtRates(
+    summary: Awaited<
+      ReturnType<RateAutoUpdateService["getCurrentRatesSummary"]>
+    >,
+  ) {
+    return [
+      `Для расчёта остальных курсов: <code>${this.formatOptionalRateNumber(
+        summary.storedRates.formulaRubUsdtAppliedRate,
+      )}</code> RUB = 1 USD ONLINE`,
+      `Источник: <code>${this.formatRubUsdtRateSource(
+        summary.settings.rubUsdtRateSource,
+      )}</code>; API: <code>${this.formatOptionalRateNumber(
+        summary.storedRates.formulaRubUsdtRate,
+      )}</code>; себестоимость: <code>${this.formatOptionalRateNumber(
+        summary.storedRates.formulaRubUsdtCostRate,
+      )}</code>`,
+    ];
+  }
+
+  private formatUpdatedRubUsdtRates(
+    result: Awaited<
+      ReturnType<RateAutoUpdateService["updateAllExchangeRates"]>
+    >,
+  ) {
+    return [
+      `Для расчёта остальных курсов: <code>${this.formatOptionalRateNumber(
+        result.costRates.formulaRubUsdtAppliedRate,
+      )}</code> RUB = 1 USD ONLINE`,
+      `Источник: <code>${this.formatRubUsdtRateSource(
+        result.settings.rubUsdtRateSource,
+      )}</code>; себестоимость: <code>${this.formatOptionalRateNumber(
+        result.costRates.rubUsdtCost,
+      )}</code>`,
+    ];
+  }
+
   private formatRubUsdtRateSource(source: RubUsdtRateSource) {
     return source === "RAPIRA" ? "Rapira" : "ЦБ";
+  }
+
+  private formatOptionalRateNumber(value?: number | null) {
+    return Number.isFinite(value) ? this.formatRateNumber(Number(value)) : "-";
   }
 
   private getRateSettingSuffix(key: RatePercentSetting) {
