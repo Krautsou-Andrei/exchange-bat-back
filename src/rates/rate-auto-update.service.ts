@@ -634,7 +634,10 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       ),
     );
     const thbUsdOnline = this.roundRate(
-      this.applyDiscount(usdOnlineThb, settings.reverseDiscountPercent),
+      this.applyReverseRateDiscount(
+        usdOnlineThb,
+        settings.reverseDiscountPercent,
+      ),
     );
     const rubThb = this.roundRate(formulaRubUsdOnline / usdOnlineThb);
     const thbRub = this.roundRate(
@@ -645,11 +648,14 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       this.applyTotalPercent(vexoRate, settings.vexoMarginPercent),
     );
     const vndUsdOnline = this.roundRate(
-      this.applyDiscount(usdOnlineVnd, settings.reverseDiscountPercent),
+      this.applyReverseRateDiscount(
+        usdOnlineVnd,
+        settings.reverseDiscountPercent,
+      ),
     );
     const rubVnd = this.roundRate(usdOnlineVnd / formulaRubUsdOnline);
     const vndRub = this.roundRate(
-      this.applyDiscount(rubVnd, settings.reverseDiscountPercent),
+      this.applyReverseRateDiscount(rubVnd, settings.reverseDiscountPercent),
     );
 
     return {
@@ -682,6 +688,12 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
 
   private applyDiscount(value: number, percent: number) {
     return value * (1 - percent / 100);
+  }
+
+  private applyReverseRateDiscount(value: number, percent: number) {
+    const multiplier = 1 - percent / 100;
+
+    return multiplier > 0 ? value / multiplier : value;
   }
 
   private roundRate(value: number) {
