@@ -44,6 +44,8 @@ export class TelegramMessageService {
       "__LANGUAGE_TEMPLATES_VERSION_20260712_1__";
     const exchangeRatesTemplateVersionKey =
       "__EXCHANGE_RATES_TEMPLATE_VERSION_20260716_1__";
+    const exchangeCreatedAdminTemplateVersionKey =
+      "__EXCHANGE_CREATED_ADMIN_TEMPLATE_VERSION_20260823_1__";
 
     await this.prisma.telegramMessage.createMany({
       data: defaults.map((value) => ({
@@ -196,6 +198,11 @@ export class TelegramMessageService {
       defaults,
       exchangeRatesTemplateVersionKey,
     );
+    await this.seedSelectedTemplatesOnce(
+      defaults,
+      exchangeCreatedAdminTemplateVersionKey,
+      ["EXCHANGE_CREATED_ADMIN"],
+    );
   }
 
   private async seedLanguageTemplatesOnce(
@@ -282,6 +289,49 @@ export class TelegramMessageService {
           key: versionKey,
           label: "Exchange rates template version",
           text: "2026-07-15.1",
+        },
+      }),
+    ]);
+  }
+
+  private async seedSelectedTemplatesOnce(
+    defaults: typeof TELEGRAM_MESSAGE_CATALOG,
+    versionKey: string,
+    keys: string[],
+  ) {
+    const version = await this.prisma.telegramMessage.findUnique({
+      where: { key: versionKey },
+      select: { key: true },
+    });
+
+    if (version) {
+      return;
+    }
+
+    const templates = defaults.filter((value) => keys.includes(value.key));
+
+    if (!templates.length) {
+      return;
+    }
+
+    await this.prisma.$transaction([
+      ...templates.map((value) =>
+        this.prisma.telegramMessage.update({
+          where: { key: value.key },
+          data: {
+            label: value.label,
+            text: value.text,
+            textEn: value.textEn || value.text,
+            textTh: value.textTh || value.text,
+            textZh: value.textZh || value.text,
+          },
+        }),
+      ),
+      this.prisma.telegramMessage.create({
+        data: {
+          key: versionKey,
+          label: "Selected Telegram templates version",
+          text: new Date().toISOString(),
         },
       }),
     ]);
@@ -554,6 +604,7 @@ export class TelegramMessageService {
       rate?: string | null;
       paymentCurrency?: string | null;
       paymentMethod?: string | null;
+      payoutMethod?: string | null;
       wallet?: string | null;
       status: string;
       user?: Pick<
@@ -579,6 +630,7 @@ export class TelegramMessageService {
         rate: params.rate || "не указан",
         paymentCurrency: params.paymentCurrency || "не указана",
         paymentMethod: params.paymentMethod || "не указан",
+        payoutMethod: params.payoutMethod || "не указан",
         wallet: params.wallet || "не указан",
         userName: this.getUserName(user),
         telegramId: user?.telegramId || "не привязан",

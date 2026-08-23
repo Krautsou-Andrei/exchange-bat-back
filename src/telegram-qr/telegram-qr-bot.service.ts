@@ -1771,16 +1771,33 @@ export class TelegramQrBotService {
         notificationThreadId: threadId,
       },
     });
+    const payoutMethod = await this.getReceiveMethodTitle(
+      state.receiveMethodId,
+    );
     await ctx.telegram.sendMessage(
       chatId,
       [
         `<b>Создан обмен #${shortId(exchangeId)}</b>`,
         `Telegram ID: <code>${state.userTelegramId}</code>`,
         `${state.fromAmount} ${state.fromCurrency} → ${toAmount} ${state.toCurrency}`,
+        `Метод выплаты: ${payoutMethod || "не указан"}`,
       ].join("\n"),
       { message_thread_id: threadId, parse_mode: "HTML" },
     );
     return { chatId, threadId };
+  }
+
+  private async getReceiveMethodTitle(methodId?: string | null) {
+    if (!methodId) {
+      return null;
+    }
+
+    const method = await this.prisma.exchangeMethod.findUnique({
+      where: { id: methodId },
+      select: { title: true },
+    });
+
+    return method?.title || methodId;
   }
 
   normalizeGroupChatId(chatId: string) {

@@ -375,6 +375,7 @@ export class NotificationService {
       workingHours.workEnd,
       workingHours.workTimeZone,
     );
+    const payoutMethod = await this.getExchangePayoutMethodTitle(exchange);
 
     const baseMessageAdmin =
       await this.telegramMessageService.exchangeCreatedAdmin({
@@ -387,6 +388,7 @@ export class NotificationService {
         rate: exchange.rate,
         paymentCurrency: details?.paymentCurrency || payment.fromCurrency,
         paymentMethod: payment.paymentMethod,
+        payoutMethod,
         wallet: exchange.wallet,
         status: exchange.statusExchange,
         user,
@@ -423,6 +425,32 @@ export class NotificationService {
         );
       },
     );
+  }
+
+  private async getExchangePayoutMethodTitle(exchange: Exchange) {
+    if (!exchange.rateId) {
+      return null;
+    }
+
+    const rate = await this.prisma.currencyRate.findUnique({
+      where: { id: exchange.rateId },
+      select: {
+        receiveMethodId: true,
+        receiveMethodIds: true,
+      },
+    });
+    const methodId = rate?.receiveMethodId || rate?.receiveMethodIds?.[0];
+
+    if (!methodId) {
+      return null;
+    }
+
+    const method = await this.prisma.exchangeMethod.findUnique({
+      where: { id: methodId },
+      select: { title: true },
+    });
+
+    return method?.title || methodId;
   }
 
   async transactionCreated(transaction: Transaction, user: User) {

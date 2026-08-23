@@ -230,6 +230,7 @@ Telegram ID: {{telegramId}}
 Курс: {{rate}}
 Оплата: {{paymentCurrency}}
 Метод оплаты: {{paymentMethod}}
+Метод выплаты: {{payoutMethod}}
 Кошелек: {{wallet}}
 Статус: {{status}}`,
     textEn: `<b>New exchange</b>
@@ -243,6 +244,7 @@ To: {{toAmount}} {{toCurrency}}
 Rate: {{rate}}
 Payment: {{paymentCurrency}}
 Payment method: {{paymentMethod}}
+Payout method: {{payoutMethod}}
 Wallet: {{wallet}}
 Status: {{status}}`,
     textTh: `<b>รายการแลกเปลี่ยนใหม่</b>
@@ -256,6 +258,7 @@ Telegram ID: {{telegramId}}
 อัตรา: {{rate}}
 การชำระเงิน: {{paymentCurrency}}
 วิธีชำระเงิน: {{paymentMethod}}
+วิธีรับเงิน: {{payoutMethod}}
 กระเป๋า: {{wallet}}
 สถานะ: {{status}}`,
     textZh: `<b>新的兑换申请</b>
@@ -269,6 +272,7 @@ Telegram ID: {{telegramId}}
 汇率: {{rate}}
 付款: {{paymentCurrency}}
 付款方式: {{paymentMethod}}
+收款方式: {{payoutMethod}}
 钱包: {{wallet}}
 状态: {{status}}`,
   },
