@@ -69,6 +69,10 @@ export class CreateExchangeDto {
 
   @IsOptional()
   @IsString()
+  receiveMethodId?: string;
+
+  @IsOptional()
+  @IsString()
   bank?: string;
 
   @IsOptional()

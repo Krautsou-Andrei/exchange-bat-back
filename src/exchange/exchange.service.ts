@@ -150,6 +150,7 @@ export class ExchangeService {
       rateFromCurrency,
       rateToCurrency,
       rateId: selectedRange.id,
+      receiveMethodId: selectedRange.receiveMethodId,
       exchangeMinAmount,
       range: displayRange,
       rounded: ratePair.rounded,
@@ -279,6 +280,7 @@ export class ExchangeService {
     if (!deliveryOptions?.suppressNotifications) {
       await this.notification.exchangeCreated(exchange, payment, user, {
         paymentCurrency: dto.fromCurrency,
+        receiveMethodId: dto.receiveMethodId,
       });
     }
 

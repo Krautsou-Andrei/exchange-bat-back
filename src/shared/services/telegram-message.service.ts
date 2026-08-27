@@ -198,10 +198,9 @@ export class TelegramMessageService {
       defaults,
       exchangeRatesTemplateVersionKey,
     );
-    await this.seedSelectedTemplatesOnce(
+    await this.seedExchangeCreatedAdminPayoutMethodOnce(
       defaults,
       exchangeCreatedAdminTemplateVersionKey,
-      ["EXCHANGE_CREATED_ADMIN"],
     );
   }
 
@@ -294,10 +293,9 @@ export class TelegramMessageService {
     ]);
   }
 
-  private async seedSelectedTemplatesOnce(
+  private async seedExchangeCreatedAdminPayoutMethodOnce(
     defaults: typeof TELEGRAM_MESSAGE_CATALOG,
     versionKey: string,
-    keys: string[],
   ) {
     const version = await this.prisma.telegramMessage.findUnique({
       where: { key: versionKey },
@@ -308,29 +306,71 @@ export class TelegramMessageService {
       return;
     }
 
-    const templates = defaults.filter((value) => keys.includes(value.key));
+    const template = defaults.find(
+      (value) => value.key === "EXCHANGE_CREATED_ADMIN",
+    );
 
-    if (!templates.length) {
+    if (!template) {
       return;
     }
 
+    const current = await this.prisma.telegramMessage.findUnique({
+      where: { key: template.key },
+    });
+    const addPayoutLine = (
+      text: string | null | undefined,
+      fallback: string | undefined,
+      line: string,
+      afterLine: string,
+    ) => {
+      const value = text || fallback || "";
+
+      if (value.includes("{{payoutMethod}}")) {
+        return value;
+      }
+
+      if (value.includes(afterLine)) {
+        return value.replace(afterLine, `${afterLine}\n${line}`);
+      }
+
+      return `${value.trimEnd()}\n${line}`;
+    };
+
     await this.prisma.$transaction([
-      ...templates.map((value) =>
-        this.prisma.telegramMessage.update({
-          where: { key: value.key },
-          data: {
-            label: value.label,
-            text: value.text,
-            textEn: value.textEn || value.text,
-            textTh: value.textTh || value.text,
-            textZh: value.textZh || value.text,
-          },
-        }),
-      ),
+      this.prisma.telegramMessage.update({
+        where: { key: template.key },
+        data: {
+          label: current?.label || template.label,
+          text: addPayoutLine(
+            current?.text,
+            template.text,
+            "Метод выплаты: {{payoutMethod}}",
+            "Метод оплаты: {{paymentMethod}}",
+          ),
+          textEn: addPayoutLine(
+            current?.textEn,
+            template.textEn,
+            "Payout method: {{payoutMethod}}",
+            "Payment method: {{paymentMethod}}",
+          ),
+          textTh: addPayoutLine(
+            current?.textTh,
+            template.textTh,
+            "วิธีรับเงิน: {{payoutMethod}}",
+            "วิธีชำระเงิน: {{paymentMethod}}",
+          ),
+          textZh: addPayoutLine(
+            current?.textZh,
+            template.textZh,
+            "收款方式: {{payoutMethod}}",
+            "付款方式: {{paymentMethod}}",
+          ),
+        },
+      }),
       this.prisma.telegramMessage.create({
         data: {
           key: versionKey,
-          label: "Selected Telegram templates version",
+          label: "Exchange created admin template version",
           text: new Date().toISOString(),
         },
       }),
