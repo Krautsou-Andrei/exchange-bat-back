@@ -104,11 +104,15 @@ model ExchangeApiAccount {
   apiSecret         String
   apiPassphrase     String?
   balanceHoldUsd    Float                 @default(0)
+  balanceBotEnabled Boolean               @default(true)
+  p2pBotEnabled     Boolean               @default(false)
   isActive          Boolean               @default(true)
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt
 
   @@index([exchangeId, isActive])
+  @@index([isActive, balanceBotEnabled])
+  @@index([isActive, p2pBotEnabled])
 }
 
 model ExternalPaymentService {

@@ -18,6 +18,8 @@ export class CreateExchangeApiAccountDto {
   @IsString() @MinLength(1) apiSecret!: string;
   @IsOptional() @IsString() apiPassphrase?: string;
   @IsOptional() @IsNumber() balanceHoldUsd?: number;
+  @IsOptional() @IsBoolean() balanceBotEnabled?: boolean;
+  @IsOptional() @IsBoolean() p2pBotEnabled?: boolean;
   @IsOptional() @IsBoolean() isActive?: boolean;
 }
 
@@ -32,5 +34,7 @@ export class UpdateExchangeApiAccountDto {
   @IsOptional() @IsString() apiSecret?: string;
   @IsOptional() @IsString() apiPassphrase?: string;
   @IsOptional() @IsNumber() balanceHoldUsd?: number;
+  @IsOptional() @IsBoolean() balanceBotEnabled?: boolean;
+  @IsOptional() @IsBoolean() p2pBotEnabled?: boolean;
   @IsOptional() @IsBoolean() isActive?: boolean;
 }

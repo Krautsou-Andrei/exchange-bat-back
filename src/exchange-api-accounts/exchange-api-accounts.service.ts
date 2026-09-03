@@ -54,8 +54,13 @@ export class ExchangeApiAccountsService {
     private readonly secretCrypto: SecretCryptoService,
   ) {}
 
-  async list() {
+  async list(query?: Record<string, unknown>) {
     const data = await this.prisma.exchangeApiAccount.findMany({
+      where: {
+        ...this.booleanFilter(query, "isActive"),
+        ...this.booleanFilter(query, "balanceBotEnabled"),
+        ...this.booleanFilter(query, "p2pBotEnabled"),
+      },
       orderBy: { createdAt: "desc" },
     });
     return { data: data.map((item) => this.safe(item)), total: data.length };
@@ -89,7 +94,7 @@ export class ExchangeApiAccountsService {
 
   async checkAllBalances() {
     const accounts = await this.prisma.exchangeApiAccount.findMany({
-      where: { isActive: true },
+      where: { isActive: true, balanceBotEnabled: true },
       orderBy: { title: "asc" },
     });
 
@@ -108,7 +113,7 @@ export class ExchangeApiAccountsService {
     }
 
     const accounts = await this.prisma.exchangeApiAccount.findMany({
-      where: { id: { in: ids }, isActive: true },
+      where: { id: { in: ids }, isActive: true, p2pBotEnabled: true },
       orderBy: { title: "asc" },
     });
 
@@ -1475,6 +1480,12 @@ export class ExchangeApiAccountsService {
       ...(dto.p2pOpenOrdersPath !== undefined
         ? { p2pOpenOrdersPath: this.cleanOptionalString(dto.p2pOpenOrdersPath) }
         : {}),
+      ...(dto.balanceBotEnabled !== undefined
+        ? { balanceBotEnabled: dto.balanceBotEnabled }
+        : {}),
+      ...(dto.p2pBotEnabled !== undefined
+        ? { p2pBotEnabled: dto.p2pBotEnabled }
+        : {}),
       ...(dto.apiKey ? { apiKey: dto.apiKey.trim() } : {}),
       ...(dto.balanceHoldUsd !== undefined
         ? { balanceHoldUsd: this.normalizeHold(dto.balanceHoldUsd) }
@@ -1571,6 +1582,24 @@ export class ExchangeApiAccountsService {
   private cleanOptionalString(value: unknown) {
     const text = String(value || "").trim();
     return text || null;
+  }
+
+  private booleanFilter(query: Record<string, unknown> | undefined, key: string) {
+    const value = query?.[key];
+
+    if (value === undefined || value === null || value === "") {
+      return {};
+    }
+
+    if (value === true || value === "true" || value === "1") {
+      return { [key]: true };
+    }
+
+    if (value === false || value === "false" || value === "0") {
+      return { [key]: false };
+    }
+
+    return {};
   }
 
   private getApiKey(account: ExchangeApiAccount) {

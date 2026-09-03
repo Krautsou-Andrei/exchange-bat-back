@@ -178,8 +178,8 @@ export class AdminController {
 
   @Get("/exchange-api-accounts")
   @Roles(ROLE.SUPER_ADMIN)
-  getExchangeApiAccounts() {
-    return this.exchangeApiAccounts.list();
+  getExchangeApiAccounts(@Query() query: Record<string, unknown>) {
+    return this.exchangeApiAccounts.list(query);
   }
 
   @Get("/exchange-api-accounts/:id")
