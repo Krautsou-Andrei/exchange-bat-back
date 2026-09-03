@@ -108,10 +108,11 @@ export class TelegramP2pOrdersBotService {
       return;
     }
 
-    const updated = await this.prisma.telegramBot.update({
+    await this.prisma.telegramBot.update({
       where: { id: config.id },
       data: { p2pOrderTtlMinutes: minutes },
     });
+    const updated = await this.getFreshConfig(config.id);
 
     await ctx.reply(
       `Таймер окончания P2P-ордера установлен: ${this.formatMinutes(minutes)}.`,
@@ -121,22 +122,25 @@ export class TelegramP2pOrdersBotService {
 
   async checkNow(config: TelegramBot, ctx: Context) {
     const currentConfig = await this.getFreshConfig(config.id);
-    await this.rememberNotificationChat(currentConfig, ctx);
+    const configAfterChatUpdate =
+      (await this.rememberNotificationChat(currentConfig, ctx)) ||
+      currentConfig;
     const loadingMessage = await ctx.reply("⏳ Проверяю открытые P2P-ордера…");
 
     try {
-      const reports = await this.fetchReports(currentConfig);
+      const freshConfig = await this.getFreshConfig(configAfterChatUpdate.id);
+      const reports = await this.fetchReports(freshConfig);
       await ctx.telegram.editMessageText(
         loadingMessage.chat.id,
         loadingMessage.message_id,
         undefined,
         this.formatReports(reports, {
           includeEmpty: true,
-          ttlMinutes: currentConfig.p2pOrderTtlMinutes,
+          ttlMinutes: freshConfig.p2pOrderTtlMinutes,
         }),
         {
           parse_mode: "HTML",
-          ...this.keyboard(currentConfig),
+          ...this.keyboard(freshConfig),
         },
       );
     } catch (error) {
@@ -147,7 +151,7 @@ export class TelegramP2pOrdersBotService {
         `Не удалось проверить P2P-ордера: ${
           error instanceof Error ? error.message : String(error)
         }`,
-        this.keyboard(currentConfig),
+        this.keyboard(await this.getFreshConfig(config.id)),
       );
     }
   }
@@ -212,7 +216,7 @@ export class TelegramP2pOrdersBotService {
 
   private async rememberNotificationChat(config: TelegramBot, ctx: Context) {
     if (!ctx.chat?.id) {
-      return;
+      return null;
     }
 
     const current = this.parseChannelConfigs(config.channelConfigs);
@@ -221,7 +225,7 @@ export class TelegramP2pOrdersBotService {
       new Set([...(current.p2pNotificationChatIds || []), chatId]),
     );
 
-    await this.prisma.telegramBot.update({
+    return this.prisma.telegramBot.update({
       where: { id: config.id },
       data: {
         channelConfigs: {
