@@ -173,7 +173,7 @@ export class ExchangeApiAccountsService {
   ): Promise<P2pOpenOrdersReport> {
     const endpoint = this.resolveP2pOpenOrdersEndpoint(
       account,
-      "/v1/c2c/order/history",
+      "/v1/api/c2c/order/history",
     );
     const requestPayload = {
       direct: "prev",
@@ -195,6 +195,15 @@ export class ExchangeApiAccountsService {
             endpoint.baseUrl,
           );
     const rows = this.extractP2pRows(response.data || response);
+
+    console.info("[exchange-api:htx-p2p] open orders response", {
+      accountId: account.id,
+      title: account.title,
+      path: endpoint.path,
+      baseUrl: endpoint.baseUrl,
+      method: endpoint.method,
+      response: this.sanitizeResponseData(response),
+    });
 
     return {
       accountId: account.id,
