@@ -146,10 +146,15 @@ export class ExchangeApiAccountsService {
   private async checkBybitP2pOpenOrders(
     account: ExchangeApiAccount,
   ): Promise<P2pOpenOrdersReport> {
-    const response = await this.bybitPost(
+    const endpoint = this.resolveP2pOpenOrdersEndpoint(
       account,
       "/v5/p2p/order/pending/simplifyList",
+    );
+    const response = await this.bybitPost(
+      account,
+      endpoint.path,
       { page: 1, size: 50 },
+      endpoint.baseUrl,
     );
     const rows = this.extractP2pRows(
       response.result || response.data || response,
@@ -166,17 +171,30 @@ export class ExchangeApiAccountsService {
   private async checkHtxP2pOpenOrders(
     account: ExchangeApiAccount,
   ): Promise<P2pOpenOrdersReport> {
-    const response = await this.htxSignedGet(
+    const endpoint = this.resolveP2pOpenOrdersEndpoint(
       account,
-      "/v1/otc/order/list",
-      {
-        currentPage: "1",
-        pageSize: "50",
-      },
+      "/v1/c2c/order/history",
     );
-    const rows = this.extractP2pRows(
-      response.data || response.result || response,
-    );
+    const requestPayload = {
+      direct: "prev",
+      limit: "100",
+      ...endpoint.params,
+    };
+    const response =
+      endpoint.method === "POST"
+        ? await this.htxSignedPost(
+            account,
+            endpoint.path,
+            requestPayload,
+            endpoint.baseUrl,
+          )
+        : await this.htxSignedGet(
+            account,
+            endpoint.path,
+            requestPayload,
+            endpoint.baseUrl,
+          );
+    const rows = this.extractP2pRows(response.data || response);
 
     return {
       accountId: account.id,
@@ -1204,6 +1222,7 @@ export class ExchangeApiAccountsService {
     account: ExchangeApiAccount,
     path: string,
     body: Record<string, unknown>,
+    baseUrl = this.getBaseUrl(account),
   ) {
     const requestBody = JSON.stringify(body);
     const timestamp = Date.now().toString();
@@ -1213,7 +1232,7 @@ export class ExchangeApiAccountsService {
     const sign = createHmac("sha256", this.getApiSecret(account))
       .update(payload)
       .digest("hex");
-    const url = `${this.getBaseUrl(account)}${path}`;
+    const url = `${baseUrl}${path}`;
     const response = await axios.post<Record<string, any>>(url, body, {
       timeout: 15000,
       headers: {
@@ -1251,7 +1270,14 @@ export class ExchangeApiAccountsService {
       return [];
     }
 
-    for (const key of ["items", "list", "rows", "orders", "data"]) {
+    for (const key of [
+      "openApiC2COrderInfoVOList",
+      "items",
+      "list",
+      "rows",
+      "orders",
+      "data",
+    ]) {
       const value = source[key];
 
       if (Array.isArray(value)) {
@@ -1318,6 +1344,8 @@ export class ExchangeApiAccountsService {
         "legalCurrency",
       ]),
       counterpartyName: this.firstNonEmptyString(row, [
+        "counterpartNickName",
+        "counterpartNickname",
         "targetNickName",
         "targetNickname",
         "nickName",
@@ -1351,7 +1379,6 @@ export class ExchangeApiAccountsService {
     const status = order.status.toLowerCase().replace(/[\s_-]+/g, "");
     const openStatuses = new Set([
       "0",
-      "1",
       "open",
       "opened",
       "created",
@@ -1424,6 +1451,9 @@ export class ExchangeApiAccountsService {
       ...(dto.apiBaseUrl
         ? { apiBaseUrl: dto.apiBaseUrl.trim().replace(/\/$/, "") }
         : {}),
+      ...(dto.p2pOpenOrdersPath !== undefined
+        ? { p2pOpenOrdersPath: this.cleanOptionalString(dto.p2pOpenOrdersPath) }
+        : {}),
       ...(dto.apiKey ? { apiKey: dto.apiKey.trim() } : {}),
       ...(dto.balanceHoldUsd !== undefined
         ? { balanceHoldUsd: this.normalizeHold(dto.balanceHoldUsd) }
@@ -1460,6 +1490,66 @@ export class ExchangeApiAccountsService {
 
   private getBaseUrl(account: ExchangeApiAccount) {
     return account.apiBaseUrl.trim().replace(/\/$/, "");
+  }
+
+  private resolveP2pOpenOrdersEndpoint(
+    account: ExchangeApiAccount,
+    defaultPath: string,
+  ) {
+    const configuredPath = this.cleanOptionalString(account.p2pOpenOrdersPath);
+
+    if (!configuredPath) {
+      return {
+        baseUrl: this.getBaseUrl(account),
+        method: "GET" as const,
+        path: defaultPath,
+        params: {} as Record<string, string>,
+      };
+    }
+
+    const { method, endpoint } = this.extractHttpMethod(configuredPath);
+
+    if (/^https?:\/\//i.test(endpoint)) {
+      const url = new URL(endpoint);
+      const params = Object.fromEntries(url.searchParams.entries());
+
+      return {
+        baseUrl: url.origin,
+        method,
+        path: url.pathname,
+        params,
+      };
+    }
+
+    const [path, query = ""] = endpoint.startsWith("/")
+      ? endpoint.split("?", 2)
+      : `/${endpoint}`.split("?", 2);
+    const params = Object.fromEntries(new URLSearchParams(query).entries());
+
+    return {
+      baseUrl: this.getBaseUrl(account),
+      method,
+      path,
+      params,
+    };
+  }
+
+  private extractHttpMethod(value: string) {
+    const match = value.match(/^(GET|POST)\s+(.+)$/i);
+
+    if (!match) {
+      return { method: "GET" as const, endpoint: value };
+    }
+
+    return {
+      method: match[1].toUpperCase() as "GET" | "POST",
+      endpoint: match[2].trim(),
+    };
+  }
+
+  private cleanOptionalString(value: unknown) {
+    const text = String(value || "").trim();
+    return text || null;
   }
 
   private getApiKey(account: ExchangeApiAccount) {

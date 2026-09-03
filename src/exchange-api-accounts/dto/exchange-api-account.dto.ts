@@ -13,6 +13,7 @@ export class CreateExchangeApiAccountDto {
   @IsString() @MinLength(1) title!: string;
   @IsEnum(EXCHANGE_API_PROVIDER) exchangeId!: EXCHANGE_API_PROVIDER;
   @IsUrl({ require_tld: false }) apiBaseUrl!: string;
+  @IsOptional() @IsString() p2pOpenOrdersPath?: string;
   @IsString() @MinLength(1) apiKey!: string;
   @IsString() @MinLength(1) apiSecret!: string;
   @IsOptional() @IsString() apiPassphrase?: string;
@@ -26,6 +27,7 @@ export class UpdateExchangeApiAccountDto {
   @IsEnum(EXCHANGE_API_PROVIDER)
   exchangeId?: EXCHANGE_API_PROVIDER;
   @IsOptional() @IsUrl({ require_tld: false }) apiBaseUrl?: string;
+  @IsOptional() @IsString() p2pOpenOrdersPath?: string;
   @IsOptional() @IsString() apiKey?: string;
   @IsOptional() @IsString() apiSecret?: string;
   @IsOptional() @IsString() apiPassphrase?: string;

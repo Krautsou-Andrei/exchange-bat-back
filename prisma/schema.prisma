@@ -94,17 +94,18 @@ model TelegramPost {
 }
 
 model ExchangeApiAccount {
-  id             String                @id @default(cuid())
-  title          String
-  exchangeId     EXCHANGE_API_PROVIDER
-  apiBaseUrl     String                @default("https://api.bybit.com")
-  apiKey         String
-  apiSecret      String
-  apiPassphrase  String?
-  balanceHoldUsd Float                 @default(0)
-  isActive       Boolean               @default(true)
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
+  id                String                @id @default(cuid())
+  title             String
+  exchangeId        EXCHANGE_API_PROVIDER
+  apiBaseUrl        String                @default("https://api.bybit.com")
+  p2pOpenOrdersPath String?
+  apiKey            String
+  apiSecret         String
+  apiPassphrase     String?
+  balanceHoldUsd    Float                 @default(0)
+  isActive          Boolean               @default(true)
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
 
   @@index([exchangeId, isActive])
 }
