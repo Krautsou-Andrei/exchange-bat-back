@@ -66,6 +66,7 @@ export class TelegramP2pOrdersBotService {
 
   async toggle(config: TelegramBot, ctx: Context, bot: Telegraf<Context>) {
     const currentConfig = await this.getFreshConfig(config.id);
+    await this.rememberNotificationChat(currentConfig, ctx);
     const enabled = !currentConfig.p2pPollingEnabled;
     const updated = await this.prisma.telegramBot.update({
       where: { id: currentConfig.id },
@@ -88,6 +89,7 @@ export class TelegramP2pOrdersBotService {
 
   async checkNow(config: TelegramBot, ctx: Context) {
     const currentConfig = await this.getFreshConfig(config.id);
+    await this.rememberNotificationChat(currentConfig, ctx);
     const loadingMessage = await ctx.reply("⏳ Проверяю открытые P2P-ордера…");
 
     try {
@@ -140,7 +142,7 @@ export class TelegramP2pOrdersBotService {
             this.markOrderIfNew(config.id, report.accountId, order),
           ),
         }))
-        .filter((report) => report.error || report.orders.length);
+        .filter((report) => report.orders.length);
 
       if (!newReports.length) {
         return;
@@ -182,6 +184,28 @@ export class TelegramP2pOrdersBotService {
     });
   }
 
+  private async rememberNotificationChat(config: TelegramBot, ctx: Context) {
+    if (!ctx.chat?.id) {
+      return;
+    }
+
+    const current = this.parseChannelConfigs(config.channelConfigs);
+    const chatId = String(ctx.chat.id);
+    const chatIds = Array.from(
+      new Set([...(current.p2pNotificationChatIds || []), chatId]),
+    );
+
+    await this.prisma.telegramBot.update({
+      where: { id: config.id },
+      data: {
+        channelConfigs: {
+          ...current,
+          p2pNotificationChatIds: chatIds,
+        },
+      },
+    });
+  }
+
   private markOrderIfNew(botId: string, accountId: string, order: P2pOpenOrder) {
     const key = `${botId}:${accountId}:${order.orderId}`;
 
@@ -194,6 +218,18 @@ export class TelegramP2pOrdersBotService {
   }
 
   private async getRecipients(config: TelegramBot) {
+    const p2pChatIds = this.parseChannelConfigs(
+      config.channelConfigs,
+    ).p2pNotificationChatIds;
+
+    if (p2pChatIds?.length) {
+      return p2pChatIds;
+    }
+
+    if (config.adminChatId?.trim()) {
+      return [config.adminChatId.trim()];
+    }
+
     const admins = await this.prisma.admin.findMany({
       where: {
         OR: [
@@ -240,7 +276,9 @@ export class TelegramP2pOrdersBotService {
         lines.push("");
       }
 
-      lines.push(`<b>${this.escapeHtml(report.title)}</b> (${report.exchangeId})`);
+      lines.push(
+        `<b>${this.escapeHtml(report.title)}</b> (${report.exchangeId})`,
+      );
 
       if (report.error) {
         hasErrors = true;
@@ -278,6 +316,29 @@ export class TelegramP2pOrdersBotService {
     }
 
     return lines.join("\n");
+  }
+
+  private parseChannelConfigs(value: unknown): {
+    p2pNotificationChatIds?: string[];
+  } {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return {};
+    }
+
+    const source = value as Record<string, unknown>;
+    const rawChatIds = Array.isArray(source.p2pNotificationChatIds)
+      ? source.p2pNotificationChatIds
+      : source.p2pNotificationChatId
+        ? [source.p2pNotificationChatId]
+        : [];
+    const p2pNotificationChatIds = rawChatIds
+      .map((item) => String(item || "").trim())
+      .filter(Boolean);
+
+    return {
+      ...source,
+      p2pNotificationChatIds,
+    };
   }
 
   private formatPair(amount?: string, currency?: string) {
