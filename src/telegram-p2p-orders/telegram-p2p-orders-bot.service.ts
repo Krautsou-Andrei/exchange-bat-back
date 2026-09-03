@@ -233,6 +233,7 @@ export class TelegramP2pOrdersBotService {
 
     const lines = ["<b>Открытые P2P-ордера</b>"];
     let totalOrders = 0;
+    let hasErrors = false;
 
     for (const [index, report] of reports.entries()) {
       if (index > 0) {
@@ -242,6 +243,7 @@ export class TelegramP2pOrdersBotService {
       lines.push(`<b>${this.escapeHtml(report.title)}</b> (${report.exchangeId})`);
 
       if (report.error) {
+        hasErrors = true;
         lines.push(`Ошибка: ${this.escapeHtml(report.error)}`);
         continue;
       }
@@ -270,7 +272,7 @@ export class TelegramP2pOrdersBotService {
       }
     }
 
-    if (totalOrders === 0 && !options?.includeEmpty) {
+    if (totalOrders === 0 && !hasErrors && !options?.includeEmpty) {
       lines.push("");
       lines.push("Новых открытых ордеров нет.");
     }

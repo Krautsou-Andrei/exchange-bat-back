@@ -173,7 +173,6 @@ export class ExchangeApiAccountsService {
         currentPage: "1",
         pageSize: "50",
       },
-      this.getHtxOtcBaseUrl(account),
     );
     const rows = this.extractP2pRows(
       response.data || response.result || response,
@@ -820,16 +819,6 @@ export class ExchangeApiAccountsService {
       );
     }
     return response.data;
-  }
-
-  private getHtxOtcBaseUrl(account: ExchangeApiAccount) {
-    const baseUrl = this.getBaseUrl(account);
-
-    if (/otc/i.test(baseUrl)) {
-      return baseUrl;
-    }
-
-    return "https://api-otc.huobi.pro";
   }
 
   private async htxSignedPost(
