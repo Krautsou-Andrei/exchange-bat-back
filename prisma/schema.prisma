@@ -19,21 +19,24 @@ model Admin {
 }
 
 model TelegramBot {
-  id                 String                     @id @default(cuid())
-  title              String
-  botToken           String                     @unique
-  botUsername        String                     @unique
-  adminChatId        String?
-  appUrl             String
-  telegramChannelApp String?
-  functionality      TELEGRAM_BOT_FUNCTIONALITY @default(EXCHANGE_QR)
-  allowedAdminIds    String[]                   @default([])
-  channelConfigs     Json?
-  isActive           Boolean                    @default(true)
-  createdAt          DateTime                   @default(now())
-  updatedAt          DateTime                   @updatedAt
-  posts              TelegramPost[]
-  qrStaff            QrBotStaff[]
+  id                        String                     @id @default(cuid())
+  title                     String
+  botToken                  String                     @unique
+  botUsername               String                     @unique
+  adminChatId               String?
+  appUrl                    String
+  telegramChannelApp        String?
+  functionality             TELEGRAM_BOT_FUNCTIONALITY @default(EXCHANGE_QR)
+  allowedAdminIds           String[]                   @default([])
+  channelConfigs            Json?
+  p2pExchangeAccountIds     String[]                   @default([])
+  p2pPollingEnabled         Boolean                    @default(false)
+  p2pPollingIntervalMinutes Int                        @default(10)
+  isActive                  Boolean                    @default(true)
+  createdAt                 DateTime                   @default(now())
+  updatedAt                 DateTime                   @updatedAt
+  posts                     TelegramPost[]
+  qrStaff                   QrBotStaff[]
 }
 
 model QrBotStaff {
@@ -205,6 +208,7 @@ enum TELEGRAM_BOT_FUNCTIONALITY {
   EXCHANGE_BALANCES
   THAI_NAMES
   CHANNEL_POSTING
+  P2P_OPEN_ORDERS
 }
 
 enum QR_BOT_STAFF_ROLE {
@@ -252,9 +256,9 @@ model User {
   altunWallet       String?
   wallet            String?
   error             String?
-  isExamplePassport          Boolean @default(false)
-  isExampleRegister          Boolean @default(false)
-  isExampleSelfy             Boolean @default(false)
+  isExamplePassport Boolean   @default(false)
+  isExampleRegister Boolean   @default(false)
+  isExampleSelfy    Boolean   @default(false)
 
   referralCode      String?    @unique
   inviterCode       String?
@@ -379,7 +383,7 @@ model CurrencyRate {
   rounded           Boolean  @default(false)
   roundingStep      Float    @default(100)
   showInQrBot       Boolean  @default(false)
-  hiddenInMiniApp    Boolean  @default(false)
+  hiddenInMiniApp   Boolean  @default(false)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 

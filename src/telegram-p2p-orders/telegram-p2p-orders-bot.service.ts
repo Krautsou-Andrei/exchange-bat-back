@@ -1,0 +1,298 @@
+import { Injectable } from "@nestjs/common";
+import { TelegramBot, TELEGRAM_BOT_FUNCTIONALITY } from "@prisma/client";
+import { Context, Markup, Telegraf } from "telegraf";
+import {
+  ExchangeApiAccountsService,
+  P2pOpenOrder,
+  P2pOpenOrdersReport,
+} from "src/exchange-api-accounts/exchange-api-accounts.service";
+import { PrismaService } from "src/prisma/prisma.service";
+
+@Injectable()
+export class TelegramP2pOrdersBotService {
+  private readonly timers = new Map<string, NodeJS.Timeout>();
+  private readonly runningChecks = new Set<string>();
+  private readonly notifiedOrderKeys = new Set<string>();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly exchangeApiAccounts: ExchangeApiAccountsService,
+  ) {}
+
+  isP2pOrdersBot(config: Pick<TelegramBot, "functionality">) {
+    return config.functionality === TELEGRAM_BOT_FUNCTIONALITY.P2P_OPEN_ORDERS;
+  }
+
+  keyboard(config: TelegramBot) {
+    if (!this.isP2pOrdersBot(config)) {
+      return undefined;
+    }
+
+    return Markup.inlineKeyboard([
+      [
+        Markup.button.callback(
+          config.p2pPollingEnabled ? "Отключить проверку" : "Включить проверку",
+          "p2p_orders:toggle",
+        ),
+      ],
+      [Markup.button.callback("Проверить сейчас", "p2p_orders:check")],
+    ]);
+  }
+
+  async start(config: TelegramBot, bot: Telegraf<Context>) {
+    this.stop(config.id);
+
+    if (!this.isP2pOrdersBot(config) || !config.p2pPollingEnabled) {
+      return;
+    }
+
+    const intervalMs = this.getIntervalMs(config);
+    const timer = setInterval(
+      () => void this.checkAndNotify(config.id, bot),
+      intervalMs,
+    );
+    this.timers.set(config.id, timer);
+    void this.checkAndNotify(config.id, bot);
+  }
+
+  stop(botId: string) {
+    const timer = this.timers.get(botId);
+
+    if (timer) {
+      clearInterval(timer);
+      this.timers.delete(botId);
+    }
+  }
+
+  async toggle(config: TelegramBot, ctx: Context, bot: Telegraf<Context>) {
+    const currentConfig = await this.getFreshConfig(config.id);
+    const enabled = !currentConfig.p2pPollingEnabled;
+    const updated = await this.prisma.telegramBot.update({
+      where: { id: currentConfig.id },
+      data: { p2pPollingEnabled: enabled },
+    });
+
+    if (enabled) {
+      await this.start(updated, bot);
+    } else {
+      this.stop(currentConfig.id);
+    }
+
+    await ctx.reply(
+      enabled
+        ? "Проверка открытых P2P-ордеров включена."
+        : "Проверка открытых P2P-ордеров отключена.",
+      this.keyboard(updated),
+    );
+  }
+
+  async checkNow(config: TelegramBot, ctx: Context) {
+    const currentConfig = await this.getFreshConfig(config.id);
+    const loadingMessage = await ctx.reply("⏳ Проверяю открытые P2P-ордера…");
+
+    try {
+      const reports = await this.fetchReports(currentConfig);
+      await ctx.telegram.editMessageText(
+        loadingMessage.chat.id,
+        loadingMessage.message_id,
+        undefined,
+        this.formatReports(reports, { includeEmpty: true }),
+        {
+          parse_mode: "HTML",
+          ...this.keyboard(currentConfig),
+        },
+      );
+    } catch (error) {
+      await ctx.telegram.editMessageText(
+        loadingMessage.chat.id,
+        loadingMessage.message_id,
+        undefined,
+        `Не удалось проверить P2P-ордера: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        this.keyboard(currentConfig),
+      );
+    }
+  }
+
+  async checkAndNotify(botId: string, bot: Telegraf<Context>) {
+    if (this.runningChecks.has(botId)) {
+      return;
+    }
+
+    this.runningChecks.add(botId);
+
+    try {
+      const config = await this.prisma.telegramBot.findUnique({
+        where: { id: botId },
+      });
+
+      if (!config || !this.isP2pOrdersBot(config) || !config.p2pPollingEnabled) {
+        this.stop(botId);
+        return;
+      }
+
+      const reports = await this.fetchReports(config);
+      const newReports = reports
+        .map((report) => ({
+          ...report,
+          orders: report.orders.filter((order) =>
+            this.markOrderIfNew(config.id, report.accountId, order),
+          ),
+        }))
+        .filter((report) => report.error || report.orders.length);
+
+      if (!newReports.length) {
+        return;
+      }
+
+      const recipients = await this.getRecipients(config);
+      const message = this.formatReports(newReports);
+
+      await Promise.all(
+        recipients.map((telegramId) =>
+          bot.telegram
+            .sendMessage(telegramId, message, {
+              parse_mode: "HTML",
+              ...this.keyboard(config),
+            })
+            .catch((error) =>
+              console.error("[telegram-p2p-orders] notify failed", {
+                botId: config.id,
+                telegramId,
+                message: error instanceof Error ? error.message : String(error),
+              }),
+            ),
+        ),
+      );
+    } finally {
+      this.runningChecks.delete(botId);
+    }
+  }
+
+  private async fetchReports(config: TelegramBot) {
+    return this.exchangeApiAccounts.checkP2pOpenOrders(
+      config.p2pExchangeAccountIds,
+    );
+  }
+
+  private async getFreshConfig(botId: string) {
+    return this.prisma.telegramBot.findUniqueOrThrow({
+      where: { id: botId },
+    });
+  }
+
+  private markOrderIfNew(botId: string, accountId: string, order: P2pOpenOrder) {
+    const key = `${botId}:${accountId}:${order.orderId}`;
+
+    if (this.notifiedOrderKeys.has(key)) {
+      return false;
+    }
+
+    this.notifiedOrderKeys.add(key);
+    return true;
+  }
+
+  private async getRecipients(config: TelegramBot) {
+    const admins = await this.prisma.admin.findMany({
+      where: {
+        OR: [
+          { role: "SUPER_ADMIN" },
+          { id: { in: config.allowedAdminIds } },
+        ],
+        telegramId: { not: null },
+      },
+      select: { telegramId: true },
+    });
+
+    return [
+      ...new Set(
+        admins
+          .map((admin) => admin.telegramId)
+          .filter((telegramId): telegramId is string => Boolean(telegramId)),
+      ),
+    ];
+  }
+
+  private getIntervalMs(config: TelegramBot) {
+    const minutes = Math.max(
+      1,
+      Math.floor(Number(config.p2pPollingIntervalMinutes || 10)),
+    );
+
+    return minutes * 60 * 1000;
+  }
+
+  private formatReports(
+    reports: P2pOpenOrdersReport[],
+    options?: { includeEmpty?: boolean },
+  ) {
+    if (!reports.length) {
+      return "Аккаунты для проверки P2P-ордеров не выбраны.";
+    }
+
+    const lines = ["<b>Открытые P2P-ордера</b>"];
+    let totalOrders = 0;
+
+    for (const [index, report] of reports.entries()) {
+      if (index > 0) {
+        lines.push("");
+      }
+
+      lines.push(`<b>${this.escapeHtml(report.title)}</b> (${report.exchangeId})`);
+
+      if (report.error) {
+        lines.push(`Ошибка: ${this.escapeHtml(report.error)}`);
+        continue;
+      }
+
+      if (!report.orders.length) {
+        if (options?.includeEmpty) {
+          lines.push("Открытых ордеров нет.");
+        }
+        continue;
+      }
+
+      totalOrders += report.orders.length;
+
+      for (const order of report.orders) {
+        lines.push(
+          [
+            `Ордер: <code>${this.escapeHtml(order.orderId)}</code>`,
+            order.status ? `Статус: ${this.escapeHtml(order.status)}` : null,
+            `Крипта: ${this.escapeHtml(this.formatPair(order.cryptoAmount, order.cryptoCurrency))}`,
+            `Фиат: ${this.escapeHtml(this.formatPair(order.fiatAmount, order.fiatCurrency))}`,
+            `Контрагент: ${this.escapeHtml(this.formatCounterparty(order))}`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        );
+      }
+    }
+
+    if (totalOrders === 0 && !options?.includeEmpty) {
+      lines.push("");
+      lines.push("Новых открытых ордеров нет.");
+    }
+
+    return lines.join("\n");
+  }
+
+  private formatPair(amount?: string, currency?: string) {
+    return [amount, currency].filter(Boolean).join(" ") || "-";
+  }
+
+  private formatCounterparty(order: P2pOpenOrder) {
+    const name = order.counterpartyName || "-";
+    const id = order.counterpartyId ? `ID: ${order.counterpartyId}` : "";
+
+    return [name, id].filter(Boolean).join(" / ");
+  }
+
+  private escapeHtml(value: string) {
+    return value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+}

@@ -25,6 +25,7 @@ import { TelegramPostBotService } from "src/telegram-post/telegram-post-bot.serv
 import { TelegramQrBotService } from "src/telegram-qr/telegram-qr-bot.service";
 import { TelegramQrStaffService } from "src/telegram-qr/telegram-qr-staff.service";
 import { TelegramThaiNamesService } from "src/telegram-thai-name/telegram-thai-names.service";
+import { TelegramP2pOrdersBotService } from "src/telegram-p2p-orders/telegram-p2p-orders-bot.service";
 import {
   QrStaffPayload,
   QrStaffUpdatePayload,
@@ -49,6 +50,7 @@ export class TelegramBotRegistryService
     private readonly qrStaff: TelegramQrStaffService,
     private readonly thaiNames: TelegramThaiNamesService,
     private readonly balancesBot: TelegramBalancesBotService,
+    private readonly p2pOrdersBot: TelegramP2pOrdersBotService,
   ) {}
 
   async onModuleInit() {
@@ -59,7 +61,10 @@ export class TelegramBotRegistryService
   }
 
   onModuleDestroy() {
-    this.bots.forEach((bot) => bot.stop("application shutdown"));
+    this.bots.forEach((bot, id) => {
+      this.p2pOrdersBot.stop(id);
+      bot.stop("application shutdown");
+    });
   }
 
   async list() {
@@ -307,6 +312,23 @@ export class TelegramBotRegistryService
         await this.checkBalances(config, ctx);
       });
     }
+    if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.P2P_OPEN_ORDERS) {
+      bot.command("check", (ctx) => this.checkP2pOpenOrders(config, ctx));
+      bot.hears("Проверить P2P", (ctx) =>
+        this.checkP2pOpenOrders(config, ctx),
+      );
+      bot.hears("Включить/отключить проверку", (ctx) =>
+        this.toggleP2pOpenOrders(config, ctx, bot),
+      );
+      bot.action("p2p_orders:check", async (ctx) => {
+        await this.answerCallbackQuerySafe(ctx, "Проверяю P2P-ордера…");
+        await this.checkP2pOpenOrders(config, ctx);
+      });
+      bot.action("p2p_orders:toggle", async (ctx) => {
+        await this.answerCallbackQuerySafe(ctx);
+        await this.toggleP2pOpenOrders(config, ctx, bot);
+      });
+    }
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES) {
       bot.command("generate", (ctx) => this.beginThaiNames(config, ctx));
       bot.hears("Сгенерировать список имен", (ctx) =>
@@ -344,6 +366,14 @@ export class TelegramBotRegistryService
               { command: "start", description: "Регистрация или авторизация" },
               { command: "check", description: "Проверить балансы" },
             ]
+          : config.functionality === TELEGRAM_BOT_FUNCTIONALITY.P2P_OPEN_ORDERS
+            ? [
+                {
+                  command: "start",
+                  description: "Регистрация или авторизация",
+                },
+                { command: "check", description: "Проверить P2P-ордера" },
+              ]
           : config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES
             ? [
                 {
@@ -364,6 +394,7 @@ export class TelegramBotRegistryService
                 { command: "posts", description: "Отправить посты" },
               ],
     );
+    await this.p2pOrdersBot.start(config, bot);
     void bot.launch().catch((error) => {
       this.bots.delete(config.id);
       console.error(`Failed to launch @${config.botUsername}`, error);
@@ -394,6 +425,7 @@ export class TelegramBotRegistryService
   }
 
   private stop(id: string) {
+    this.p2pOrdersBot.stop(id);
     this.bots.get(id)?.stop("configuration changed");
     this.bots.delete(id);
   }
@@ -538,6 +570,11 @@ export class TelegramBotRegistryService
       rows.push(["Проверить балансы"]);
     }
 
+    if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.P2P_OPEN_ORDERS) {
+      rows.push(["Проверить P2P"]);
+      rows.push(["Включить/отключить проверку"]);
+    }
+
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES) {
       rows.push(["Сгенерировать список имен"]);
     }
@@ -576,6 +613,20 @@ export class TelegramBotRegistryService
   private async checkBalances(config: TelegramBot, ctx: Context) {
     if (!ctx.from || !(await this.allowed(config, ctx))) return;
     await this.balancesBot.check(config, ctx);
+  }
+
+  private async checkP2pOpenOrders(config: TelegramBot, ctx: Context) {
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    await this.p2pOrdersBot.checkNow(config, ctx);
+  }
+
+  private async toggleP2pOpenOrders(
+    config: TelegramBot,
+    ctx: Context,
+    bot: Telegraf<Context>,
+  ) {
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    await this.p2pOrdersBot.toggle(config, ctx, bot);
   }
 
   private async beginThaiNames(config: TelegramBot, ctx: Context) {
@@ -637,6 +688,21 @@ export class TelegramBotRegistryService
       ...(dto.appUrl ? { appUrl: dto.appUrl.replace(/\/$/, "") } : {}),
       ...(dto.channelConfigs
         ? { channelConfigs: this.normalizeChannelConfigs(dto.channelConfigs) }
+        : {}),
+      ...(dto.p2pExchangeAccountIds
+        ? {
+            p2pExchangeAccountIds: dto.p2pExchangeAccountIds
+              .map((id) => String(id || "").trim())
+              .filter(Boolean),
+          }
+        : {}),
+      ...(dto.p2pPollingIntervalMinutes !== undefined
+        ? {
+            p2pPollingIntervalMinutes: Math.max(
+              1,
+              Math.floor(Number(dto.p2pPollingIntervalMinutes) || 10),
+            ),
+          }
         : {}),
     };
   }

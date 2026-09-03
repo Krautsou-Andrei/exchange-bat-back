@@ -27,6 +27,24 @@ export type AccountBalanceReport = {
   totalUsd: number;
   error?: string;
 };
+export type P2pOpenOrder = {
+  orderId: string;
+  status?: string;
+  cryptoAmount?: string;
+  cryptoCurrency?: string;
+  fiatAmount?: string;
+  fiatCurrency?: string;
+  counterpartyName?: string;
+  counterpartyId?: string;
+  raw: Record<string, any>;
+};
+export type P2pOpenOrdersReport = {
+  accountId: string;
+  title: string;
+  exchangeId: EXCHANGE_API_PROVIDER;
+  orders: P2pOpenOrder[];
+  error?: string;
+};
 
 @Injectable()
 export class ExchangeApiAccountsService {
@@ -79,6 +97,96 @@ export class ExchangeApiAccountsService {
     );
 
     return reports;
+  }
+
+  async checkP2pOpenOrders(accountIds: string[]) {
+    const ids = accountIds.map((id) => String(id || "").trim()).filter(Boolean);
+
+    if (!ids.length) {
+      return [];
+    }
+
+    const accounts = await this.prisma.exchangeApiAccount.findMany({
+      where: { id: { in: ids }, isActive: true },
+      orderBy: { title: "asc" },
+    });
+
+    return Promise.all(
+      accounts.map((account) => this.checkAccountP2pOpenOrdersSafe(account)),
+    );
+  }
+
+  private async checkAccountP2pOpenOrdersSafe(
+    account: ExchangeApiAccount,
+  ): Promise<P2pOpenOrdersReport> {
+    try {
+      switch (account.exchangeId) {
+        case EXCHANGE_API_PROVIDER.BYBIT:
+          return await this.checkBybitP2pOpenOrders(account);
+        case EXCHANGE_API_PROVIDER.HTX:
+          return await this.checkHtxP2pOpenOrders(account);
+        default:
+          throw new BadRequestException(
+            `P2P open orders are not implemented for ${account.exchangeId}`,
+          );
+      }
+    } catch (error) {
+      this.logExchangeApiError(account, error, "P2P_OPEN_ORDERS");
+
+      return {
+        accountId: account.id,
+        title: account.title,
+        exchangeId: account.exchangeId,
+        orders: [],
+        error: this.getErrorMessage(error),
+      };
+    }
+  }
+
+  private async checkBybitP2pOpenOrders(
+    account: ExchangeApiAccount,
+  ): Promise<P2pOpenOrdersReport> {
+    const response = await this.bybitPost(
+      account,
+      "/v5/p2p/order/pending/simplifyList",
+      { page: 1, size: 50 },
+    );
+    const rows = this.extractP2pRows(
+      response.result || response.data || response,
+    );
+
+    return {
+      accountId: account.id,
+      title: account.title,
+      exchangeId: account.exchangeId,
+      orders: rows.map((row) => this.normalizeP2pOrder(row)),
+    };
+  }
+
+  private async checkHtxP2pOpenOrders(
+    account: ExchangeApiAccount,
+  ): Promise<P2pOpenOrdersReport> {
+    const response = await this.htxSignedGet(
+      account,
+      "/v1/otc/order/list",
+      {
+        currentPage: "1",
+        pageSize: "50",
+      },
+      this.getHtxOtcBaseUrl(account),
+    );
+    const rows = this.extractP2pRows(
+      response.data || response.result || response,
+    );
+
+    return {
+      accountId: account.id,
+      title: account.title,
+      exchangeId: account.exchangeId,
+      orders: rows
+        .map((row) => this.normalizeP2pOrder(row))
+        .filter((order) => this.isOpenP2pOrder(order)),
+    };
   }
 
   private async checkAccountBalanceSafe(
@@ -661,8 +769,8 @@ export class ExchangeApiAccountsService {
     account: ExchangeApiAccount,
     path: string,
     params: Record<string, string>,
+    baseUrl = this.getBaseUrl(account),
   ) {
-    const baseUrl = this.getBaseUrl(account);
     const host = new URL(baseUrl).host;
     const authParams: Record<string, string> = {
       AccessKeyId: this.getApiKey(account),
@@ -712,6 +820,16 @@ export class ExchangeApiAccountsService {
       );
     }
     return response.data;
+  }
+
+  private getHtxOtcBaseUrl(account: ExchangeApiAccount) {
+    const baseUrl = this.getBaseUrl(account);
+
+    if (/otc/i.test(baseUrl)) {
+      return baseUrl;
+    }
+
+    return "https://api-otc.huobi.pro";
   }
 
   private async htxSignedPost(
@@ -1091,6 +1209,189 @@ export class ExchangeApiAccountsService {
     }
 
     return response.data;
+  }
+
+  private async bybitPost(
+    account: ExchangeApiAccount,
+    path: string,
+    body: Record<string, unknown>,
+  ) {
+    const requestBody = JSON.stringify(body);
+    const timestamp = Date.now().toString();
+    const recvWindow = "5000";
+    const payload =
+      timestamp + this.getApiKey(account) + recvWindow + requestBody;
+    const sign = createHmac("sha256", this.getApiSecret(account))
+      .update(payload)
+      .digest("hex");
+    const url = `${this.getBaseUrl(account)}${path}`;
+    const response = await axios.post<Record<string, any>>(url, body, {
+      timeout: 15000,
+      headers: {
+        "X-BAPI-API-KEY": this.getApiKey(account),
+        "X-BAPI-TIMESTAMP": timestamp,
+        "X-BAPI-RECV-WINDOW": recvWindow,
+        "X-BAPI-SIGN": sign,
+        "Content-Type": "application/json",
+      },
+    });
+    this.logRawExchangeApiResponse(
+      account,
+      path,
+      response.data,
+      "BYBIT",
+      response.status,
+      url,
+    );
+
+    if (response.data.retCode !== 0) {
+      throw new BadRequestException(
+        response.data.retMsg || `Bybit retCode ${response.data.retCode}`,
+      );
+    }
+
+    return response.data;
+  }
+
+  private extractP2pRows(source: unknown): Record<string, any>[] {
+    if (Array.isArray(source)) {
+      return source.filter(this.isRecord);
+    }
+
+    if (!this.isRecord(source)) {
+      return [];
+    }
+
+    for (const key of ["items", "list", "rows", "orders", "data"]) {
+      const value = source[key];
+
+      if (Array.isArray(value)) {
+        return value.filter(this.isRecord);
+      }
+    }
+
+    return [];
+  }
+
+  private normalizeP2pOrder(row: Record<string, any>): P2pOpenOrder {
+    return {
+      orderId:
+        this.firstNonEmptyString(row, [
+          "orderId",
+          "id",
+          "orderNo",
+          "tradeNo",
+          "orderNoStr",
+          "targetId",
+          "itemId",
+        ]) || "unknown",
+      status: this.firstNonEmptyString(row, [
+        "status",
+        "orderStatus",
+        "statusCode",
+        "state",
+        "orderState",
+        "orderStatusCode",
+      ]),
+      cryptoAmount: this.firstNonEmptyString(row, [
+        "amount",
+        "tokenQuantity",
+        "quantity",
+        "cryptoAmount",
+        "coinAmount",
+        "coinQuantity",
+        "tradeAmount",
+      ]),
+      cryptoCurrency: this.firstNonEmptyString(row, [
+        "tokenId",
+        "token",
+        "coin",
+        "coinName",
+        "coinCode",
+        "cryptoCurrency",
+        "asset",
+      ]),
+      fiatAmount: this.firstNonEmptyString(row, [
+        "currencyAmount",
+        "fiatAmount",
+        "totalPrice",
+        "totalAmount",
+        "money",
+        "tradeMoney",
+        "orderMoney",
+      ]),
+      fiatCurrency: this.firstNonEmptyString(row, [
+        "currencyId",
+        "fiat",
+        "fiatCurrency",
+        "currency",
+        "currencyName",
+        "legalCurrency",
+      ]),
+      counterpartyName: this.firstNonEmptyString(row, [
+        "targetNickName",
+        "targetNickname",
+        "nickName",
+        "nickname",
+        "counterpartyName",
+        "buyerName",
+        "sellerName",
+        "userName",
+        "merchantName",
+      ]),
+      counterpartyId: this.firstNonEmptyString(row, [
+        "targetUserId",
+        "targetUid",
+        "targetId",
+        "uid",
+        "counterpartyId",
+        "buyerId",
+        "sellerId",
+        "userId",
+        "merchantId",
+      ]),
+      raw: row,
+    };
+  }
+
+  private isOpenP2pOrder(order: P2pOpenOrder) {
+    if (!order.status) {
+      return true;
+    }
+
+    const status = order.status.toLowerCase().replace(/[\s_-]+/g, "");
+    const openStatuses = new Set([
+      "0",
+      "1",
+      "open",
+      "opened",
+      "created",
+      "pending",
+      "pendingpayment",
+      "unpaid",
+      "waitpay",
+      "waitingpay",
+      "waitingpayment",
+      "notpaid",
+    ]);
+
+    return openStatuses.has(status);
+  }
+
+  private firstNonEmptyString(source: Record<string, any>, keys: string[]) {
+    for (const key of keys) {
+      const value = source[key];
+
+      if (value !== undefined && value !== null && String(value).trim()) {
+        return String(value).trim();
+      }
+    }
+
+    return undefined;
+  }
+
+  private isRecord(value: unknown): value is Record<string, any> {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
   }
 
   formatReports(reports: AccountBalanceReport[]) {
