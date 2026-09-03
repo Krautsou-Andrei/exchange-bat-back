@@ -32,6 +32,7 @@ model TelegramBot {
   p2pExchangeAccountIds     String[]                   @default([])
   p2pPollingEnabled         Boolean                    @default(false)
   p2pPollingIntervalMinutes Int                        @default(10)
+  p2pOrderTtlMinutes        Int                        @default(15)
   isActive                  Boolean                    @default(true)
   createdAt                 DateTime                   @default(now())
   updatedAt                 DateTime                   @updatedAt

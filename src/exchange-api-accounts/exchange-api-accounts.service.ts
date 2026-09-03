@@ -36,6 +36,7 @@ export type P2pOpenOrder = {
   fiatCurrency?: string;
   counterpartyName?: string;
   counterpartyId?: string;
+  createdAt?: string;
   raw: Record<string, any>;
 };
 export type P2pOpenOrdersReport = {
@@ -1375,6 +1376,17 @@ export class ExchangeApiAccountsService {
         "sellerId",
         "userId",
         "merchantId",
+      ]),
+      createdAt: this.firstNonEmptyString(row, [
+        "createTime",
+        "createDate",
+        "createdAt",
+        "createAt",
+        "created_at",
+        "time",
+        "createdTime",
+        "orderCreateTime",
+        "orderCreatedAt",
       ]),
       raw: row,
     };

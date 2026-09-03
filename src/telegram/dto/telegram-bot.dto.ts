@@ -39,6 +39,10 @@ export class CreateTelegramBotDto {
   @Type(() => Number)
   @IsNumber()
   p2pPollingIntervalMinutes?: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  p2pOrderTtlMinutes?: number;
 }
 
 export class UpdateTelegramBotDto {
@@ -69,4 +73,8 @@ export class UpdateTelegramBotDto {
   @Type(() => Number)
   @IsNumber()
   p2pPollingIntervalMinutes?: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  p2pOrderTtlMinutes?: number;
 }

@@ -16,6 +16,7 @@ export type TelegramBotWizardState = {
     | "staffUpdatePercent"
     | "verificationTelegramId"
     | "thai_count"
+    | "p2p_order_ttl"
     | "post_custom_message"
     | "post_custom_button";
   userId?: string;

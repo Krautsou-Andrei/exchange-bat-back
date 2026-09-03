@@ -12,7 +12,6 @@ import { PrismaService } from "src/prisma/prisma.service";
 export class TelegramP2pOrdersBotService {
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly runningChecks = new Set<string>();
-  private readonly notifiedOrderKeys = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -36,6 +35,7 @@ export class TelegramP2pOrdersBotService {
         ),
       ],
       [Markup.button.callback("Проверить сейчас", "p2p_orders:check")],
+      [Markup.button.callback("Таймер ордера", "p2p_orders:ttl")],
     ]);
   }
 
@@ -87,6 +87,38 @@ export class TelegramP2pOrdersBotService {
     );
   }
 
+  async promptOrderTtl(config: TelegramBot, ctx: Context) {
+    const currentConfig = await this.getFreshConfig(config.id);
+    await ctx.reply(
+      `Текущий таймер окончания P2P-ордера: ${this.formatMinutes(
+        currentConfig.p2pOrderTtlMinutes,
+      )}.\n\nВведите новое значение в минутах:`,
+      this.keyboard(currentConfig),
+    );
+  }
+
+  async setOrderTtl(config: TelegramBot, ctx: Context, value: string) {
+    const minutes = Math.floor(Number(String(value).replace(",", ".")));
+
+    if (!Number.isFinite(minutes) || minutes < 1) {
+      await ctx.reply(
+        "Введите корректное количество минут, например: 15",
+        this.keyboard(await this.getFreshConfig(config.id)),
+      );
+      return;
+    }
+
+    const updated = await this.prisma.telegramBot.update({
+      where: { id: config.id },
+      data: { p2pOrderTtlMinutes: minutes },
+    });
+
+    await ctx.reply(
+      `Таймер окончания P2P-ордера установлен: ${this.formatMinutes(minutes)}.`,
+      this.keyboard(updated),
+    );
+  }
+
   async checkNow(config: TelegramBot, ctx: Context) {
     const currentConfig = await this.getFreshConfig(config.id);
     await this.rememberNotificationChat(currentConfig, ctx);
@@ -98,7 +130,10 @@ export class TelegramP2pOrdersBotService {
         loadingMessage.chat.id,
         loadingMessage.message_id,
         undefined,
-        this.formatReports(reports, { includeEmpty: true }),
+        this.formatReports(reports, {
+          includeEmpty: true,
+          ttlMinutes: currentConfig.p2pOrderTtlMinutes,
+        }),
         {
           parse_mode: "HTML",
           ...this.keyboard(currentConfig),
@@ -135,21 +170,12 @@ export class TelegramP2pOrdersBotService {
       }
 
       const reports = await this.fetchReports(config);
-      const newReports = reports
-        .map((report) => ({
-          ...report,
-          orders: report.orders.filter((order) =>
-            this.markOrderIfNew(config.id, report.accountId, order),
-          ),
-        }))
-        .filter((report) => report.orders.length);
-
-      if (!newReports.length) {
-        return;
-      }
 
       const recipients = await this.getRecipients(config);
-      const message = this.formatReports(newReports);
+      const message = this.formatReports(reports, {
+        includeEmpty: true,
+        ttlMinutes: config.p2pOrderTtlMinutes,
+      });
 
       await Promise.all(
         recipients.map((telegramId) =>
@@ -206,17 +232,6 @@ export class TelegramP2pOrdersBotService {
     });
   }
 
-  private markOrderIfNew(botId: string, accountId: string, order: P2pOpenOrder) {
-    const key = `${botId}:${accountId}:${order.orderId}`;
-
-    if (this.notifiedOrderKeys.has(key)) {
-      return false;
-    }
-
-    this.notifiedOrderKeys.add(key);
-    return true;
-  }
-
   private async getRecipients(config: TelegramBot) {
     const p2pChatIds = this.parseChannelConfigs(
       config.channelConfigs,
@@ -261,7 +276,7 @@ export class TelegramP2pOrdersBotService {
 
   private formatReports(
     reports: P2pOpenOrdersReport[],
-    options?: { includeEmpty?: boolean },
+    options?: { includeEmpty?: boolean; ttlMinutes?: number },
   ) {
     if (!reports.length) {
       return "Аккаунты для проверки P2P-ордеров не выбраны.";
@@ -299,7 +314,11 @@ export class TelegramP2pOrdersBotService {
         lines.push(
           [
             `Ордер: <code>${this.escapeHtml(order.orderId)}</code>`,
-            order.status ? `Статус: ${this.escapeHtml(order.status)}` : null,
+            `Статус: ${this.escapeHtml(this.formatOrderStatus(order.status))}`,
+            `Создан: ${this.escapeHtml(this.formatOrderCreatedAt(order))}`,
+            `Осталось: ${this.escapeHtml(
+              this.formatOrderRemaining(order, options?.ttlMinutes),
+            )}`,
             `Крипта: ${this.escapeHtml(this.formatPair(order.cryptoAmount, order.cryptoCurrency))}`,
             `Фиат: ${this.escapeHtml(this.formatPair(order.fiatAmount, order.fiatCurrency))}`,
             `Контрагент: ${this.escapeHtml(this.formatCounterparty(order))}`,
@@ -343,6 +362,111 @@ export class TelegramP2pOrdersBotService {
 
   private formatPair(amount?: string, currency?: string) {
     return [amount, currency].filter(Boolean).join(" ") || "-";
+  }
+
+  private formatOrderStatus(status?: string) {
+    if (!status) {
+      return "неизвестно";
+    }
+
+    const normalized = status.toLowerCase().replace(/[\s_-]+/g, "");
+    const labels: Record<string, string> = {
+      "0": "открыт",
+      "1": "оплачен",
+      "2": "отменён",
+      "3": "завершён",
+      "4": "апелляция",
+      "5": "апелляция отменена",
+      "103": "оплачивается",
+      "104": "оплата не прошла",
+      "105": "ошибка сделки",
+      open: "открыт",
+      opened: "открыт",
+      created: "создан",
+      pending: "ожидает оплаты",
+      pendingpayment: "ожидает оплаты",
+      unpaid: "открыт",
+      waitpay: "ожидает оплаты",
+      waitingpay: "ожидает оплаты",
+      waitingpayment: "ожидает оплаты",
+      notpaid: "открыт",
+      paid: "оплачен",
+      completed: "завершён",
+      complete: "завершён",
+      canceled: "отменён",
+      cancelled: "отменён",
+      cancel: "отменён",
+    };
+
+    return labels[normalized] || status;
+  }
+
+  private formatOrderCreatedAt(order: P2pOpenOrder) {
+    const date = this.parseOrderDate(order.createdAt);
+
+    if (!date) {
+      return "-";
+    }
+
+    return new Intl.DateTimeFormat("ru-RU", {
+      dateStyle: "short",
+      timeStyle: "medium",
+      timeZone: "Europe/Moscow",
+    }).format(date);
+  }
+
+  private formatOrderRemaining(order: P2pOpenOrder, ttlMinutesValue?: number) {
+    const createdAt = this.parseOrderDate(order.createdAt);
+
+    if (!createdAt) {
+      return "-";
+    }
+
+    const ttlMinutes = Math.max(1, Math.floor(Number(ttlMinutesValue || 15)));
+    const expiresAt = createdAt.getTime() + ttlMinutes * 60 * 1000;
+    const remainingMs = expiresAt - Date.now();
+
+    if (remainingMs <= 0) {
+      return "истёк";
+    }
+
+    return this.formatDuration(remainingMs);
+  }
+
+  private parseOrderDate(value?: string) {
+    if (!value) {
+      return null;
+    }
+
+    const trimmed = String(value).trim();
+    const numeric = Number(trimmed);
+
+    if (Number.isFinite(numeric) && numeric > 0) {
+      return new Date(numeric < 10_000_000_000 ? numeric * 1000 : numeric);
+    }
+
+    const date = new Date(trimmed);
+
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  private formatDuration(ms: number) {
+    const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    if (hours > 0) {
+      return `${hours} ч ${minutes} мин`;
+    }
+
+    return `${minutes} мин ${seconds} сек`;
+  }
+
+  private formatMinutes(value: number) {
+    const minutes = Math.max(1, Math.floor(Number(value || 15)));
+
+    return `${minutes} мин`;
   }
 
   private formatCounterparty(order: P2pOpenOrder) {
