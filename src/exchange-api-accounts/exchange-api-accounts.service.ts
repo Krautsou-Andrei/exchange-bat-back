@@ -129,8 +129,17 @@ export class ExchangeApiAccountsService {
       switch (account.exchangeId) {
         case EXCHANGE_API_PROVIDER.BYBIT:
           return await this.checkBybitP2pOpenOrders(account);
+        case EXCHANGE_API_PROVIDER.BINANCE:
+          return await this.checkBinanceP2pOpenOrders(account);
         case EXCHANGE_API_PROVIDER.HTX:
           return await this.checkHtxP2pOpenOrders(account);
+        case EXCHANGE_API_PROVIDER.BITGET:
+          return await this.checkBitgetP2pOpenOrders(account);
+        case EXCHANGE_API_PROVIDER.BINGX:
+        case EXCHANGE_API_PROVIDER.OKX:
+        case EXCHANGE_API_PROVIDER.MEXC:
+        case EXCHANGE_API_PROVIDER.POLONIEX:
+          return await this.checkGenericConfiguredP2pOpenOrders(account);
         default:
           throw new BadRequestException(
             `P2P open orders are not implemented for ${account.exchangeId}`,
@@ -170,7 +179,9 @@ export class ExchangeApiAccountsService {
       accountId: account.id,
       title: account.title,
       exchangeId: account.exchangeId,
-      orders: rows.map((row) => this.normalizeP2pOrder(row)),
+      orders: rows
+        .map((row) => this.normalizeP2pOrder(row))
+        .filter((order) => this.isOpenP2pOrder(order)),
     };
   }
 
@@ -202,14 +213,54 @@ export class ExchangeApiAccountsService {
           );
     const rows = this.extractP2pRows(response.data || response);
 
-    console.info("[exchange-api:htx-p2p] open orders response", {
+    return {
       accountId: account.id,
       title: account.title,
-      path: endpoint.path,
-      baseUrl: endpoint.baseUrl,
-      method: endpoint.method,
-      response: this.sanitizeResponseData(response),
-    });
+      exchangeId: account.exchangeId,
+      orders: rows
+        .map((row) => this.normalizeP2pOrder(row))
+        .filter((order) => this.isOpenP2pOrder(order)),
+    };
+  }
+
+  private async checkBinanceP2pOpenOrders(
+    account: ExchangeApiAccount,
+  ): Promise<P2pOpenOrdersReport> {
+    const endpoint = this.resolveP2pOpenOrdersEndpoint(
+      account,
+      "/sapi/v1/c2c/orderMatch/listUserOrderHistory",
+    );
+    const baseParams = {
+      page: "1",
+      rows: "100",
+      ...endpoint.params,
+    };
+    const responses = endpoint.params.tradeType
+      ? [
+          await this.signedQuery(
+            account,
+            endpoint.path,
+            baseParams,
+            "X-MBX-APIKEY",
+            "signature",
+            endpoint.baseUrl,
+          ),
+        ]
+      : await Promise.all(
+          ["BUY", "SELL"].map((tradeType) =>
+            this.signedQuery(
+              account,
+              endpoint.path,
+              { ...baseParams, tradeType },
+              "X-MBX-APIKEY",
+              "signature",
+              endpoint.baseUrl,
+            ),
+          ),
+        );
+    const rows = responses.flatMap((response) =>
+      this.extractP2pRows(response.data || response),
+    );
 
     return {
       accountId: account.id,
@@ -219,6 +270,134 @@ export class ExchangeApiAccountsService {
         .map((row) => this.normalizeP2pOrder(row))
         .filter((order) => this.isOpenP2pOrder(order)),
     };
+  }
+
+  private async checkBitgetP2pOpenOrders(
+    account: ExchangeApiAccount,
+  ): Promise<P2pOpenOrdersReport> {
+    const endpoint = this.resolveP2pOpenOrdersEndpoint(
+      account,
+      "/api/v3/p2p/pending-orders",
+    );
+    const response = await this.bitgetGet(
+      account,
+      endpoint.path,
+      { limit: "10", ...endpoint.params },
+      endpoint.baseUrl,
+    );
+    const rows = this.extractP2pRows(response.data || response);
+
+    return {
+      accountId: account.id,
+      title: account.title,
+      exchangeId: account.exchangeId,
+      orders: rows
+        .map((row) => this.normalizeP2pOrder(row))
+        .filter((order) => this.isOpenP2pOrder(order)),
+    };
+  }
+
+  private async checkGenericConfiguredP2pOpenOrders(
+    account: ExchangeApiAccount,
+  ): Promise<P2pOpenOrdersReport> {
+    if (!this.cleanOptionalString(account.p2pOpenOrdersPath)) {
+      throw new BadRequestException(
+        `Укажите P2P endpoint/path для ${account.exchangeId}`,
+      );
+    }
+
+    const endpoint = this.resolveP2pOpenOrdersEndpoint(account, "");
+    const response = await this.callConfiguredP2pEndpoint(account, endpoint);
+    const rows = this.extractP2pRows(
+      response.data || response.result || response,
+    );
+
+    return {
+      accountId: account.id,
+      title: account.title,
+      exchangeId: account.exchangeId,
+      orders: rows
+        .map((row) => this.normalizeP2pOrder(row))
+        .filter((order) => this.isOpenP2pOrder(order)),
+    };
+  }
+
+  private async callConfiguredP2pEndpoint(
+    account: ExchangeApiAccount,
+    endpoint: {
+      baseUrl: string;
+      method: "GET" | "POST";
+      path: string;
+      params: Record<string, string>;
+    },
+  ) {
+    if (endpoint.method !== "GET") {
+      throw new BadRequestException(
+        `Для ${account.exchangeId} P2P endpoint сейчас поддерживает только GET`,
+      );
+    }
+
+    switch (account.exchangeId) {
+      case EXCHANGE_API_PROVIDER.BINANCE:
+        return this.signedQuery(
+          account,
+          endpoint.path,
+          endpoint.params,
+          "X-MBX-APIKEY",
+          "signature",
+          endpoint.baseUrl,
+        );
+      case EXCHANGE_API_PROVIDER.BINGX:
+        return this.signedQuery(
+          account,
+          endpoint.path,
+          endpoint.params,
+          "X-BX-APIKEY",
+          "signature",
+          endpoint.baseUrl,
+        );
+      case EXCHANGE_API_PROVIDER.MEXC:
+        return this.signedQuery(
+          account,
+          endpoint.path,
+          endpoint.params,
+          "X-MEXC-APIKEY",
+          "signature",
+          endpoint.baseUrl,
+        );
+      case EXCHANGE_API_PROVIDER.HTX:
+        return this.htxSignedGet(
+          account,
+          endpoint.path,
+          endpoint.params,
+          endpoint.baseUrl,
+        );
+      case EXCHANGE_API_PROVIDER.OKX:
+        return this.okxGet(
+          account,
+          endpoint.path,
+          endpoint.params,
+          endpoint.baseUrl,
+        );
+      case EXCHANGE_API_PROVIDER.BITGET:
+        return this.bitgetGet(
+          account,
+          endpoint.path,
+          endpoint.params,
+          endpoint.baseUrl,
+        );
+      case EXCHANGE_API_PROVIDER.POLONIEX:
+        return this.poloniexGet(
+          account,
+          endpoint.path,
+          endpoint.params,
+          endpoint.baseUrl,
+        );
+      default:
+        throw new BadRequestException(
+          `P2P open orders are not implemented for ${account.exchangeId}`,
+        );
+    }
   }
 
   private async checkAccountBalanceSafe(
@@ -529,13 +708,20 @@ export class ExchangeApiAccountsService {
     return this.coinReport(account, wallets);
   }
 
-  private async okxGet(account: ExchangeApiAccount, path: string) {
+  private async okxGet(
+    account: ExchangeApiAccount,
+    path: string,
+    params: Record<string, string> = {},
+    baseUrl = this.getBaseUrl(account),
+  ) {
+    const query = new URLSearchParams(params).toString();
+    const requestPath = query ? `${path}?${query}` : path;
     const timestamp = new Date().toISOString();
     const sign = createHmac("sha256", this.getApiSecret(account))
-      .update(timestamp + "GET" + path)
+      .update(timestamp + "GET" + requestPath)
       .digest("base64");
     const response = await axios.get<Record<string, any>>(
-      this.getBaseUrl(account) + path,
+      baseUrl + requestPath,
       {
         timeout: 15000,
         headers: {
@@ -556,7 +742,7 @@ export class ExchangeApiAccountsService {
       response.data,
       "OKX",
       response.status,
-      this.getBaseUrl(account) + path,
+      baseUrl + requestPath,
     );
 
     if (response.data.code !== "0") {
@@ -707,6 +893,7 @@ export class ExchangeApiAccountsService {
     params: Record<string, string>,
     apiKeyHeader: string,
     signatureParam: string,
+    baseUrl = this.getBaseUrl(account),
   ) {
     const query = new URLSearchParams({
       ...params,
@@ -717,8 +904,9 @@ export class ExchangeApiAccountsService {
       .update(query.toString())
       .digest("hex");
     query.set(signatureParam, sign);
+    const url = baseUrl + path + "?" + query.toString();
     const response = await axios.get<Record<string, any>>(
-      this.getBaseUrl(account) + path + "?" + query.toString(),
+      url,
       {
         timeout: 15000,
         headers: {
@@ -733,7 +921,7 @@ export class ExchangeApiAccountsService {
       response.data,
       account.exchangeId,
       response.status,
-      this.getBaseUrl(account) + path + "?" + query.toString(),
+      url,
     );
 
     if (response.data.code && ![0, "0"].includes(response.data.code)) {
@@ -911,6 +1099,7 @@ export class ExchangeApiAccountsService {
     account: ExchangeApiAccount,
     path: string,
     params: Record<string, string>,
+    baseUrl = this.getBaseUrl(account),
   ) {
     const query = new URLSearchParams(params).toString();
     const requestPath = query ? `${path}?${query}` : path;
@@ -928,7 +1117,7 @@ export class ExchangeApiAccountsService {
       .update(timestamp + "GET" + requestPath)
       .digest("base64");
     const response = await axios.get<Record<string, any>>(
-      this.getBaseUrl(account) + requestPath,
+      baseUrl + requestPath,
       {
         timeout: 15000,
         headers: {
@@ -947,7 +1136,7 @@ export class ExchangeApiAccountsService {
       response.data,
       "BITGET",
       response.status,
-      this.getBaseUrl(account) + requestPath,
+      baseUrl + requestPath,
     );
 
     if (response.data.code && response.data.code !== "00000") {
@@ -965,6 +1154,7 @@ export class ExchangeApiAccountsService {
     account: ExchangeApiAccount,
     path: string,
     params: Record<string, string>,
+    baseUrl = this.getBaseUrl(account),
   ) {
     const timestamp = Date.now().toString();
     const signedParams = { ...params, signTimestamp: timestamp };
@@ -983,7 +1173,7 @@ export class ExchangeApiAccountsService {
       .digest("base64");
     const requestPath = query ? `${path}?${query}` : path;
     const response = await axios.get<Record<string, any> | unknown[]>(
-      this.getBaseUrl(account) + requestPath,
+      baseUrl + requestPath,
       {
         timeout: 15000,
         headers: {
@@ -1002,7 +1192,7 @@ export class ExchangeApiAccountsService {
       response.data,
       "POLONIEX",
       response.status,
-      this.getBaseUrl(account) + requestPath,
+      baseUrl + requestPath,
     );
 
     if (
@@ -1308,6 +1498,7 @@ export class ExchangeApiAccountsService {
       orderId:
         this.firstNonEmptyString(row, [
           "orderId",
+          "orderNumber",
           "id",
           "orderNo",
           "tradeNo",
@@ -1324,13 +1515,13 @@ export class ExchangeApiAccountsService {
         "orderStatusCode",
       ]),
       cryptoAmount: this.firstNonEmptyString(row, [
-        "amount",
         "tokenQuantity",
         "quantity",
         "cryptoAmount",
         "coinAmount",
         "coinQuantity",
         "tradeAmount",
+        "amount",
       ]),
       cryptoCurrency: this.firstNonEmptyString(row, [
         "tokenId",
@@ -1349,6 +1540,7 @@ export class ExchangeApiAccountsService {
         "money",
         "tradeMoney",
         "orderMoney",
+        "amount",
       ]),
       fiatCurrency: this.firstNonEmptyString(row, [
         "currencyId",
@@ -1360,7 +1552,9 @@ export class ExchangeApiAccountsService {
       ]),
       counterpartyName: this.firstNonEmptyString(row, [
         "counterpartNickName",
+        "counterPartNickName",
         "counterpartNickname",
+        "counterPartNickname",
         "targetNickName",
         "targetNickname",
         "nickName",
@@ -1410,6 +1604,14 @@ export class ExchangeApiAccountsService {
       "created",
       "pending",
       "pendingpayment",
+      "trading",
+      "buyerpay",
+      "buyerpaid",
+      "buyerpayed",
+      "distributing",
+      "pendingrelease",
+      "pendingappeal",
+      "inappeal",
       "unpaid",
       "waitpay",
       "waitingpay",

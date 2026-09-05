@@ -1,12 +1,20 @@
 import { Injectable } from "@nestjs/common";
 import { TelegramBot, TELEGRAM_BOT_FUNCTIONALITY } from "@prisma/client";
-import { Context, Markup, Telegraf } from "telegraf";
+import { Context, Telegraf } from "telegraf";
 import {
   ExchangeApiAccountsService,
   P2pOpenOrder,
   P2pOpenOrdersReport,
 } from "src/exchange-api-accounts/exchange-api-accounts.service";
 import { PrismaService } from "src/prisma/prisma.service";
+
+type P2pAdminNotificationSetting = {
+  telegramId: string;
+  chatId: string;
+  pollingEnabled: boolean;
+  pollingIntervalMinutes: number;
+  orderTtlMinutes: number;
+};
 
 @Injectable()
 export class TelegramP2pOrdersBotService {
@@ -22,78 +30,60 @@ export class TelegramP2pOrdersBotService {
     return config.functionality === TELEGRAM_BOT_FUNCTIONALITY.P2P_OPEN_ORDERS;
   }
 
-  keyboard(config: TelegramBot) {
-    if (!this.isP2pOrdersBot(config)) {
-      return undefined;
-    }
-
-    return Markup.inlineKeyboard([
-      [
-        Markup.button.callback(
-          config.p2pPollingEnabled ? "Отключить проверку" : "Включить проверку",
-          "p2p_orders:toggle",
-        ),
-      ],
-      [Markup.button.callback("Проверить сейчас", "p2p_orders:check")],
-      [Markup.button.callback("Таймер ордера", "p2p_orders:ttl")],
-    ]);
-  }
-
   async start(config: TelegramBot, bot: Telegraf<Context>) {
     this.stop(config.id);
 
-    if (!this.isP2pOrdersBot(config) || !config.p2pPollingEnabled) {
+    if (!this.isP2pOrdersBot(config)) {
       return;
     }
 
-    const intervalMs = this.getIntervalMs(config);
-    const timer = setInterval(
-      () => void this.checkAndNotify(config.id, bot),
-      intervalMs,
-    );
-    this.timers.set(config.id, timer);
-    void this.checkAndNotify(config.id, bot);
+    const settings = this.parseChannelConfigs(
+      config.channelConfigs,
+    ).p2pNotificationSettings.filter((setting) => setting.pollingEnabled);
+
+    for (const setting of settings) {
+      this.startAdminTimer(config.id, setting, bot);
+    }
   }
 
   stop(botId: string) {
-    const timer = this.timers.get(botId);
-
-    if (timer) {
-      clearInterval(timer);
-      this.timers.delete(botId);
+    for (const [key, timer] of this.timers.entries()) {
+      if (key === botId || key.startsWith(`${botId}:`)) {
+        clearInterval(timer);
+        this.timers.delete(key);
+      }
     }
   }
 
   async toggle(config: TelegramBot, ctx: Context, bot: Telegraf<Context>) {
     const currentConfig = await this.getFreshConfig(config.id);
-    await this.rememberNotificationChat(currentConfig, ctx);
-    const enabled = !currentConfig.p2pPollingEnabled;
-    const updated = await this.prisma.telegramBot.update({
-      where: { id: currentConfig.id },
-      data: { p2pPollingEnabled: enabled },
+    const currentSetting = this.getCurrentAdminSetting(currentConfig, ctx);
+    const enabled = !currentSetting.pollingEnabled;
+    const updated = await this.saveCurrentAdminSetting(currentConfig, ctx, {
+      pollingEnabled: enabled,
     });
+    const updatedSetting = this.getCurrentAdminSetting(updated, ctx);
 
     if (enabled) {
-      await this.start(updated, bot);
+      this.startAdminTimer(updated.id, updatedSetting, bot);
     } else {
-      this.stop(currentConfig.id);
+      this.stopAdminTimer(updated.id, updatedSetting.telegramId);
     }
 
     await ctx.reply(
       enabled
-        ? "Проверка открытых P2P-ордеров включена."
-        : "Проверка открытых P2P-ордеров отключена.",
-      this.keyboard(updated),
+        ? "Проверка открытых P2P-ордеров включена для вас."
+        : "Проверка открытых P2P-ордеров отключена для вас.",
     );
   }
 
   async promptOrderTtl(config: TelegramBot, ctx: Context) {
     const currentConfig = await this.getFreshConfig(config.id);
+    const setting = this.getCurrentAdminSetting(currentConfig, ctx);
     await ctx.reply(
       `Текущий таймер окончания P2P-ордера: ${this.formatMinutes(
-        currentConfig.p2pOrderTtlMinutes,
+        setting.orderTtlMinutes,
       )}.\n\nВведите новое значение в минутах:`,
-      this.keyboard(currentConfig),
     );
   }
 
@@ -103,28 +93,65 @@ export class TelegramP2pOrdersBotService {
     if (!Number.isFinite(minutes) || minutes < 1) {
       await ctx.reply(
         "Введите корректное количество минут, например: 15",
-        this.keyboard(await this.getFreshConfig(config.id)),
       );
       return;
     }
 
-    await this.prisma.telegramBot.update({
-      where: { id: config.id },
-      data: { p2pOrderTtlMinutes: minutes },
+    await this.saveCurrentAdminSetting(await this.getFreshConfig(config.id), ctx, {
+      orderTtlMinutes: minutes,
     });
-    const updated = await this.getFreshConfig(config.id);
 
     await ctx.reply(
       `Таймер окончания P2P-ордера установлен: ${this.formatMinutes(minutes)}.`,
-      this.keyboard(updated),
+    );
+  }
+
+  async promptPollingInterval(config: TelegramBot, ctx: Context) {
+    const currentConfig = await this.getFreshConfig(config.id);
+    const setting = this.getCurrentAdminSetting(currentConfig, ctx);
+    await ctx.reply(
+      `Текущий интервал проверки P2P: ${this.formatMinutes(
+        setting.pollingIntervalMinutes,
+      )}.\n\nВведите новое значение в минутах:`,
+    );
+  }
+
+  async setPollingInterval(
+    config: TelegramBot,
+    ctx: Context,
+    value: string,
+    bot?: Telegraf<Context>,
+  ) {
+    const minutes = Math.floor(Number(String(value).replace(",", ".")));
+
+    if (!Number.isFinite(minutes) || minutes < 1) {
+      await ctx.reply("Введите корректное количество минут, например: 10");
+      return;
+    }
+
+    const updated = await this.saveCurrentAdminSetting(
+      await this.getFreshConfig(config.id),
+      ctx,
+      { pollingIntervalMinutes: minutes },
+    );
+    const setting = this.getCurrentAdminSetting(updated, ctx);
+
+    if (setting.pollingEnabled && bot) {
+      this.startAdminTimer(updated.id, setting, bot);
+    }
+
+    await ctx.reply(
+      `Интервал проверки P2P установлен для вас: ${this.formatMinutes(minutes)}.`,
     );
   }
 
   async checkNow(config: TelegramBot, ctx: Context) {
     const currentConfig = await this.getFreshConfig(config.id);
-    const configAfterChatUpdate =
-      (await this.rememberNotificationChat(currentConfig, ctx)) ||
-      currentConfig;
+    const configAfterChatUpdate = await this.saveCurrentAdminSetting(
+      currentConfig,
+      ctx,
+      {},
+    );
     const loadingMessage = await ctx.reply("⏳ Проверяю открытые P2P-ордера…");
 
     try {
@@ -136,11 +163,11 @@ export class TelegramP2pOrdersBotService {
         undefined,
         this.formatReports(reports, {
           includeEmpty: true,
-          ttlMinutes: freshConfig.p2pOrderTtlMinutes,
+          ttlMinutes: this.getCurrentAdminSetting(freshConfig, ctx)
+            .orderTtlMinutes,
         }),
         {
           parse_mode: "HTML",
-          ...this.keyboard(freshConfig),
         },
       );
     } catch (error) {
@@ -151,54 +178,65 @@ export class TelegramP2pOrdersBotService {
         `Не удалось проверить P2P-ордера: ${
           error instanceof Error ? error.message : String(error)
         }`,
-        this.keyboard(await this.getFreshConfig(config.id)),
       );
     }
   }
 
-  async checkAndNotify(botId: string, bot: Telegraf<Context>) {
-    if (this.runningChecks.has(botId)) {
+  async checkAndNotify(
+    botId: string,
+    telegramId: string,
+    bot: Telegraf<Context>,
+  ) {
+    const checkKey = `${botId}:${telegramId}`;
+
+    if (this.runningChecks.has(checkKey)) {
       return;
     }
 
-    this.runningChecks.add(botId);
+    this.runningChecks.add(checkKey);
 
     try {
       const config = await this.prisma.telegramBot.findUnique({
         where: { id: botId },
       });
 
-      if (!config || !this.isP2pOrdersBot(config) || !config.p2pPollingEnabled) {
-        this.stop(botId);
+      if (!config || !this.isP2pOrdersBot(config)) {
+        this.stopAdminTimer(botId, telegramId);
+        return;
+      }
+
+      const setting = this.getAdminSetting(config, telegramId);
+
+      if (!setting?.pollingEnabled) {
+        this.stopAdminTimer(botId, telegramId);
         return;
       }
 
       const reports = await this.fetchReports(config);
+      const hasOrders = reports.some((report) => report.orders.length > 0);
+      const hasErrors = reports.some((report) => Boolean(report.error));
 
-      const recipients = await this.getRecipients(config);
+      if (!hasOrders && !hasErrors) {
+        return;
+      }
+
       const message = this.formatReports(reports, {
-        includeEmpty: true,
-        ttlMinutes: config.p2pOrderTtlMinutes,
+        includeEmpty: false,
+        ttlMinutes: setting.orderTtlMinutes,
       });
 
-      await Promise.all(
-        recipients.map((telegramId) =>
-          bot.telegram
-            .sendMessage(telegramId, message, {
-              parse_mode: "HTML",
-              ...this.keyboard(config),
-            })
-            .catch((error) =>
-              console.error("[telegram-p2p-orders] notify failed", {
-                botId: config.id,
-                telegramId,
-                message: error instanceof Error ? error.message : String(error),
-              }),
-            ),
-        ),
-      );
+      await bot.telegram
+        .sendMessage(setting.chatId, message, { parse_mode: "HTML" })
+        .catch((error) =>
+          console.error("[telegram-p2p-orders] notify failed", {
+            botId: config.id,
+            telegramId,
+            chatId: setting.chatId,
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        );
     } finally {
-      this.runningChecks.delete(botId);
+      this.runningChecks.delete(checkKey);
     }
   }
 
@@ -214,68 +252,116 @@ export class TelegramP2pOrdersBotService {
     });
   }
 
-  private async rememberNotificationChat(config: TelegramBot, ctx: Context) {
-    if (!ctx.chat?.id) {
-      return null;
+  private startAdminTimer(
+    botId: string,
+    setting: P2pAdminNotificationSetting,
+    bot: Telegraf<Context>,
+  ) {
+    this.stopAdminTimer(botId, setting.telegramId);
+    const timer = setInterval(
+      () => void this.checkAndNotify(botId, setting.telegramId, bot),
+      this.getIntervalMs(setting.pollingIntervalMinutes),
+    );
+
+    this.timers.set(this.timerKey(botId, setting.telegramId), timer);
+    void this.checkAndNotify(botId, setting.telegramId, bot);
+  }
+
+  private stopAdminTimer(botId: string, telegramId: string) {
+    const key = this.timerKey(botId, telegramId);
+    const timer = this.timers.get(key);
+
+    if (timer) {
+      clearInterval(timer);
+      this.timers.delete(key);
+    }
+  }
+
+  private timerKey(botId: string, telegramId: string) {
+    return `${botId}:${telegramId}`;
+  }
+
+  private getIntervalMs(minutesValue: number) {
+    const minutes = Math.max(
+      1,
+      Math.floor(Number(minutesValue || 10)),
+    );
+
+    return minutes * 60 * 1000;
+  }
+
+  private getCurrentAdminSetting(config: TelegramBot, ctx: Context) {
+    const telegramId = this.getTelegramId(ctx);
+    const current = telegramId
+      ? this.getAdminSetting(config, telegramId)
+      : undefined;
+
+    return (
+      current || {
+        telegramId: telegramId || "",
+        chatId: ctx.chat?.id ? String(ctx.chat.id) : telegramId || "",
+        pollingEnabled: false,
+        pollingIntervalMinutes: config.p2pPollingIntervalMinutes || 10,
+        orderTtlMinutes: config.p2pOrderTtlMinutes || 15,
+      }
+    );
+  }
+
+  private getAdminSetting(config: TelegramBot, telegramId: string) {
+    return this.parseChannelConfigs(config.channelConfigs).p2pNotificationSettings.find(
+      (setting) => setting.telegramId === telegramId,
+    );
+  }
+
+  private async saveCurrentAdminSetting(
+    config: TelegramBot,
+    ctx: Context,
+    patch: Partial<
+      Pick<
+        P2pAdminNotificationSetting,
+        "pollingEnabled" | "pollingIntervalMinutes" | "orderTtlMinutes"
+      >
+    >,
+  ) {
+    const telegramId = this.getTelegramId(ctx);
+
+    if (!telegramId) {
+      return config;
     }
 
     const current = this.parseChannelConfigs(config.channelConfigs);
-    const chatId = String(ctx.chat.id);
-    const chatIds = Array.from(
-      new Set([...(current.p2pNotificationChatIds || []), chatId]),
+    const existing = current.p2pNotificationSettings.find(
+      (setting) => setting.telegramId === telegramId,
     );
+    const nextSetting: P2pAdminNotificationSetting = {
+      telegramId,
+      chatId: ctx.chat?.id ? String(ctx.chat.id) : existing?.chatId || telegramId,
+      pollingEnabled: existing?.pollingEnabled ?? false,
+      pollingIntervalMinutes:
+        existing?.pollingIntervalMinutes || config.p2pPollingIntervalMinutes || 10,
+      orderTtlMinutes: existing?.orderTtlMinutes || config.p2pOrderTtlMinutes || 15,
+      ...patch,
+    };
+    const p2pNotificationSettings = [
+      ...current.p2pNotificationSettings.filter(
+        (setting) => setting.telegramId !== telegramId,
+      ),
+      nextSetting,
+    ];
 
     return this.prisma.telegramBot.update({
       where: { id: config.id },
       data: {
         channelConfigs: {
-          ...current,
-          p2pNotificationChatIds: chatIds,
+          ...current.raw,
+          p2pNotificationSettings,
         },
       },
     });
   }
 
-  private async getRecipients(config: TelegramBot) {
-    const p2pChatIds = this.parseChannelConfigs(
-      config.channelConfigs,
-    ).p2pNotificationChatIds;
-
-    if (p2pChatIds?.length) {
-      return p2pChatIds;
-    }
-
-    if (config.adminChatId?.trim()) {
-      return [config.adminChatId.trim()];
-    }
-
-    const admins = await this.prisma.admin.findMany({
-      where: {
-        OR: [
-          { role: "SUPER_ADMIN" },
-          { id: { in: config.allowedAdminIds } },
-        ],
-        telegramId: { not: null },
-      },
-      select: { telegramId: true },
-    });
-
-    return [
-      ...new Set(
-        admins
-          .map((admin) => admin.telegramId)
-          .filter((telegramId): telegramId is string => Boolean(telegramId)),
-      ),
-    ];
-  }
-
-  private getIntervalMs(config: TelegramBot) {
-    const minutes = Math.max(
-      1,
-      Math.floor(Number(config.p2pPollingIntervalMinutes || 10)),
-    );
-
-    return minutes * 60 * 1000;
+  private getTelegramId(ctx: Context) {
+    return ctx.from?.id ? String(ctx.from.id) : "";
   }
 
   private formatReports(
@@ -333,34 +419,79 @@ export class TelegramP2pOrdersBotService {
       }
     }
 
-    if (totalOrders === 0 && !hasErrors && !options?.includeEmpty) {
-      lines.push("");
-      lines.push("Новых открытых ордеров нет.");
-    }
-
     return lines.join("\n");
   }
 
   private parseChannelConfigs(value: unknown): {
-    p2pNotificationChatIds?: string[];
+    raw: Record<string, unknown>;
+    p2pNotificationSettings: P2pAdminNotificationSetting[];
   } {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
-      return {};
+      return { raw: {}, p2pNotificationSettings: [] };
     }
 
     const source = value as Record<string, unknown>;
+    const settings = Array.isArray(source.p2pNotificationSettings)
+      ? source.p2pNotificationSettings
+      : [];
+    const p2pNotificationSettings = settings
+      .map((item) => this.normalizeAdminSetting(item))
+      .filter(
+        (setting): setting is P2pAdminNotificationSetting => Boolean(setting),
+      );
     const rawChatIds = Array.isArray(source.p2pNotificationChatIds)
       ? source.p2pNotificationChatIds
       : source.p2pNotificationChatId
         ? [source.p2pNotificationChatId]
         : [];
-    const p2pNotificationChatIds = rawChatIds
+    const legacySettings = rawChatIds
       .map((item) => String(item || "").trim())
-      .filter(Boolean);
+      .filter(Boolean)
+      .filter(
+        (chatId) =>
+          !p2pNotificationSettings.some(
+            (setting) => setting.telegramId === chatId,
+          ),
+      )
+      .map((chatId) => ({
+        telegramId: chatId,
+        chatId,
+        pollingEnabled: true,
+        pollingIntervalMinutes: 10,
+        orderTtlMinutes: 15,
+      }));
 
     return {
-      ...source,
-      p2pNotificationChatIds,
+      raw: source,
+      p2pNotificationSettings: [...p2pNotificationSettings, ...legacySettings],
+    };
+  }
+
+  private normalizeAdminSetting(value: unknown) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return null;
+    }
+
+    const source = value as Record<string, unknown>;
+    const telegramId = String(source.telegramId || "").trim();
+    const chatId = String(source.chatId || telegramId).trim();
+
+    if (!telegramId || !chatId) {
+      return null;
+    }
+
+    return {
+      telegramId,
+      chatId,
+      pollingEnabled: this.toBoolean(source.pollingEnabled),
+      pollingIntervalMinutes: Math.max(
+        1,
+        Math.floor(Number(source.pollingIntervalMinutes || 10)),
+      ),
+      orderTtlMinutes: Math.max(
+        1,
+        Math.floor(Number(source.orderTtlMinutes || 15)),
+      ),
     };
   }
 
@@ -389,6 +520,14 @@ export class TelegramP2pOrdersBotService {
       created: "создан",
       pending: "ожидает оплаты",
       pendingpayment: "ожидает оплаты",
+      trading: "в работе",
+      buyerpay: "оплачен",
+      buyerpaid: "оплачен",
+      buyerpayed: "оплачен",
+      distributing: "выдача крипты",
+      pendingrelease: "ожидает выдачи",
+      pendingappeal: "апелляция",
+      inappeal: "апелляция",
       unpaid: "открыт",
       waitpay: "ожидает оплаты",
       waitingpay: "ожидает оплаты",
@@ -471,6 +610,10 @@ export class TelegramP2pOrdersBotService {
     const minutes = Math.max(1, Math.floor(Number(value || 15)));
 
     return `${minutes} мин`;
+  }
+
+  private toBoolean(value: unknown) {
+    return value === true || value === "true" || value === "1" || value === 1;
   }
 
   private formatCounterparty(order: P2pOpenOrder) {

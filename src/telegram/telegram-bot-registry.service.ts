@@ -323,6 +323,9 @@ export class TelegramBotRegistryService
       bot.hears("Таймер P2P-ордера", (ctx) =>
         this.promptP2pOrderTtl(config, ctx),
       );
+      bot.hears("Интервал P2P", (ctx) =>
+        this.promptP2pPollingInterval(config, ctx),
+      );
       bot.action("p2p_orders:check", async (ctx) => {
         await this.answerCallbackQuerySafe(ctx, "Проверяю P2P-ордера…");
         await this.checkP2pOpenOrders(config, ctx);
@@ -334,6 +337,10 @@ export class TelegramBotRegistryService
       bot.action("p2p_orders:ttl", async (ctx) => {
         await this.answerCallbackQuerySafe(ctx);
         await this.promptP2pOrderTtl(config, ctx);
+      });
+      bot.action("p2p_orders:interval", async (ctx) => {
+        await this.answerCallbackQuerySafe(ctx);
+        await this.promptP2pPollingInterval(config, ctx);
       });
       bot.on("text", (ctx) => this.onText(config, ctx));
     }
@@ -582,8 +589,8 @@ export class TelegramBotRegistryService
       rows.push([
         "Проверить P2P",
         "Включить/отключить проверку",
-        "Таймер P2P-ордера",
       ]);
+      rows.push(["Интервал P2P", "Таймер P2P-ордера"]);
     }
 
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES) {
@@ -599,6 +606,26 @@ export class TelegramBotRegistryService
     const state = this.states.get(key);
     const value = (ctx.message as { text: string }).text.trim();
     if (value.startsWith("/")) return;
+
+    if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.P2P_OPEN_ORDERS) {
+      if (value === "Проверить P2P") {
+        await this.checkP2pOpenOrders(config, ctx);
+        return;
+      }
+      if (value === "Включить/отключить проверку") {
+        const bot = this.bots.get(config.id);
+        if (bot) await this.toggleP2pOpenOrders(config, ctx, bot);
+        return;
+      }
+      if (value === "Интервал P2P") {
+        await this.promptP2pPollingInterval(config, ctx);
+        return;
+      }
+      if (value === "Таймер P2P-ордера") {
+        await this.promptP2pOrderTtl(config, ctx);
+        return;
+      }
+    }
 
     if (value === "Отправить посты" && this.postBot.isPostingBot(config)) {
       await this.postBot.showPostMenu(config, ctx, this.postingRuntime(config));
@@ -623,6 +650,11 @@ export class TelegramBotRegistryService
 
     if (state?.step === "p2p_order_ttl") {
       await this.setP2pOrderTtl(config, ctx, key, value);
+      return;
+    }
+
+    if (state?.step === "p2p_polling_interval") {
+      await this.setP2pPollingInterval(config, ctx, key, value);
     }
   }
 
@@ -653,6 +685,14 @@ export class TelegramBotRegistryService
     await this.p2pOrdersBot.promptOrderTtl(config, ctx);
   }
 
+  private async promptP2pPollingInterval(config: TelegramBot, ctx: Context) {
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    this.states.set(this.stateKey(config, ctx.from.id), {
+      step: "p2p_polling_interval",
+    });
+    await this.p2pOrdersBot.promptPollingInterval(config, ctx);
+  }
+
   private async setP2pOrderTtl(
     config: TelegramBot,
     ctx: Context,
@@ -661,6 +701,18 @@ export class TelegramBotRegistryService
   ) {
     if (!ctx.from || !(await this.allowed(config, ctx))) return;
     await this.p2pOrdersBot.setOrderTtl(config, ctx, value);
+    this.states.delete(stateKey);
+  }
+
+  private async setP2pPollingInterval(
+    config: TelegramBot,
+    ctx: Context,
+    stateKey: string,
+    value: string,
+  ) {
+    if (!ctx.from || !(await this.allowed(config, ctx))) return;
+    const bot = this.bots.get(config.id);
+    await this.p2pOrdersBot.setPollingInterval(config, ctx, value, bot);
     this.states.delete(stateKey);
   }
 
@@ -724,6 +776,18 @@ export class TelegramBotRegistryService
       ...(dto.channelConfigs
         ? { channelConfigs: this.normalizeChannelConfigs(dto.channelConfigs) }
         : {}),
+      ...(dto.p2pNotificationSettings !== undefined
+        ? {
+            channelConfigs: {
+              ...this.normalizeChannelConfigObject(
+                (dto as { channelConfigs?: unknown }).channelConfigs,
+              ),
+              p2pNotificationSettings: this.normalizeP2pNotificationSettings(
+                dto.p2pNotificationSettings,
+              ),
+            },
+          }
+        : {}),
       ...(dto.p2pExchangeAccountIds
         ? {
             p2pExchangeAccountIds: dto.p2pExchangeAccountIds
@@ -765,6 +829,49 @@ export class TelegramBotRegistryService
       .filter((channel) => channel.title && channel.chatId);
   }
 
+  private normalizeChannelConfigObject(value: unknown) {
+    if (!value || Array.isArray(value) || typeof value !== "object") {
+      return {};
+    }
+
+    return value as Record<string, unknown>;
+  }
+
+  private normalizeP2pNotificationSettings(
+    settings?: Array<{
+      telegramId?: string;
+      chatId?: string;
+      pollingEnabled?: boolean;
+      pollingIntervalMinutes?: number;
+      orderTtlMinutes?: number;
+    }> | null,
+  ) {
+    if (!Array.isArray(settings)) {
+      return [];
+    }
+
+    return settings
+      .map((setting) => {
+        const telegramId = String(setting.telegramId || "").trim();
+        const chatId = String(setting.chatId || telegramId).trim();
+
+        return {
+          telegramId,
+          chatId,
+          pollingEnabled: Boolean(setting.pollingEnabled),
+          pollingIntervalMinutes: Math.max(
+            1,
+            Math.floor(Number(setting.pollingIntervalMinutes || 10)),
+          ),
+          orderTtlMinutes: Math.max(
+            1,
+            Math.floor(Number(setting.orderTtlMinutes || 15)),
+          ),
+        };
+      })
+      .filter((setting) => setting.telegramId && setting.chatId);
+  }
+
   private normalizeTelegramChannelId(value: unknown) {
     let channel = String(value || "").trim();
     if (!channel) return "";
@@ -804,8 +911,20 @@ export class TelegramBotRegistryService
   }
 
   private safe(item: TelegramBot) {
+    const channelConfigs =
+      item.channelConfigs &&
+      typeof item.channelConfigs === "object" &&
+      !Array.isArray(item.channelConfigs)
+        ? (item.channelConfigs as Record<string, unknown>)
+        : {};
+
     return {
       ...item,
+      p2pNotificationSettings: Array.isArray(
+        channelConfigs.p2pNotificationSettings,
+      )
+        ? channelConfigs.p2pNotificationSettings
+        : [],
       botToken: "",
       hasBotToken: true,
     };

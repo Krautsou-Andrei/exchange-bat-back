@@ -32,6 +32,16 @@ export class CreateTelegramBotDto {
   channelConfigs?: Array<{ title?: string; chatId?: string }>;
   @IsOptional()
   @IsArray()
+  @IsObject({ each: true })
+  p2pNotificationSettings?: Array<{
+    telegramId?: string;
+    chatId?: string;
+    pollingEnabled?: boolean;
+    pollingIntervalMinutes?: number;
+    orderTtlMinutes?: number;
+  }>;
+  @IsOptional()
+  @IsArray()
   @IsString({ each: true })
   p2pExchangeAccountIds?: string[];
   @IsOptional() @IsBoolean() p2pPollingEnabled?: boolean;
@@ -64,6 +74,16 @@ export class UpdateTelegramBotDto {
   @IsArray()
   @IsObject({ each: true })
   channelConfigs?: Array<{ title?: string; chatId?: string }>;
+  @IsOptional()
+  @IsArray()
+  @IsObject({ each: true })
+  p2pNotificationSettings?: Array<{
+    telegramId?: string;
+    chatId?: string;
+    pollingEnabled?: boolean;
+    pollingIntervalMinutes?: number;
+    orderTtlMinutes?: number;
+  }>;
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
