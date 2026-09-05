@@ -308,8 +308,11 @@ export class ExchangeApiAccountsService {
 
     const endpoint = this.resolveP2pOpenOrdersEndpoint(account, "");
     const response = await this.callConfiguredP2pEndpoint(account, endpoint);
+    const responseRecord: Record<string, any> = this.isRecord(response)
+      ? (response as Record<string, any>)
+      : {};
     const rows = this.extractP2pRows(
-      response.data || response.result || response,
+      responseRecord.data || responseRecord.result || response,
     );
 
     return {
