@@ -126,7 +126,7 @@ export class RubPaymentProviderService {
       rawBody,
       {
         headers: this.getNspkSignedHeaders(env, "POST", pathWithQuery, rawBody),
-        timeout: Number(process.env[ENV_KEYS.RUB_PAYMENT_TIMEOUT_MS] || 15000),
+        timeout: this.getPaymentTimeoutMs(),
       },
     );
 
@@ -175,9 +175,7 @@ export class RubPaymentProviderService {
             pathWithQuery,
             rawBody,
           ),
-          timeout: Number(
-            process.env[ENV_KEYS.RUB_PAYMENT_TIMEOUT_MS] || 15000,
-          ),
+          timeout: this.getPaymentTimeoutMs(),
         },
       );
 
@@ -223,9 +221,7 @@ export class RubPaymentProviderService {
               "x-api-key": env.apiKeyAuth,
               Authorization: `Basic ${auth}`,
             },
-            timeout: Number(
-              process.env[ENV_KEYS.RUB_PAYMENT_TIMEOUT_MS] || 15000,
-            ),
+            timeout: this.getPaymentTimeoutMs(),
           },
         );
 
@@ -292,9 +288,7 @@ export class RubPaymentProviderService {
             pathWithQuery,
             rawBody,
           ),
-          timeout: Number(
-            process.env[ENV_KEYS.RUB_PAYMENT_TIMEOUT_MS] || 15000,
-          ),
+          timeout: this.getPaymentTimeoutMs(),
         },
       );
 
@@ -342,6 +336,12 @@ export class RubPaymentProviderService {
       TIMESTAMP: timestamp,
       SIGNATURE: signature,
     };
+  }
+
+  private getPaymentTimeoutMs() {
+    const configured = Number(process.env[ENV_KEYS.RUB_PAYMENT_TIMEOUT_MS]);
+
+    return Number.isFinite(configured) && configured > 0 ? configured : 35000;
   }
 
   private getProviderErrorDetails(error: unknown) {
