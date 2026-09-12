@@ -112,6 +112,13 @@ export class NotificationService {
       });
     }
 
+    await this.sendQrStaffPaymentStatus(
+      exchange,
+      status,
+      messageAdmin,
+      exchangeRoute,
+    );
+
     if (exchangeRoute) {
       if (
         status === STATUS_EXCHANGE.IN_PROGRESS ||
@@ -139,6 +146,60 @@ export class NotificationService {
               "exchange",
             );
       await this.createUserSupportTopic(user, messageAdmin, keyboard);
+    }
+  }
+
+  /**
+   * QR exchanges are created by a specific manager. The admin forum topic
+   * remains the shared audit trail, while status changes are also delivered
+   * privately to that manager through the QR bot they used.
+   */
+  private async sendQrStaffPaymentStatus(
+    exchange: Exchange,
+    status: STATUS_EXCHANGE,
+    message: string,
+    route: Awaited<ReturnType<NotificationService["getBotExchangeRoute"]>>,
+  ) {
+    if (!exchange.qrBotStaffId) {
+      return;
+    }
+
+    const staff = await this.prisma.qrBotStaff.findUnique({
+      where: { id: exchange.qrBotStaffId },
+      select: { telegramId: true },
+    });
+    const telegramId = staff?.telegramId?.trim();
+
+    if (!telegramId) {
+      return;
+    }
+
+    let bot = route?.bot;
+    if (!bot && exchange.telegramBotId) {
+      const config = await this.prisma.telegramBot.findUnique({
+        where: { id: exchange.telegramBotId },
+        select: { botToken: true },
+      });
+      const token = config && this.secretCrypto.decrypt(config.botToken);
+      if (token) {
+        bot = new Telegraf(token);
+      }
+    }
+    if (!bot) {
+      return;
+    }
+
+    try {
+      await bot.telegram.sendMessage(telegramId, message, {
+        parse_mode: "HTML",
+      });
+    } catch (error) {
+      console.error("[notification] failed to send QR manager status", {
+        exchangeId: exchange.id,
+        qrBotStaffId: exchange.qrBotStaffId,
+        telegramId,
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 
