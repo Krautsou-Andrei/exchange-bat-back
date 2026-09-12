@@ -79,6 +79,9 @@ export class ExternalPaymentsService {
         rubPaymentTerminalKey: dto.rubPaymentTerminalKey
           ? this.secretCrypto.encrypt(dto.rubPaymentTerminalKey)
           : null,
+        rubPaymentRateSource: this.normalizeRubPaymentRateSource(
+          dto.rubPaymentRateSource,
+        ),
         rubPaymentCostPercent: dto.rubPaymentCostPercent ?? 0,
         rubPaymentMarginPercent: dto.rubPaymentMarginPercent ?? 0,
         isActive: dto.isActive ?? true,
@@ -126,6 +129,13 @@ export class ExternalPaymentsService {
           ? {
               rubPaymentTerminalKey: this.secretCrypto.encrypt(
                 dto.rubPaymentTerminalKey,
+              ),
+            }
+          : {}),
+        ...(dto.rubPaymentRateSource !== undefined
+          ? {
+              rubPaymentRateSource: this.normalizeRubPaymentRateSource(
+                dto.rubPaymentRateSource,
               ),
             }
           : {}),
@@ -404,6 +414,9 @@ export class ExternalPaymentsService {
 
     try {
       const user = await this.getOrCreateTechnicalUser(service.id);
+      const rateSource = this.normalizeRubPaymentRateSource(
+        service.rubPaymentRateSource,
+      );
       const payment = await this.exchangeService.createExternalRubQrPayment({
         userId: user.id,
         externalId: this.buildExternalOrderId(service.id, invoiceId),
@@ -411,7 +424,9 @@ export class ExternalPaymentsService {
         description:
           this.optionalString(body.description) || `Digiseller invoice ${invoiceId}`,
       }, {
-        rubPaymentEnv: this.getExternalRubPaymentEnv(service),
+        rubPaymentRateSource: rateSource,
+        rubPaymentEnv:
+          rateSource === "CBR" ? this.getExternalRubPaymentEnv(service) : undefined,
         externalPaymentServiceId: service.id,
         externalPaymentCostPercent: service.rubPaymentCostPercent,
         externalPaymentMarginPercent: service.rubPaymentMarginPercent,
@@ -523,6 +538,9 @@ export class ExternalPaymentsService {
         id: service.id,
         sellerId: service.sellerId,
         paymentMethodId: service.paymentMethodId,
+        rubPaymentRateSource: this.normalizeRubPaymentRateSource(
+          service.rubPaymentRateSource,
+        ),
         rubPaymentCostPercent: service.rubPaymentCostPercent,
         rubPaymentMarginPercent: service.rubPaymentMarginPercent,
       },
@@ -608,6 +626,9 @@ export class ExternalPaymentsService {
       service: {
         id: service.id,
         paymentMethodId: service.paymentMethodId,
+        rubPaymentRateSource: this.normalizeRubPaymentRateSource(
+          service.rubPaymentRateSource,
+        ),
         rubPaymentCostPercent: service.rubPaymentCostPercent,
         rubPaymentMarginPercent: service.rubPaymentMarginPercent,
       },
@@ -860,6 +881,9 @@ export class ExternalPaymentsService {
       service: {
         id: service.id,
         title: service.title,
+        rubPaymentRateSource: this.normalizeRubPaymentRateSource(
+          service.rubPaymentRateSource,
+        ),
         rubPaymentCostPercent: service.rubPaymentCostPercent,
         rubPaymentMarginPercent: service.rubPaymentMarginPercent,
       },
@@ -1427,6 +1451,10 @@ export class ExternalPaymentsService {
         : `${publicApiUrl}/api/external-payments/digiseller/${service.id}/status`,
       digisellerStatusCallbackUrl: "https://oplata.info/callback/api",
     };
+  }
+
+  private normalizeRubPaymentRateSource(value: unknown): "CBR" | "RAPIRA" {
+    return String(value || "").toUpperCase() === "RAPIRA" ? "RAPIRA" : "CBR";
   }
 
   private getExternalRubPaymentEnv(service: {

@@ -128,6 +128,7 @@ model ExternalPaymentService {
   rubPaymentApiKeyAuth    String?
   rubPaymentTerminalName  String?
   rubPaymentTerminalKey   String?
+  rubPaymentRateSource    String                        @default("CBR")
   rubPaymentCostPercent   Float                         @default(0)
   rubPaymentMarginPercent Float                         @default(0)
   isActive                Boolean                       @default(true)

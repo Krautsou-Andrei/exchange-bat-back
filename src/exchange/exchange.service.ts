@@ -1204,26 +1204,18 @@ export class ExchangeService {
       where: { id: exchangeId },
       include: { user: true },
     });
-    const hasCustomRubPaymentEnv = Boolean(deliveryOptions?.rubPaymentEnv);
-    const rateSource = hasCustomRubPaymentEnv
-      ? "CBR"
-      : deliveryOptions?.rubPaymentRateSource ||
-        (await this.rubPaymentProvider.resolveRubPaymentRateSource());
-    const callbackUrl = hasCustomRubPaymentEnv
+    const rateSource =
+      deliveryOptions?.rubPaymentRateSource ||
+      (await this.rubPaymentProvider.resolveRubPaymentRateSource());
+    const useCustomRubPaymentEnv =
+      Boolean(deliveryOptions?.rubPaymentEnv) && rateSource === "CBR";
+    const callbackUrl = useCustomRubPaymentEnv
       ? this.rubPaymentProvider.getSbpBusinessCallbackUrl()
       : await this.rubPaymentProvider.getCallbackUrl(rateSource);
     const providerName =
-      !hasCustomRubPaymentEnv && rateSource === "RAPIRA"
+      rateSource === "RAPIRA"
         ? PAYMENT_PROVIDERS.RUB_NSPK
         : PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
-
-    console.info("[rub-payment] QR API selected", {
-      exchangeId,
-      paymentId,
-      rateSource,
-      provider: providerName,
-      externalPaymentServiceId: deliveryOptions?.externalPaymentServiceId,
-    });
 
     let providerPayment: Awaited<
       ReturnType<RubPaymentProviderService["createPayment"]>
@@ -1235,7 +1227,9 @@ export class ExchangeService {
         amount,
         callbackUrl,
         rateSource,
-        rubPaymentEnv: deliveryOptions?.rubPaymentEnv,
+        rubPaymentEnv: useCustomRubPaymentEnv
+          ? deliveryOptions?.rubPaymentEnv
+          : undefined,
       });
     } catch (error) {
       await this.markPaymentInitErrorSafe(exchangeId, paymentId, error);
