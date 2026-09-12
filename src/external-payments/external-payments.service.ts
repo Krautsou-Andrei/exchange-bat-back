@@ -24,6 +24,8 @@ import {
   verifyDigisellerSignature,
 } from "./lib/digiseller-signature";
 
+export type ExternalRubPaymentRateSource = "CBR" | "RAPIRA";
+
 @Injectable()
 export class ExternalPaymentsService {
   constructor(
@@ -57,6 +59,25 @@ export class ExternalPaymentsService {
     }
 
     return this.maskService(service);
+  }
+
+  /**
+   * Changes the RUB payment provider/rate source for all active external
+   * payment services. This is intentionally a single operation so the
+   * Telegram admin bot can switch the source without exposing provider
+   * credentials or requiring a separate admin-panel session.
+   */
+  async updateRubPaymentRateSource(source: ExternalRubPaymentRateSource) {
+    const normalized = source === "RAPIRA" ? "RAPIRA" : "CBR";
+    const result = await this.prisma.externalPaymentService.updateMany({
+      where: { isActive: true },
+      data: { rubPaymentRateSource: normalized },
+    });
+
+    return {
+      source: normalized as ExternalRubPaymentRateSource,
+      updated: result.count,
+    };
   }
 
   async create(dto: CreateExternalPaymentServiceDto) {

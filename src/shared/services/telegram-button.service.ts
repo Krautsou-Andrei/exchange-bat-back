@@ -517,6 +517,16 @@ export class TelegramButtonService {
         },
       ],
       [
+        {
+          text: "RUB-платежи: ЦБ",
+          callback_data: "admin_rates:payment-source:CBR",
+        },
+        {
+          text: "RUB-платежи: Rapira",
+          callback_data: "admin_rates:payment-source:RAPIRA",
+        },
+      ],
+      [
         await this.getCallbackButton(
           "ADMIN_RATE_CBR_COST",
           "admin_rates:edit:cbrCostMarkupPercent",

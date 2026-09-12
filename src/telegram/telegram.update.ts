@@ -27,6 +27,7 @@ import {
   RatePercentSetting,
   RubUsdtRateSource,
 } from "src/rates/rate-auto-update.service";
+import { ExternalRubPaymentRateSource } from "src/external-payments/external-payments.service";
 import { RatesService } from "src/rates/rates.service";
 import {
   DEFAULT_ABOUT_LABEL,
@@ -1568,6 +1569,24 @@ export class TelegramUpdate implements OnModuleInit {
     ) as RubUsdtRateSource;
 
     await this.telegramRateControl.updatePairSource(
+      ctx,
+      source,
+      ctx.from
+        ? await this.getTelegramLanguage(ctx.from.id.toString())
+        : "ru",
+    );
+  }
+
+  @Action(new RegExp("^admin_rates:payment-source:(CBR|RAPIRA)$"))
+  async adminRatesPaymentSource(@Ctx() ctx: Context) {
+    const data =
+      (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
+    const source = data.replace(
+      "admin_rates:payment-source:",
+      "",
+    ) as ExternalRubPaymentRateSource;
+
+    await this.telegramRateControl.updatePaymentSource(
       ctx,
       source,
       ctx.from

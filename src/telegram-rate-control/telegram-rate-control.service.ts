@@ -4,6 +4,10 @@ import { Context } from "telegraf";
 
 import { AuthService } from "src/auth/auth.service";
 import {
+  ExternalPaymentsService,
+  ExternalRubPaymentRateSource,
+} from "src/external-payments/external-payments.service";
+import {
   RateAutoUpdateService,
   RateCalculationSettings,
   RatePercentSetting,
@@ -66,6 +70,7 @@ export class TelegramRateControlService {
     private readonly ratesService: RatesService,
     private readonly rateAutoUpdateService: RateAutoUpdateService,
     private readonly telegramButtonService: TelegramButtonService,
+    private readonly externalPaymentsService: ExternalPaymentsService,
   ) {}
 
   async canEditByTelegramId(telegramId: string) {
@@ -378,6 +383,53 @@ export class TelegramRateControlService {
       await this.sendOrEditRateMessage(
         ctx,
         `Не удалось переключить источник курса пары RUB↔USD: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        {
+          inlineKeyboard: this.withBackButton(
+            await this.telegramButtonService.adminRateSettingsMenu(language),
+            "admin_rates:formulas",
+          ),
+        },
+        store,
+      );
+    }
+  }
+
+  async updatePaymentSource(
+    ctx: Context,
+    source: ExternalRubPaymentRateSource,
+    language = "ru",
+    store?: TelegramRateControlStateStore,
+  ) {
+    if (!(await this.canEdit(ctx))) return;
+    await this.answerCallbackQuerySafe(ctx);
+
+    try {
+      const result =
+        await this.externalPaymentsService.updateRubPaymentRateSource(source);
+      await this.sendOrEditRateMessage(
+        ctx,
+        [
+          "<b>Источник RUB-платежей переключён</b>",
+          `Источник: <code>${result.source === "RAPIRA" ? "Rapira" : "ЦБ"}</code>`,
+          `Активных внешних сервисов обновлено: <code>${
+            result.updated
+          }</code>`,
+        ].join("\n"),
+        {
+          parse_mode: "HTML",
+          inlineKeyboard: this.withBackButton(
+            await this.telegramButtonService.adminRateSettingsMenu(language),
+            "admin_rates:formulas",
+          ),
+        },
+        store,
+      );
+    } catch (error) {
+      await this.sendOrEditRateMessage(
+        ctx,
+        `Не удалось переключить источник RUB-платежей: ${
           error instanceof Error ? error.message : String(error)
         }`,
         {
