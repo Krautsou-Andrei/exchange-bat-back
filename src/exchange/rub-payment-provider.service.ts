@@ -347,7 +347,12 @@ export class RubPaymentProviderService {
         ? axiosError.response.data.failures
         : [];
       const firstFailure = failures[0];
+      const responseText =
+        typeof axiosError.response?.data === "string"
+          ? axiosError.response.data.trim()
+          : "";
       const responseMessage =
+        responseText ||
         this.valueToString(axiosError.response?.data?.message) ||
         this.valueToString(axiosError.response?.data?.error) ||
         this.valueToString(firstFailure?.description) ||
@@ -391,9 +396,16 @@ export class RubPaymentProviderService {
   }
 
   private normalizeSbpBusinessResponse(
-    response: Record<string, unknown>,
+    response: Record<string, unknown> | string,
     setCookie?: string[] | string,
   ): RubPaymentProviderResponse {
+    if (typeof response === "string") {
+      const message = response.trim();
+      throw new BadRequestException(
+        message ? `RUB payment provider rejected the request: ${message}` :
+          "RUB payment provider returned an empty response",
+      );
+    }
     const data = this.getObject(response, "data") || response;
     const paymentUrl = this.firstString(data, ["url_pay", "url_pay2"]);
     const qrUrl = this.firstString(data, ["qr", "qr2"]);
