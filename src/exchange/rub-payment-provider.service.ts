@@ -234,6 +234,11 @@ export class RubPaymentProviderService {
           response.headers["set-cookie"],
         );
       } catch (error) {
+        // Provider validation/rejection (for example "Error 002") is a
+        // client/provider error and must not be disguised as HTTP 503.
+        if (error instanceof HttpException) {
+          throw error;
+        }
         const details = this.getProviderErrorDetails(error);
         const canRetry =
           attempt < maxAttempts &&
@@ -295,6 +300,9 @@ export class RubPaymentProviderService {
 
       return this.normalizeNspkResponse(response.data, env.name, body);
     } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
       const details = this.getProviderErrorDetails(error);
       console.error("[rub-payment:nspk] create payment failed", {
         ...details,
