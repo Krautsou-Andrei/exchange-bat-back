@@ -1,6 +1,7 @@
 /* eslint-disable no-console */
 import {
   BadRequestException,
+  HttpException,
   Injectable,
   ServiceUnavailableException,
 } from "@nestjs/common";
