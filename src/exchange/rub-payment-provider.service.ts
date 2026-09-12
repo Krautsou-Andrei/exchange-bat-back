@@ -338,23 +338,30 @@ export class RubPaymentProviderService {
 
   private getProviderErrorDetails(error: unknown) {
     if (axios.isAxiosError(error)) {
-      const axiosError = error as AxiosError<{
-        message?: unknown;
-        error?: unknown;
-        failures?: Array<{ id?: unknown; description?: unknown }>;
-      }>;
-      const failures = Array.isArray(axiosError.response?.data?.failures)
-        ? axiosError.response.data.failures
+      const axiosError = error as AxiosError<unknown>;
+      const responseData = axiosError.response?.data;
+      const responseObject =
+        responseData &&
+        typeof responseData === "object" &&
+        !Array.isArray(responseData)
+          ? (responseData as {
+              message?: unknown;
+              error?: unknown;
+              failures?: Array<{ id?: unknown; description?: unknown }>;
+            })
+          : undefined;
+      const failures = Array.isArray(responseObject?.failures)
+        ? responseObject.failures
         : [];
       const firstFailure = failures[0];
       const responseText =
-        typeof axiosError.response?.data === "string"
-          ? axiosError.response.data.trim()
+        typeof responseData === "string"
+          ? responseData.trim()
           : "";
       const responseMessage =
         responseText ||
-        this.valueToString(axiosError.response?.data?.message) ||
-        this.valueToString(axiosError.response?.data?.error) ||
+        this.valueToString(responseObject?.message) ||
+        this.valueToString(responseObject?.error) ||
         this.valueToString(firstFailure?.description) ||
         this.valueToString(firstFailure?.id);
 
