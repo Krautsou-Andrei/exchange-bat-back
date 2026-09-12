@@ -94,6 +94,20 @@ export class ExternalPaymentsController {
   }
 
   @PublicRoute()
+  @Post("/digiseller/:serviceId/standalone/:invoiceRecordId/provider/create")
+  createDigisellerStandaloneProvider(
+    @Param("serviceId") serviceId: string,
+    @Param("invoiceRecordId") invoiceRecordId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.externalPaymentsService.createDigisellerStandaloneProvider(
+      serviceId,
+      invoiceRecordId,
+      body,
+    );
+  }
+
+  @PublicRoute()
   @Post("/digiseller/:serviceId/standalone/callback")
   handleDigisellerStandaloneCallback(
     @Param("serviceId") serviceId: string,
@@ -134,6 +148,20 @@ export class ExternalPaymentsController {
     @Req() request: Request,
   ) {
     return this.externalPaymentsService.updateApiStandaloneProvider(
+      invoiceRecordId,
+      body,
+      request,
+    );
+  }
+
+  @PublicRoute()
+  @Post("/api/standalone/:invoiceRecordId/provider/create")
+  createApiStandaloneProvider(
+    @Param("invoiceRecordId") invoiceRecordId: string,
+    @Body() body: Record<string, unknown>,
+    @Req() request: Request,
+  ) {
+    return this.externalPaymentsService.createApiStandaloneProvider(
       invoiceRecordId,
       body,
       request,

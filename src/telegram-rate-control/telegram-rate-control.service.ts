@@ -412,7 +412,7 @@ export class TelegramRateControlService {
         ctx,
         [
           "<b>Источник RUB-платежей переключён</b>",
-          `Источник: <code>${result.source === "RAPIRA" ? "Rapira" : "ЦБ"}</code>`,
+          `Источник: <code>${result.source === "RAPIRA" ? "Rapira" : "SBP"}</code>`,
           `Активных внешних сервисов обновлено: <code>${
             result.updated
           }</code>`,

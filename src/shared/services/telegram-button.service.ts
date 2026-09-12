@@ -518,7 +518,7 @@ export class TelegramButtonService {
       ],
       [
         {
-          text: "RUB-платежи: ЦБ",
+          text: "RUB-платежи: SBP",
           callback_data: "admin_rates:payment-source:CBR",
         },
         {

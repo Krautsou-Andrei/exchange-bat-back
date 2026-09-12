@@ -1209,9 +1209,14 @@ export class ExchangeService {
       (await this.rubPaymentProvider.resolveRubPaymentRateSource());
     const useCustomRubPaymentEnv =
       Boolean(deliveryOptions?.rubPaymentEnv) && rateSource === "CBR";
-    const callbackUrl = useCustomRubPaymentEnv
-      ? this.rubPaymentProvider.getSbpBusinessCallbackUrl()
-      : await this.rubPaymentProvider.getCallbackUrl(rateSource);
+    const useExternalSbpPaymentEnv =
+      Boolean(deliveryOptions?.externalPaymentServiceId) &&
+      rateSource === "CBR";
+    const callbackUrl = useExternalSbpPaymentEnv
+      ? this.rubPaymentProvider.getExternalSbpBusinessCallbackUrl()
+      : useCustomRubPaymentEnv
+        ? this.rubPaymentProvider.getSbpBusinessCallbackUrl()
+        : await this.rubPaymentProvider.getCallbackUrl(rateSource);
     const providerName =
       rateSource === "RAPIRA"
         ? PAYMENT_PROVIDERS.RUB_NSPK
@@ -1227,9 +1232,11 @@ export class ExchangeService {
         amount,
         callbackUrl,
         rateSource,
-        rubPaymentEnv: useCustomRubPaymentEnv
-          ? deliveryOptions?.rubPaymentEnv
-          : undefined,
+        rubPaymentEnv: useExternalSbpPaymentEnv
+          ? this.rubPaymentProvider.getExternalSbpBusinessEnv()
+          : useCustomRubPaymentEnv
+            ? deliveryOptions?.rubPaymentEnv
+            : undefined,
       });
     } catch (error) {
       await this.markPaymentInitErrorSafe(exchangeId, paymentId, error);

@@ -446,8 +446,6 @@ export class ExternalPaymentsService {
           this.optionalString(body.description) || `Digiseller invoice ${invoiceId}`,
       }, {
         rubPaymentRateSource: rateSource,
-        rubPaymentEnv:
-          rateSource === "CBR" ? this.getExternalRubPaymentEnv(service) : undefined,
         externalPaymentServiceId: service.id,
         externalPaymentCostPercent: service.rubPaymentCostPercent,
         externalPaymentMarginPercent: service.rubPaymentMarginPercent,
@@ -710,6 +708,30 @@ export class ExternalPaymentsService {
     return { data: updated };
   }
 
+  async createDigisellerStandaloneProvider(
+    serviceId: string,
+    invoiceRecordId: string,
+    payload: Record<string, unknown>,
+  ) {
+    const service = await this.prisma.externalPaymentService.findUnique({
+      where: { id: serviceId },
+    });
+    const invoice = await this.prisma.externalPaymentInvoice.findFirst({
+      where: { id: invoiceRecordId, serviceId },
+    });
+    if (!service || !invoice) {
+      throw new NotFoundException("External payment invoice was not found");
+    }
+    const secret = this.secretCrypto.decrypt(service.secret)!;
+    this.assertStandaloneToken(
+      secret,
+      invoice.id,
+      invoice.invoiceId,
+      this.optionalString(payload.token),
+    );
+    return this.createStandaloneProvider(invoice, service, "digiseller");
+  }
+
   async handleDigisellerStandaloneCallback(
     serviceId: string,
     payload: Record<string, unknown>,
@@ -969,6 +991,97 @@ export class ExternalPaymentsService {
       },
     });
 
+    return { data: updated };
+  }
+
+  async createApiStandaloneProvider(
+    invoiceRecordId: string,
+    payload: Record<string, unknown>,
+    request: Request,
+  ) {
+    this.assertStandaloneGatewaySecret(request);
+    const invoice = await this.prisma.externalPaymentInvoice.findUnique({
+      where: { id: invoiceRecordId },
+      include: { service: true, partner: true },
+    });
+    if (!invoice || invoice.service.type !== "API") {
+      throw new NotFoundException("External payment invoice was not found");
+    }
+    const secret = this.secretCrypto.decrypt(invoice.partner?.secret || invoice.service.secret)!;
+    this.assertStandaloneToken(
+      secret,
+      invoice.id,
+      invoice.invoiceId,
+      this.optionalString(payload.token),
+    );
+    return this.createStandaloneProvider(invoice, invoice.service, "api");
+  }
+
+  private async createStandaloneProvider(
+    invoice: {
+      id: string;
+      invoiceId: string;
+      amount: number;
+      currency: string;
+      description: string | null;
+      standaloneExternalId: string | null;
+      paymentId?: string | null;
+      paymentUrl?: string | null;
+      qrUrl?: string | null;
+    },
+    service: {
+      id: string;
+      rubPaymentRateSource: string;
+      rubPaymentCostPercent: number;
+      rubPaymentMarginPercent: number;
+    },
+    kind: "digiseller" | "api",
+  ) {
+    if (invoice.paymentId && (invoice.paymentUrl || invoice.qrUrl)) {
+      return { data: invoice };
+    }
+    if (invoice.currency.toUpperCase() !== CURRENCIES.RUB) {
+      throw new BadRequestException("Only RUB payments are supported");
+    }
+    const user = await this.getOrCreateTechnicalUser(service.id, kind);
+    const externalId =
+      invoice.standaloneExternalId ||
+      (kind === "api"
+        ? this.buildApiExternalOrderId(service.id, invoice.invoiceId)
+        : this.buildExternalOrderId(service.id, invoice.invoiceId));
+    const payment = await this.exchangeService.createExternalRubQrPayment(
+      {
+        userId: user.id,
+        externalId,
+        amount: invoice.amount,
+        description: invoice.description || undefined,
+      },
+      {
+        rubPaymentRateSource: this.normalizeRubPaymentRateSource(
+          service.rubPaymentRateSource,
+        ),
+        externalPaymentServiceId: service.id,
+        externalPaymentCostPercent: service.rubPaymentCostPercent,
+        externalPaymentMarginPercent: service.rubPaymentMarginPercent,
+      },
+    );
+    const data = payment.data as Record<string, any>;
+    const providerPayment = data.payment || {};
+    const updated = await this.prisma.externalPaymentInvoice.update({
+      where: { id: invoice.id },
+      data: {
+        exchangeId: data.id,
+        paymentId: providerPayment.id,
+        standaloneExternalId: externalId,
+        providerPaymentId:
+          data.providerPaymentId || providerPayment.providerPaymentId,
+        paymentUrl: data.paymentUrl || providerPayment.paymentUrl,
+        qrUrl: data.qrUrl || providerPayment.qrUrl,
+        providerStatus: "wait",
+        providerPayload: this.toJson(data),
+        status: EXTERNAL_PAYMENT_STATUS.WAIT,
+      },
+    });
     return { data: updated };
   }
 
@@ -1419,8 +1532,11 @@ export class ExternalPaymentsService {
     return response.status(200).send("OK");
   }
 
-  private async getOrCreateTechnicalUser(serviceId: string) {
-    const accountId = `external:digiseller:${serviceId}`;
+  private async getOrCreateTechnicalUser(
+    serviceId: string,
+    kind: "digiseller" | "api" = "digiseller",
+  ) {
+    const accountId = `external:${kind}:${serviceId}`;
 
     const existing = await this.prisma.user.findFirst({
       where: { accountId },
@@ -1433,8 +1549,8 @@ export class ExternalPaymentsService {
     return this.prisma.user.create({
       data: {
         accountId,
-        username: `digiseller_${serviceId.slice(0, 8)}`,
-        firstName: "Digiseller",
+        username: `${kind}_${serviceId.slice(0, 8)}`,
+        firstName: kind === "api" ? "API" : "Digiseller",
         lastName: "External payment",
       },
     });
@@ -1476,30 +1592,6 @@ export class ExternalPaymentsService {
 
   private normalizeRubPaymentRateSource(value: unknown): "CBR" | "RAPIRA" {
     return String(value || "").toUpperCase() === "RAPIRA" ? "RAPIRA" : "CBR";
-  }
-
-  private getExternalRubPaymentEnv(service: {
-    rubPaymentApiUrl?: string | null;
-    rubPaymentApiKeyAuth?: string | null;
-    rubPaymentTerminalName?: string | null;
-    rubPaymentTerminalKey?: string | null;
-  }) {
-    const apiUrl = service.rubPaymentApiUrl?.trim();
-    const apiKeyAuth = service.rubPaymentApiKeyAuth
-      ? this.secretCrypto.decrypt(service.rubPaymentApiKeyAuth)?.trim()
-      : "";
-    const terminalName = service.rubPaymentTerminalName?.trim();
-    const terminalKey = service.rubPaymentTerminalKey
-      ? this.secretCrypto.decrypt(service.rubPaymentTerminalKey)?.trim()
-      : "";
-
-    if (!apiUrl || !apiKeyAuth || !terminalName || !terminalKey) {
-      throw new BadRequestException(
-        "External payment RUB payment API settings are not configured",
-      );
-    }
-
-    return { apiUrl, apiKeyAuth, terminalName, terminalKey };
   }
 
   private buildInvoiceQuery(query: Record<string, unknown>) {

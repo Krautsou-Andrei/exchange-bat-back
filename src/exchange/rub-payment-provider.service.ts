@@ -556,6 +556,39 @@ export class RubPaymentProviderService {
     );
   }
 
+  getExternalSbpBusinessCallbackUrl() {
+    const callbackUrl =
+      process.env[ENV_KEYS.EXTERNAL_RUB_PAYMENT_CALLBACK_URL]?.trim() ||
+      this.getSbpBusinessCallbackUrl();
+
+    if (!/^https?:\/\//i.test(callbackUrl)) {
+      throw new BadRequestException(
+        "External RUB payment callback url must be an absolute HTTP(S) URL",
+      );
+    }
+
+    return callbackUrl;
+  }
+
+  getExternalSbpBusinessEnv(): RubPaymentEnv {
+    const apiUrl =
+      process.env[ENV_KEYS.EXTERNAL_RUB_PAYMENT_API_URL]?.trim();
+    const apiKeyAuth =
+      process.env[ENV_KEYS.EXTERNAL_RUB_PAYMENT_API_KEY_AUTH]?.trim();
+    const terminalName =
+      process.env[ENV_KEYS.EXTERNAL_RUB_PAYMENT_TERMINAL_NAME]?.trim();
+    const terminalKey =
+      process.env[ENV_KEYS.EXTERNAL_RUB_PAYMENT_TERMINAL_KEY]?.trim();
+
+    if (!apiUrl || !apiKeyAuth || !terminalName || !terminalKey) {
+      throw new BadRequestException(
+        "External SBP payment env is not configured",
+      );
+    }
+
+    return { apiUrl, apiKeyAuth, terminalName, terminalKey };
+  }
+
   private getNspkEnv(): NspkPaymentEnv {
     const apiUrl =
       process.env[ENV_KEYS.NSPK_PAYMENT_API_URL]?.trim() ||
