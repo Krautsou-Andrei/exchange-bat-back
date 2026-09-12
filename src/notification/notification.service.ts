@@ -113,7 +113,7 @@ export class NotificationService {
     }
 
     await this.sendQrStaffPaymentStatus(
-      exchange,
+      payment.exchange,
       status,
       messageAdmin,
       exchangeRoute,
@@ -155,12 +155,12 @@ export class NotificationService {
    * privately to that manager through the QR bot they used.
    */
   private async sendQrStaffPaymentStatus(
-    exchange: Exchange,
+    exchange: Exchange | null,
     status: STATUS_EXCHANGE,
     message: string,
     route: Awaited<ReturnType<NotificationService["getBotExchangeRoute"]>>,
   ) {
-    if (!exchange.qrBotStaffId) {
+    if (!exchange?.qrBotStaffId) {
       return;
     }
 

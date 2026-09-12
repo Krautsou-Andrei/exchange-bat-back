@@ -1096,6 +1096,26 @@ export class TelegramQrBotService {
       await ctx.replyWithPhoto(qrFile, {
         caption: qrCaption,
       });
+      // A manager may create a QR from a group. Keep the group/admin topic
+      // informed, but also deliver the exact QR to the manager's private chat.
+      const managerTelegramId = state.creatorStaffId
+        ? String(ctx.from?.id || "")
+        : "";
+      if (
+        managerTelegramId &&
+        String(ctx.chat?.id || "") !== managerTelegramId
+      ) {
+        await ctx.telegram
+          .sendPhoto(managerTelegramId, qrFile, {
+            caption: qrCaption,
+          })
+          .catch((notificationError) =>
+            console.error(
+              `[telegram:${config.botUsername}] manager QR notification failed`,
+              notificationError,
+            ),
+          );
+      }
       await ctx.telegram.sendPhoto(notificationRoute.chatId, qrFile, {
         message_thread_id: notificationRoute.threadId,
         caption: qrCaption,
