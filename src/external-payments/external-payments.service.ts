@@ -1673,10 +1673,10 @@ export class ExternalPaymentsService {
         (service as { rubPaymentTerminalKey?: string | null }).rubPaymentTerminalKey,
       ),
       paymentUrl: isApiService
-        ? `${publicApiUrl}/api/external-payments/api/standalone/init`
+        ? `${publicApiUrl}/api/partner/payments`
         : `${publicApiUrl}/api/external-payments/digiseller/${service.id}/init`,
       paymentStatusUrl: isApiService
-        ? `${publicApiUrl}/api/external-payments/api/standalone/status`
+        ? `${publicApiUrl}/api/partner/payments/{external_id}`
         : `${publicApiUrl}/api/external-payments/digiseller/${service.id}/status`,
       digisellerStatusCallbackUrl: "https://oplata.info/callback/api",
     };
