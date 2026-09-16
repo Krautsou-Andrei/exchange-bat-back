@@ -15,7 +15,7 @@ import { UserService } from "./user/user.service";
 import { AdminService } from "./admin/admin.service";
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   app.setGlobalPrefix("api");
   app.enableCors({
     origin: "*",

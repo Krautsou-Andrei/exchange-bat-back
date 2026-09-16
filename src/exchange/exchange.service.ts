@@ -36,6 +36,7 @@ import {
 
 type PaymentCallbackBody = Record<string, unknown>;
 type ExchangeDeliveryOptions = {
+  paymentMethod?: string;
   suppressNotifications?: boolean;
   telegramBotId?: string;
   qrBotStaffId?: string;
@@ -337,7 +338,7 @@ export class ExchangeService {
           fromAmount: amount,
           toAmount: amount,
           rate: "1",
-          paymentMethod: "DIGISELLER",
+          paymentMethod: deliveryOptions.paymentMethod || "DIGISELLER",
           statusPayment: STATUS_EXCHANGE.IN_PROGRESS,
         },
       });

@@ -209,7 +209,7 @@ export class ExternalPaymentsService {
   }
 
   async createPartner(dto: CreateExternalPaymentPartnerDto) {
-    await this.assertExternalPaymentServiceExists(dto.serviceId);
+    await this.assertApiExternalPaymentServiceExists(dto.serviceId);
     const partner = await this.prisma.externalPaymentPartner.create({
       data: {
         serviceId: dto.serviceId,
@@ -235,7 +235,7 @@ export class ExternalPaymentsService {
     }
 
     if (dto.serviceId) {
-      await this.assertExternalPaymentServiceExists(dto.serviceId);
+      await this.assertApiExternalPaymentServiceExists(dto.serviceId);
     }
 
     const partner = await this.prisma.externalPaymentPartner.update({
@@ -802,6 +802,96 @@ export class ExternalPaymentsService {
     return { data: updated };
   }
 
+  async createPartnerPayment(
+    body: Record<string, unknown>,
+    headers: Record<string, string | string[] | undefined>,
+    request: Request,
+  ) {
+    const auth = await this.authenticatePartnerRequest(headers, request, true);
+    const amount = Number(String(body.amount ?? "").replace(",", "."));
+    const currency = (
+      this.optionalString(body.currency) || CURRENCIES.RUB
+    ).toUpperCase();
+    const externalId = this.requiredString(
+      body.external_id ?? body.externalId,
+      "external_id",
+    );
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException("Invalid amount");
+    }
+
+    if (currency !== CURRENCIES.RUB) {
+      throw new BadRequestException("Only RUB payments are supported");
+    }
+
+    const existing = await this.prisma.externalPaymentInvoice.findFirst({
+      where: { partnerId: auth.partner.id, invoiceId: auth.idempotencyKey },
+    });
+    const invoice =
+      existing ||
+      (await this.prisma.externalPaymentInvoice.create({
+        data: {
+          serviceId: auth.partner.service.id,
+          partnerId: auth.partner.id,
+          invoiceId: auth.idempotencyKey,
+          amount,
+          currency,
+          standaloneExternalId: externalId,
+          description: this.optionalString(body.description),
+          email: this.optionalString(body.email),
+          lang: this.optionalString(body.lang),
+          returnUrl: this.getSafeHttpUrl(this.optionalString(body.return_url)),
+          rawInitPayload: this.toJson(body),
+        },
+      }));
+
+    if (invoice.paymentId && (invoice.paymentUrl || invoice.qrUrl)) {
+      return { data: this.toApiInvoiceResponse(invoice) };
+    }
+
+    try {
+      const created = await this.createStandaloneProvider(
+        invoice,
+        auth.partner.service,
+        "api",
+      );
+
+      return { data: this.toApiInvoiceResponse(created.data) };
+    } catch (error) {
+      await this.prisma.externalPaymentInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          status: EXTERNAL_PAYMENT_STATUS.ERROR,
+          lastStatusSendError:
+            error instanceof Error ? error.message : String(error),
+        },
+      });
+
+      throw error;
+    }
+  }
+
+  async getPartnerPayment(
+    externalId: string,
+    headers: Record<string, string | string[] | undefined>,
+    request: Request,
+  ) {
+    const auth = await this.authenticatePartnerRequest(headers, request, false);
+    const invoice = await this.prisma.externalPaymentInvoice.findFirst({
+      where: {
+        partnerId: auth.partner.id,
+        standaloneExternalId: externalId,
+      },
+    });
+
+    if (!invoice) {
+      throw new NotFoundException("Payment was not found");
+    }
+
+    return { data: this.toApiInvoiceResponse(invoice) };
+  }
+
   async initializeApiStandalonePayment(
     payload: Record<string, unknown>,
     request: Request,
@@ -1023,6 +1113,7 @@ export class ExternalPaymentsService {
       invoiceId: string;
       amount: number;
       currency: string;
+      status: EXTERNAL_PAYMENT_STATUS;
       description: string | null;
       standaloneExternalId: string | null;
       paymentId?: string | null;
@@ -1057,6 +1148,7 @@ export class ExternalPaymentsService {
         description: invoice.description || undefined,
       },
       {
+        paymentMethod: kind === "api" ? "EXTERNAL_API" : "DIGISELLER",
         rubPaymentRateSource: this.normalizeRubPaymentRateSource(
           service.rubPaymentRateSource,
         ),
@@ -1737,7 +1829,7 @@ export class ExternalPaymentsService {
       where: {
         apiKey,
         isActive: true,
-        service: { is: { isActive: true } },
+        service: { is: { type: "API", isActive: true } },
       },
       include: { service: true },
     });
@@ -1747,6 +1839,82 @@ export class ExternalPaymentsService {
     }
 
     return partner;
+  }
+
+  private async assertApiExternalPaymentServiceExists(serviceId: string) {
+    const service = await this.prisma.externalPaymentService.findFirst({
+      where: { id: serviceId, type: "API" },
+    });
+
+    if (!service) {
+      throw new BadRequestException(
+        "Partner must be linked to an API external payment service",
+      );
+    }
+  }
+
+  private async authenticatePartnerRequest(
+    headers: Record<string, string | string[] | undefined>,
+    request: Request,
+    requiresIdempotencyKey: boolean,
+  ) {
+    const apiKey = this.requiredString(
+      this.headerString(headers, "x-api-key"),
+      "X-API-Key",
+    );
+    const timestamp = this.requiredString(
+      this.headerString(headers, "x-timestamp"),
+      "X-Timestamp",
+    );
+    const signature = this.requiredString(
+      this.headerString(headers, "x-signature"),
+      "X-Signature",
+    )
+      .replace(/^sha256=/i, "")
+      .toLowerCase();
+    const idempotencyKey = this.headerString(headers, "x-idempotency-key");
+
+    if (requiresIdempotencyKey && !idempotencyKey) {
+      throw new BadRequestException("X-Idempotency-Key is required");
+    }
+
+    const partner = await this.getActiveApiPartnerByKey(apiKey);
+    const secret = this.secretCrypto.decrypt(partner.secret)!;
+    const requestTimestamp = Number(timestamp);
+
+    if (
+      !Number.isFinite(requestTimestamp) ||
+      Math.abs(Date.now() / 1000 - requestTimestamp) > 300
+    ) {
+      throw new ForbiddenException("Request timestamp is expired");
+    }
+
+    const rawBody =
+      (request as Request & { rawBody?: Buffer }).rawBody?.toString("utf8") ||
+      "";
+    const originalUrl = request.originalUrl || request.url || "";
+    const queryIndex = originalUrl.indexOf("?");
+    const path =
+      queryIndex === -1 ? originalUrl : originalUrl.slice(0, queryIndex);
+    const query = queryIndex === -1 ? "" : originalUrl.slice(queryIndex + 1);
+    const expected = createHmac("sha256", secret)
+      .update(
+        [
+          request.method.toUpperCase(),
+          path,
+          query,
+          rawBody,
+          timestamp,
+          idempotencyKey,
+        ].join("\n"),
+      )
+      .digest("hex");
+
+    if (!this.safeEquals(expected, signature)) {
+      throw new ForbiddenException("Invalid request signature");
+    }
+
+    return { partner, idempotencyKey };
   }
 
   private maskPartner<
@@ -1773,7 +1941,10 @@ export class ExternalPaymentsService {
       );
     }
 
-    const received = this.headerString(request, "x-ex88-gateway-secret");
+    const received = this.headerString(
+      request.headers,
+      "x-ex88-gateway-secret",
+    );
 
     if (!this.safeEquals(expected, received)) {
       throw new ForbiddenException("Invalid standalone gateway secret");
@@ -1866,8 +2037,11 @@ export class ExternalPaymentsService {
     }
   }
 
-  private headerString(request: Request, name: string) {
-    const value = request.headers[name];
+  private headerString(
+    headers: Record<string, string | string[] | undefined>,
+    name: string,
+  ) {
+    const value = headers[name];
 
     return Array.isArray(value) ? value[0] || "" : value || "";
   }
