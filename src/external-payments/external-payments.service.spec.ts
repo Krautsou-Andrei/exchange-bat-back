@@ -34,6 +34,7 @@ describe("ExternalPaymentsService partner API", () => {
     status: EXTERNAL_PAYMENT_STATUS.WAIT,
     description: null,
     standaloneExternalId: "order-1042",
+    paymentId: null,
     providerPaymentId: "provider-payment-id",
     paymentUrl: "https://payments.example/pay",
     qrUrl: "https://payments.example/qr",
@@ -44,11 +45,12 @@ describe("ExternalPaymentsService partner API", () => {
   };
   const prisma = {
     externalPaymentPartner: { findFirst: jest.fn() },
-    externalPaymentInvoice: { findFirst: jest.fn() },
+    externalPaymentInvoice: { findFirst: jest.fn(), update: jest.fn() },
   };
+  const exchangeService = { refreshExternalPaymentStatus: jest.fn() };
   const service = new ExternalPaymentsService(
     prisma as never,
-    {} as never,
+    exchangeService as never,
     { decrypt: jest.fn().mockReturnValue(partnerSecret) } as never,
   );
   const request = {
@@ -61,6 +63,7 @@ describe("ExternalPaymentsService partner API", () => {
     jest.clearAllMocks();
     prisma.externalPaymentPartner.findFirst.mockResolvedValue(partner);
     prisma.externalPaymentInvoice.findFirst.mockResolvedValue(invoice);
+    exchangeService.refreshExternalPaymentStatus.mockResolvedValue(null);
   });
 
   it("returns a partner payment with a valid HMAC and no IP address", async () => {
@@ -96,5 +99,39 @@ describe("ExternalPaymentsService partner API", () => {
         request,
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("repairs a waiting partner invoice from the already-paid internal payment", async () => {
+    const waitingInvoice = {
+      ...invoice,
+      paymentId: "payment-id",
+      status: EXTERNAL_PAYMENT_STATUS.WAIT,
+    };
+    const paidInvoice = {
+      ...waitingInvoice,
+      status: EXTERNAL_PAYMENT_STATUS.PAID,
+    };
+    prisma.externalPaymentInvoice.findFirst.mockResolvedValue(waitingInvoice);
+    prisma.externalPaymentInvoice.update.mockResolvedValue(paidInvoice);
+    exchangeService.refreshExternalPaymentStatus.mockResolvedValue("OK");
+
+    const result = await service.getPartnerPayment(
+      "order-1042",
+      {
+        "x-api-key": partner.apiKey,
+        "x-timestamp": timestamp,
+        "x-signature": sign(),
+      },
+      request,
+    );
+
+    expect(exchangeService.refreshExternalPaymentStatus).toHaveBeenCalledWith(
+      "payment-id",
+    );
+    expect(prisma.externalPaymentInvoice.update).toHaveBeenCalledWith({
+      where: { id: waitingInvoice.id },
+      data: { status: EXTERNAL_PAYMENT_STATUS.PAID },
+    });
+    expect(result.data.status).toBe("paid");
   });
 });

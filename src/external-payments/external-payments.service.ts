@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { EXTERNAL_PAYMENT_STATUS } from "@prisma/client";
+import { EXTERNAL_PAYMENT_STATUS, STATUS_EXCHANGE } from "@prisma/client";
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { Request, Response } from "express";
 import * as XLSX from "xlsx";
@@ -517,17 +517,19 @@ export class ExternalPaymentsService {
       });
     }
 
+    const refreshed = await this.refreshExternalPaymentInvoiceStatus(invoice);
+
     await this.prisma.externalPaymentInvoice.update({
       where: { id: invoice.id },
       data: { rawStatusPayload: this.toJson(query) },
     });
 
     return this.buildDigisellerStatusResponse(secret, {
-      invoice_id: invoice.invoiceId,
-      amount: this.formatAmount(invoice.amount),
-      currency: invoice.currency,
-      status: this.toDigisellerStatus(invoice.status),
-      error: invoice.lastStatusSendError || "",
+      invoice_id: refreshed.invoiceId,
+      amount: this.formatAmount(refreshed.amount),
+      currency: refreshed.currency,
+      status: this.toDigisellerStatus(refreshed.status),
+      error: refreshed.lastStatusSendError || "",
     });
   }
 
@@ -889,7 +891,9 @@ export class ExternalPaymentsService {
       throw new NotFoundException("Payment was not found");
     }
 
-    return { data: this.toApiInvoiceResponse(invoice) };
+    const refreshed = await this.refreshExternalPaymentInvoiceStatus(invoice);
+
+    return { data: this.toApiInvoiceResponse(refreshed) };
   }
 
   async initializeApiStandalonePayment(
@@ -1223,12 +1227,14 @@ export class ExternalPaymentsService {
       throw new NotFoundException("Payment was not found");
     }
 
+    const refreshed = await this.refreshExternalPaymentInvoiceStatus(invoice);
+
     await this.prisma.externalPaymentInvoice.update({
       where: { id: invoice.id },
       data: { rawStatusPayload: this.toJson(Object.fromEntries(params)) },
     });
 
-    return { data: this.toApiInvoiceResponse(invoice) };
+    return { data: this.toApiInvoiceResponse(refreshed) };
   }
 
   async handleApiStandaloneCallback(
@@ -1526,6 +1532,59 @@ export class ExternalPaymentsService {
     if (!token || token.length !== expected.length || token !== expected) {
       throw new ForbiddenException("Invalid standalone payment token");
     }
+  }
+
+  /**
+   * The provider callback is the fast path. Polling calls this reconciliation
+   * as a recovery path when that callback was lost or delayed.
+   */
+  private async refreshExternalPaymentInvoiceStatus<
+    T extends {
+      id: string;
+      paymentId?: string | null;
+      status: EXTERNAL_PAYMENT_STATUS;
+    },
+  >(invoice: T): Promise<T> {
+    if (!invoice.paymentId || invoice.status !== EXTERNAL_PAYMENT_STATUS.WAIT) {
+      return invoice;
+    }
+
+    try {
+      const paymentStatus = await this.exchangeService.refreshExternalPaymentStatus(
+        invoice.paymentId,
+      );
+      const status = this.toExternalPaymentStatus(paymentStatus);
+
+      if (!status || status === invoice.status) {
+        return invoice;
+      }
+
+      return (await this.prisma.externalPaymentInvoice.update({
+        where: { id: invoice.id },
+        data: { status },
+      })) as unknown as T;
+    } catch (error) {
+      console.warn("[external-payments:api] status refresh failed", {
+        invoiceId: invoice.id,
+        message: error instanceof Error ? error.message : String(error),
+      });
+
+      return invoice;
+    }
+  }
+
+  private toExternalPaymentStatus(status: STATUS_EXCHANGE | null) {
+    const map: Partial<Record<STATUS_EXCHANGE, EXTERNAL_PAYMENT_STATUS>> = {
+      [STATUS_EXCHANGE.OK]: EXTERNAL_PAYMENT_STATUS.PAID,
+      [STATUS_EXCHANGE.CANCELED]: EXTERNAL_PAYMENT_STATUS.CANCELED,
+      [STATUS_EXCHANGE.REFUNDED]: EXTERNAL_PAYMENT_STATUS.REFUNDED,
+      [STATUS_EXCHANGE.ERROR_ANTIFRAUD]: EXTERNAL_PAYMENT_STATUS.ERROR,
+      [STATUS_EXCHANGE.ERROR_BANK]: EXTERNAL_PAYMENT_STATUS.ERROR,
+      [STATUS_EXCHANGE.ERROR_INIT]: EXTERNAL_PAYMENT_STATUS.ERROR,
+      [STATUS_EXCHANGE.TIMEOUT]: EXTERNAL_PAYMENT_STATUS.ERROR,
+    };
+
+    return status ? map[status] : undefined;
   }
 
   private toExternalPaymentStatusFromProvider(status?: string | null) {
