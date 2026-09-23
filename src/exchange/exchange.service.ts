@@ -407,6 +407,7 @@ export class ExchangeService {
 
     const providerPaymentId = this.firstString(payload, [
       "id_order_glob",
+      "providerPaymentId",
       "payment_id",
       "paymentId",
       "transaction_id",
@@ -435,9 +436,16 @@ export class ExchangeService {
           callbackPayload: this.toJsonInput(body),
           ...(providerPaymentId
             ? { paymentId: providerPaymentId, providerPaymentId }
-            : {}),
+          : {}),
         },
       });
+
+      // A prior version left API invoices stale. Reconcile them even when a
+      // provider retries an already-applied callback.
+      await this.syncExternalPaymentStatus(
+        updatedPayment.id,
+        updatedPayment.statusPayment,
+      );
 
       return {
         success: true,
@@ -466,7 +474,7 @@ export class ExchangeService {
       },
     );
 
-    await this.notifyExternalPaymentStatus(updatedPayment.id, status);
+    await this.syncExternalPaymentStatus(updatedPayment.id, status);
 
     return {
       success: true,
@@ -557,7 +565,7 @@ export class ExchangeService {
       { userIds: [exchange.userId] },
     );
 
-      await this.notifyExternalPaymentStatus(
+      await this.syncExternalPaymentStatus(
         updatedPayment.id,
         STATUS_EXCHANGE.OK,
       );
@@ -602,7 +610,7 @@ export class ExchangeService {
       { userIds: [exchange.userId] },
     );
 
-    await this.notifyExternalPaymentStatus(
+    await this.syncExternalPaymentStatus(
       updatedPayment.id,
       STATUS_EXCHANGE.CANCELED,
     );
@@ -674,6 +682,78 @@ export class ExchangeService {
     return mapCallbackStatus(
       statusItem.status || statusItem.providerStatus || undefined,
     );
+  }
+
+  /**
+   * Reconciles a pending NSPK payment with the provider. This closes the gap
+   * when the provider callback was delayed or never reached this backend.
+   */
+  async refreshExternalPaymentStatus(paymentId: string) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { exchange: true },
+    });
+
+    if (!payment || payment.provider !== PAYMENT_PROVIDERS.RUB_NSPK) {
+      return payment?.statusPayment || null;
+    }
+
+    if (
+      payment.statusPayment !== STATUS_EXCHANGE.IN_PROGRESS &&
+      payment.statusPayment !== STATUS_EXCHANGE.WAIT_BANK
+    ) {
+      return payment.statusPayment;
+    }
+
+    const providerStatus = await this.rubPaymentProvider.getNspkPaymentStatus(
+      payment.externalId,
+    );
+    const status = this.mapNspkPaymentStatus(providerStatus);
+    const providerPaymentId =
+      providerStatus?.id ||
+      providerStatus?.providerPaymentId ||
+      payment.providerPaymentId ||
+      payment.paymentId;
+    const statusChanged = status !== payment.statusPayment;
+    const providerIdChanged =
+      Boolean(providerPaymentId) && providerPaymentId !== payment.providerPaymentId;
+
+    if (!statusChanged && !providerIdChanged) {
+      return payment.statusPayment;
+    }
+
+    const updatedPayment = await this.prisma.payment.update({
+      where: { id: payment.id },
+      data: {
+        ...(statusChanged ? { statusPayment: status } : {}),
+        ...(providerPaymentId
+          ? { paymentId: providerPaymentId, providerPaymentId }
+          : {}),
+        ...(providerStatus?.raw
+          ? { callbackPayload: this.toJsonInput(providerStatus.raw) }
+          : {}),
+      },
+      include: { exchange: true },
+    });
+
+    const updatedExchange =
+      statusChanged && updatedPayment.exchange
+        ? await this.prisma.exchange.update({
+            where: { id: updatedPayment.exchange.id },
+            data: { statusExchange: status },
+          })
+        : updatedPayment.exchange;
+
+    if (statusChanged) {
+      await this.notification.updatePaymentByStatus(
+        { ...updatedPayment, exchange: updatedExchange },
+        status,
+        { userIds: [updatedPayment.userId] },
+      );
+      await this.syncExternalPaymentStatus(updatedPayment.id, status);
+    }
+
+    return status;
   }
 
   async sendRubQr(
@@ -1359,7 +1439,7 @@ export class ExchangeService {
     }
   }
 
-  private async notifyExternalPaymentStatus(
+  async syncExternalPaymentStatus(
     paymentId: string,
     status: STATUS_EXCHANGE,
   ) {
@@ -1368,11 +1448,20 @@ export class ExchangeService {
       include: { service: true },
     });
 
-    if (!invoice || invoice.service.type !== "DIGISELLER") {
+    if (!invoice) {
       return;
     }
 
     const externalStatus = this.toExternalPaymentStatus(status);
+
+    await this.prisma.externalPaymentInvoice.update({
+      where: { id: invoice.id },
+      data: { status: externalStatus },
+    });
+
+    if (invoice.service.type !== "DIGISELLER") {
+      return;
+    }
 
     if (
       invoice.status === externalStatus &&
@@ -1381,11 +1470,6 @@ export class ExchangeService {
     ) {
       return;
     }
-
-    await this.prisma.externalPaymentInvoice.update({
-      where: { id: invoice.id },
-      data: { status: externalStatus },
-    });
 
     if (!invoice.service.isActive) {
       return;

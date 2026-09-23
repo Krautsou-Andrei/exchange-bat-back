@@ -14,6 +14,7 @@ import {
   NspkPaymentStatusItem,
   RubPaymentProviderService,
 } from "./rub-payment-provider.service";
+import { ExchangeService } from "./exchange.service";
 
 const NSPK_AUTO_CANCEL_AFTER_MS = 12 * 60 * 1000;
 const NSPK_AUTO_CANCEL_TICK_MS = 60 * 1000;
@@ -33,6 +34,7 @@ export class ExchangePaymentAutoCancelService
     private readonly prisma: PrismaService,
     private readonly rubPaymentProvider: RubPaymentProviderService,
     private readonly notification: NotificationService,
+    private readonly exchangeService: ExchangeService,
   ) {}
 
   onModuleInit() {
@@ -178,7 +180,7 @@ export class ExchangePaymentAutoCancelService
       {
         status: providerStatus?.raw || null,
         cancel: cancelResponse,
-        reason: "auto_cancel_after_15_minutes_without_success_status",
+        reason: "auto_cancel_after_12_minutes_without_success_status",
       },
       providerPaymentId || undefined,
     );
@@ -224,6 +226,7 @@ export class ExchangePaymentAutoCancelService
     await this.notification.updatePaymentByStatus(updatedPayment, status, {
       userIds: [updatedPayment.userId],
     });
+    await this.exchangeService.syncExternalPaymentStatus(updatedPayment.id, status);
   }
 
   private toJsonInput(value: unknown): Prisma.InputJsonValue {

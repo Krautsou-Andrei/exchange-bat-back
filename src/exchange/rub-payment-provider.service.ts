@@ -50,6 +50,7 @@ type RubPaymentProviderResponse = {
 
 export type NspkPaymentStatusItem = {
   id?: string;
+  providerPaymentId?: string;
   externalPaymentId?: string;
   status?: string;
   providerStatus?: string | null;
@@ -132,8 +133,22 @@ export class RubPaymentProviderService {
     );
 
     const data = this.getObject(response.data, "value") || response.data;
-    const items = Array.isArray(data.items) ? data.items : [];
-    const item = items[0];
+    const items = Array.isArray(data.items)
+      ? data.items
+      : Array.isArray(response.data)
+        ? response.data
+        : [data];
+    const item =
+      items.find(
+        (candidate) =>
+          candidate &&
+          typeof candidate === "object" &&
+          !Array.isArray(candidate) &&
+          this.firstString(candidate as Record<string, unknown>, [
+            "externalPaymentId",
+            "externalId",
+          ]) === externalPaymentId,
+      ) || items[0];
 
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       return null;
@@ -143,6 +158,7 @@ export class RubPaymentProviderService {
 
     return {
       id: this.firstString(statusItem, ["id"]),
+      providerPaymentId: this.firstString(statusItem, ["providerPaymentId"]),
       externalPaymentId: this.firstString(statusItem, ["externalPaymentId"]),
       status: this.firstString(statusItem, ["status"]),
       providerStatus: this.firstString(statusItem, ["providerStatus"]),
