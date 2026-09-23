@@ -677,6 +677,7 @@ export class DiditVerificationService {
             index === 0
               ? this.truncateTelegramCaption(mediaCaption)
               : undefined,
+          parse_mode: index === 0 ? "HTML" : undefined,
         })) as any,
       );
     } else if (downloadedMedia.length === 1) {
@@ -686,10 +687,12 @@ export class DiditVerificationService {
         { source: downloaded.buffer, filename: downloaded.filename },
         {
           caption: this.truncateTelegramCaption(mediaCaption),
+          parse_mode: "HTML",
         } as any,
       );
     } else {
       await bot.telegram.sendMessage(normalizedChatId, mediaCaption, {
+        parse_mode: "HTML",
         disable_web_page_preview: true,
       } as any);
     }
@@ -1127,14 +1130,18 @@ export class DiditVerificationService {
   private formatKycExportCaption(
     profile: ReturnType<typeof this.extractKycExportProfile>,
   ) {
+    const escape = (value: unknown) => this.escapeTelegramHtml(String(value ?? "-"));
+
     return [
-      `Пользователь: ${profile.userId}`,
-      profile.telegramId ? `Telegram ID: ${profile.telegramId}` : undefined,
-      `Username: ${profile.username ? `@${profile.username}` : "-"}`,
-      `ФИО: ${profile.fullName || "-"}`,
-      `Телефон: ${profile.phone || "-"}`,
-      `Документ: ${profile.documentNumber || "-"}`,
-      `Дата KYC: ${this.formatKycDate(profile.kycCompletedAt)}`,
+      `Пользователь: ${escape(profile.userId)}`,
+      profile.telegramId
+        ? `Telegram ID: <code>${escape(profile.telegramId)}</code>`
+        : undefined,
+      `Username: ${profile.username ? `@${escape(profile.username)}` : "-"}`,
+      `ФИО: ${escape(profile.fullName)}`,
+      `Телефон: ${escape(profile.phone)}`,
+      `Документ: ${escape(profile.documentNumber)}`,
+      `Дата KYC: ${escape(this.formatKycDate(profile.kycCompletedAt))}`,
     ]
       .filter(Boolean)
       .join("\n");
@@ -1338,6 +1345,14 @@ export class DiditVerificationService {
     return Array.isArray(value) && value[0] && typeof value[0] === "object"
       ? (value[0] as Record<string, unknown>)
       : undefined;
+  }
+
+  private escapeTelegramHtml(value: string) {
+    return value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 
   private truncateTelegramCaption(text: string) {
