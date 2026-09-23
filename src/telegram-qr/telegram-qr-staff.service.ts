@@ -269,6 +269,11 @@ export class TelegramQrStaffService {
     if (!partial || dto.telegramId !== undefined) {
       data.telegramId = String(dto.telegramId || "").trim();
     }
+    if (dto.notificationChatId !== undefined) {
+      data.notificationChatId = dto.notificationChatId
+        ? String(dto.notificationChatId).trim()
+        : null;
+    }
     if (dto.username !== undefined) {
       data.username = dto.username
         ? String(dto.username).replace(/^@/, "")

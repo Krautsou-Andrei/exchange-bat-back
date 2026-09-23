@@ -230,6 +230,9 @@ export class TelegramBotRegistryService
       bot.action(/^staff:percent:(.+)$/, (ctx) =>
         this.qrBot.beginUpdateQrStaffPercent(config, ctx),
       );
+      bot.action(/^staff:channel:(.+)$/, (ctx) =>
+        this.qrBot.beginUpdateQrStaffChannel(config, ctx),
+      );
       bot.action(/^staff:disable-manager:(.+)$/, (ctx) =>
         this.qrBot.askDisableManagerStrategy(config, ctx),
       );

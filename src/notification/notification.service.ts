@@ -112,21 +112,7 @@ export class NotificationService {
       });
     }
 
-    await this.sendQrStaffPaymentStatus(
-      payment.exchange,
-      status,
-      messageAdmin,
-      exchangeRoute,
-    );
-
     if (exchangeRoute) {
-      if (
-        status === STATUS_EXCHANGE.IN_PROGRESS ||
-        status === STATUS_EXCHANGE.WAIT_BANK
-      ) {
-        return;
-      }
-
       const keyboard =
         status === STATUS_EXCHANGE.OK || status === STATUS_EXCHANGE.CANCELED
           ? undefined
@@ -150,65 +136,11 @@ export class NotificationService {
   }
 
   /**
-   * QR exchanges are created by a specific manager. The admin forum topic
-   * remains the shared audit trail, while status changes are also delivered
-   * privately to that manager through the QR bot they used.
+   * QR exchanges are routed to the channel configured for the manager who
+   * created the exchange.
    */
-  private async sendQrStaffPaymentStatus(
-    exchange: Exchange | null,
-    status: STATUS_EXCHANGE,
-    message: string,
-    route: Awaited<ReturnType<NotificationService["getBotExchangeRoute"]>>,
-  ) {
-    if (!exchange?.qrBotStaffId) {
-      return;
-    }
-
-    const staff = await this.prisma.qrBotStaff.findUnique({
-      where: { id: exchange.qrBotStaffId },
-      select: { telegramId: true },
-    });
-    const telegramId = staff?.telegramId?.trim();
-
-    if (!telegramId) {
-      return;
-    }
-
-    let bot = route?.bot;
-    if (!bot && exchange.telegramBotId) {
-      const config = await this.prisma.telegramBot.findUnique({
-        where: { id: exchange.telegramBotId },
-        select: { botToken: true },
-      });
-      const token = config && this.secretCrypto.decrypt(config.botToken);
-      if (token) {
-        bot = new Telegraf(token);
-      }
-    }
-    if (!bot) {
-      return;
-    }
-
-    try {
-      await bot.telegram.sendMessage(telegramId, message, {
-        parse_mode: "HTML",
-      });
-    } catch (error) {
-      console.error("[notification] failed to send QR manager status", {
-        exchangeId: exchange.id,
-        qrBotStaffId: exchange.qrBotStaffId,
-        telegramId,
-        message: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-
   private async getBotExchangeRoute(exchange: Exchange) {
-    if (
-      !exchange.telegramBotId ||
-      !exchange.notificationChatId ||
-      !exchange.notificationThreadId
-    ) {
+    if (!exchange.telegramBotId || !exchange.notificationChatId) {
       return null;
     }
     const config = await this.prisma.telegramBot.findUnique({
@@ -226,7 +158,7 @@ export class NotificationService {
       bot: new Telegraf(this.secretCrypto.decrypt(config.botToken)!),
       botUsername: config.botUsername,
       chatId: exchange.notificationChatId,
-      threadId: exchange.notificationThreadId,
+      threadId: exchange.notificationThreadId || undefined,
       exchangeId: exchange.id,
     };
   }
@@ -237,7 +169,7 @@ export class NotificationService {
     keyboard?: InlineKeyboardButton[][],
   ) {
     await route.bot.telegram.sendMessage(route.chatId, message, {
-      message_thread_id: route.threadId,
+      ...(route.threadId ? { message_thread_id: route.threadId } : {}),
       parse_mode: "HTML",
       ...(keyboard
         ? { reply_markup: Markup.inlineKeyboard(keyboard).reply_markup }

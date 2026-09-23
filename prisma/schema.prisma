@@ -45,6 +45,7 @@ model QrBotStaff {
   botId            String
   role             QR_BOT_STAFF_ROLE
   telegramId       String
+  notificationChatId String?
   username         String?
   name             String?
   minRatePercent   Float             @default(0)

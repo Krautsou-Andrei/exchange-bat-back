@@ -11,9 +11,11 @@ export type TelegramBotWizardState = {
     | "creating"
     | "managerTelegramId"
     | "managerPercent"
+    | "managerNotificationChatId"
     | "sellerTelegramId"
     | "sellerPercent"
     | "staffUpdatePercent"
+    | "staffUpdateChannel"
     | "verificationTelegramId"
     | "thai_count"
     | "p2p_order_ttl"
@@ -37,7 +39,10 @@ export type TelegramBotWizardState = {
   rateAdjustedByRole?: boolean;
   newStaffTelegramId?: string;
   newStaffUsername?: string;
+  newStaffNotificationChatId?: string;
+  newStaffMinPercent?: number;
   updateStaffPercentId?: string;
+  updateStaffChannelId?: string;
   verificationTelegramId?: string;
   postChannelChatIds?: string[];
   postSourceChatId?: number | string;
@@ -48,6 +53,7 @@ export type QrStaffPayload = {
   botId: string;
   role: QR_BOT_STAFF_ROLE;
   telegramId: string;
+  notificationChatId?: string | null;
   username?: string | null;
   name?: string | null;
   minRatePercent?: number | string | null;
@@ -60,6 +66,7 @@ export type QrStaffUpdatePayload = Partial<{
   botId: string;
   role: QR_BOT_STAFF_ROLE;
   telegramId: string;
+  notificationChatId?: string | null;
   username: string | null;
   name: string | null;
   minRatePercent: number | string | null;
@@ -77,6 +84,7 @@ export type QrStaffAccess = {
     botId: string;
     role: QR_BOT_STAFF_ROLE;
     telegramId: string;
+    notificationChatId: string | null;
     username: string | null;
     name: string | null;
     minRatePercent: number;

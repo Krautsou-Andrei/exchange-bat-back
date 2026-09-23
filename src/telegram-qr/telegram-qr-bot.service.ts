@@ -732,6 +732,16 @@ export class TelegramQrBotService {
       return;
     }
 
+    if (state?.step === "managerNotificationChatId") {
+      await this.handleManagerNotificationChatId(config, ctx, key, state, value);
+      return;
+    }
+
+    if (state?.step === "staffUpdateChannel") {
+      await this.handleUpdateQrStaffChannel(config, ctx, key, state, value);
+      return;
+    }
+
     if (state?.step === "sellerTelegramId") {
       await this.handleSellerTelegramId(config, ctx, key, state, value);
       return;
@@ -1054,13 +1064,22 @@ export class TelegramQrBotService {
     const key = this.stateKey(config, ctx.from.id);
     state.step = "creating";
 
-    let notificationRoute: { chatId: string; threadId: number } | undefined;
+    let notificationRoute: { chatId: string; threadId?: number } | undefined;
     try {
+      const creatorStaff = state.creatorStaffId
+        ? await this.prisma.qrBotStaff.findUnique({
+            where: { id: state.creatorStaffId },
+            select: { notificationChatId: true },
+          })
+        : null;
+      const managerNotificationChatId =
+        creatorStaff?.notificationChatId?.trim();
       const deliveryOptions = {
         suppressNotifications: true,
         telegramBotId: config.id,
         qrBotStaffId: state.creatorStaffId,
-        notificationChatId: config.adminChatId || undefined,
+        notificationChatId:
+          managerNotificationChatId || config.adminChatId || undefined,
       };
       const result = await this.exchange.create(
         state.userId!,
@@ -1080,6 +1099,7 @@ export class TelegramQrBotService {
         result.data.id,
         state,
         state.toAmount,
+        managerNotificationChatId,
       );
       await this.exchange.sendRubQr(result.data.id, deliveryOptions);
       const saved = await this.prisma.exchange.findUnique({
@@ -1093,31 +1113,16 @@ export class TelegramQrBotService {
         saved.payment.providerPayload,
       );
       const qrCaption = this.buildQrCaption(saved);
-      await ctx.replyWithPhoto(qrFile, {
-        caption: qrCaption,
-      });
-      // A manager may create a QR from a group. Keep the group/admin topic
-      // informed, but also deliver the exact QR to the manager's private chat.
-      const managerTelegramId = state.creatorStaffId
-        ? String(ctx.from?.id || "")
-        : "";
       if (
-        managerTelegramId &&
-        String(ctx.chat?.id || "") !== managerTelegramId
+        !state.creatorStaffId ||
+        String(ctx.chat?.id || "") !== notificationRoute.chatId
       ) {
-        await ctx.telegram
-          .sendPhoto(managerTelegramId, qrFile, {
-            caption: qrCaption,
-          })
-          .catch((notificationError) =>
-            console.error(
-              `[telegram:${config.botUsername}] manager QR notification failed`,
-              notificationError,
-            ),
-          );
+        await ctx.replyWithPhoto(qrFile, { caption: qrCaption });
       }
       await ctx.telegram.sendPhoto(notificationRoute.chatId, qrFile, {
-        message_thread_id: notificationRoute.threadId,
+        ...(notificationRoute.threadId
+          ? { message_thread_id: notificationRoute.threadId }
+          : {}),
         caption: qrCaption,
       });
       if (
@@ -1144,7 +1149,11 @@ export class TelegramQrBotService {
           .sendMessage(
             notificationRoute.chatId,
             `❌ Ошибка создания QR: ${this.getSafeErrorMessage(error)}`,
-            { message_thread_id: notificationRoute.threadId },
+            {
+              ...(notificationRoute.threadId
+                ? { message_thread_id: notificationRoute.threadId }
+                : {}),
+            },
           )
           .catch(() => undefined);
       }
@@ -1259,13 +1268,39 @@ export class TelegramQrBotService {
       await ctx.reply("Введите число от 0 до 100.");
       return;
     }
+    state.newStaffMinPercent = percent;
+    state.step = "managerNotificationChatId";
+    await ctx.reply(
+      "Введите Chat ID личного канала менеджера для QR и статусов или отправьте - чтобы пропустить.\nНапример: -1001234567890",
+    );
+  }
+
+  async handleManagerNotificationChatId(
+    config: TelegramBot,
+    ctx: Context,
+    key: string,
+    state: TelegramBotWizardState,
+    value: string,
+  ) {
+    const normalized = value.trim();
+    if (normalized !== "-" && normalized.toLowerCase() !== "пропустить") {
+      if (!/^(?:-100\d{5,}|-\d+|@?[A-Za-z][\w\d_]{4,})$/.test(normalized)) {
+        await ctx.reply("Укажите корректный Chat ID канала или отправьте - чтобы пропустить.");
+        return;
+      }
+      state.newStaffNotificationChatId = normalized;
+    } else {
+      state.newStaffNotificationChatId = undefined;
+    }
+
     const access = await this.getQrAccess(config, ctx);
     const staff = await this.upsertQrStaff({
       botId: config.id,
       role: QR_BOT_STAFF_ROLE.MANAGER,
       telegramId: state.newStaffTelegramId!,
       username: state.newStaffUsername,
-      minRatePercent: percent,
+      minRatePercent: state.newStaffMinPercent!,
+      notificationChatId: state.newStaffNotificationChatId,
       createdByAdminId: access?.adminId,
     });
     await this.qrStaff.notifyChanged(
@@ -1274,7 +1309,7 @@ export class TelegramQrBotService {
     );
     this.states.delete(key);
     await ctx.reply(
-      `Менеджер добавлен: ${formatQrStaffLine(staff)}\nМинимальный курс: курс админки + ${formatAmount(percent)}%`,
+      `Менеджер добавлен: ${formatQrStaffLine(staff)}\nМинимальный курс: курс админки + ${formatAmount(state.newStaffMinPercent!)}%`,
     );
     await this.sendCreateExchangeMenu(config, ctx);
   }
@@ -1371,6 +1406,14 @@ export class TelegramQrBotService {
             `Изменить % ${formatQrStaffButtonName(item)}`,
             `staff:percent:${item.id}`,
           ),
+          ...(item.role === QR_BOT_STAFF_ROLE.MANAGER
+            ? [
+                Markup.button.callback(
+                  "Изменить канал",
+                  `staff:channel:${item.id}`,
+                ),
+              ]
+            : []),
         ]),
       ),
     );
@@ -1417,6 +1460,57 @@ export class TelegramQrBotService {
         "Введите новый процент надбавки к курсу.",
       ].join("\n"),
     );
+  }
+
+  async beginUpdateQrStaffChannel(config: TelegramBot, ctx: Context) {
+    await this.answerCallbackQuerySafe(ctx);
+    if (!ctx.from) return;
+    const access = await this.getQrAccess(config, ctx);
+    if (!access?.canCreateManager) {
+      await ctx.reply("Изменять канал менеджера может только администратор.");
+      return;
+    }
+    const data = (ctx.callbackQuery as { data?: string }).data || "";
+    const staffId = data.replace("staff:channel:", "");
+    const staff = await this.prisma.qrBotStaff.findUnique({ where: { id: staffId } });
+    if (!staff || staff.botId !== config.id || staff.role !== QR_BOT_STAFF_ROLE.MANAGER) {
+      await ctx.reply("Менеджер не найден.");
+      return;
+    }
+    this.states.set(this.stateKey(config, ctx.from.id), {
+      step: "staffUpdateChannel",
+      updateStaffChannelId: staff.id,
+    });
+    await ctx.reply(
+      `Текущий канал: ${staff.notificationChatId || "не задан"}\nВведите новый Chat ID или отправьте - чтобы удалить канал.`,
+    );
+  }
+
+  async handleUpdateQrStaffChannel(
+    config: TelegramBot,
+    ctx: Context,
+    key: string,
+    state: TelegramBotWizardState,
+    value: string,
+  ) {
+    const access = await this.getQrAccess(config, ctx);
+    if (!access?.canCreateManager || !state.updateStaffChannelId) {
+      this.states.delete(key);
+      await ctx.reply("Изменять канал менеджера может только администратор.");
+      return;
+    }
+    const normalized = value.trim();
+    if (normalized !== "-" && !/^(?:-100\d{5,}|-\d+|@?[A-Za-z][\w\d_]{4,})$/.test(normalized)) {
+      await ctx.reply("Укажите корректный Chat ID или отправьте - чтобы удалить канал.");
+      return;
+    }
+    const updated = await this.prisma.qrBotStaff.update({
+      where: { id: state.updateStaffChannelId },
+      data: { notificationChatId: normalized === "-" ? null : normalized },
+    });
+    this.states.delete(key);
+    await ctx.reply(`Канал менеджера ${updated.notificationChatId ? "изменён" : "удалён"}.`);
+    await this.showQrStaff(config, ctx);
   }
 
   async handleUpdateQrStaffPercent(
@@ -1772,7 +1866,32 @@ export class TelegramQrBotService {
     exchangeId: string,
     state: TelegramBotWizardState,
     toAmount: number,
+    managerNotificationChatId?: string,
   ) {
+    if (managerNotificationChatId) {
+      const chatId = this.normalizeGroupChatId(managerNotificationChatId);
+      await this.prisma.exchange.update({
+        where: { id: exchangeId },
+        data: {
+          notificationChatId: String(chatId),
+          notificationThreadId: null,
+        },
+      });
+      const payoutMethod = await this.getReceiveMethodTitle(
+        state.receiveMethodId,
+      );
+      await ctx.telegram.sendMessage(
+        chatId,
+        [
+          `<b>Создан обмен #${shortId(exchangeId)}</b>`,
+          `Telegram ID: <code>${state.userTelegramId}</code>`,
+          `${state.fromAmount} ${state.fromCurrency} → ${toAmount} ${state.toCurrency}`,
+          `Метод выплаты: ${payoutMethod || "не указан"}`,
+        ].join("\n"),
+        { parse_mode: "HTML" },
+      );
+      return { chatId };
+    }
     if (!config.adminChatId) {
       throw new BadRequestException(
         "Для QR-бота не указан TELEGRAM_ADMIN_CHAT_ID",
@@ -1851,6 +1970,7 @@ export class TelegramQrBotService {
     minRatePercent: number;
     createdByAdminId?: string | null;
     parentStaffId?: string | null;
+    notificationChatId?: string | null;
   }) {
     return this.prisma.qrBotStaff.upsert({
       where: {
@@ -1868,6 +1988,7 @@ export class TelegramQrBotService {
         minRatePercent: data.minRatePercent,
         createdByAdminId: data.createdByAdminId,
         parentStaffId: data.parentStaffId,
+        notificationChatId: data.notificationChatId,
         hasAccess: true,
       },
       update: {
@@ -1877,6 +1998,7 @@ export class TelegramQrBotService {
         minRatePercent: data.minRatePercent,
         createdByAdminId: data.createdByAdminId,
         parentStaffId: data.parentStaffId,
+        notificationChatId: data.notificationChatId,
         hasAccess: true,
       },
     });
