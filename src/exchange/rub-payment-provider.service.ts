@@ -396,7 +396,7 @@ export class RubPaymentProviderService {
     const data: Record<string, unknown> = {
       input_amount: Number(this.formatAmount(params.amount)),
       payment_method: 1,
-      input_currency_code: "RUB",   
+      input_currency_code: "RUB",
       metadata: { order_id: params.externalId },
     };
 
@@ -416,6 +416,7 @@ export class RubPaymentProviderService {
         },
       );
 
+      console.log("response", response);
       let normalized = this.normalizeArbipayResponse(response.data);
 
       // ARBIPAY may return the payment id before qr_link is generated.
