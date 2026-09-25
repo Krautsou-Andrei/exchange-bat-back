@@ -10,6 +10,9 @@ import {
 import axios from "axios";
 import { Context, Markup } from "telegraf";
 
+import QRCode from "qrcode";
+import { Input } from "telegraf";
+
 import { AuthService } from "src/auth/auth.service";
 import { ExchangeService } from "src/exchange/exchange.service";
 import { PrismaService } from "src/prisma/prisma.service";
@@ -1051,6 +1054,51 @@ export class TelegramQrBotService {
     ]);
   }
 
+  private async resolveQrImage(
+    qrUrl: string,
+    providerPayload?: unknown,
+  ): Promise<Buffer> {
+    // Пытаемся скачать как есть
+    let downloaded: Buffer | null = null;
+    try {
+      downloaded = await this.downloadQr(qrUrl, providerPayload);
+    } catch (error) {
+      console.warn("[qr] download failed, will generate from URL", {
+        url: qrUrl,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    if (downloaded && this.isImageBuffer(downloaded)) {
+      return downloaded;
+    }
+
+    // Провайдер отдал HTML (СБП) — генерируем PNG из ссылки
+    console.log("[qr] generating PNG from URL", { url: qrUrl });
+    return QRCode.toBuffer(qrUrl, {
+      type: "png",
+      width: 512,
+      margin: 2,
+      errorCorrectionLevel: "M",
+    });
+  }
+
+  /**
+   * Проверяет сигнатуру файла — картинка это или нет.
+   * PNG: 89 50 4E 47
+   * JPEG: FF D8 FF
+   * GIF: 47 49 46 38
+   */
+  private isImageBuffer(buffer: Buffer): boolean {
+    if (!buffer || buffer.length < 8) return false;
+    const hex = buffer.slice(0, 4).toString("hex").toLowerCase();
+    return (
+      hex.startsWith("89504e47") || // PNG
+      hex.startsWith("ffd8ff") || // JPEG
+      hex.startsWith("47494638") // GIF
+    );
+  }
+
   async createQr(
     config: TelegramBot,
     ctx: Context,
@@ -1111,21 +1159,27 @@ export class TelegramQrBotService {
       });
       if (!saved?.payment?.qrUrl)
         throw new BadRequestException("Провайдер не вернул QR");
-      const qrFile = await this.downloadQr(
+      const qrFile = await this.resolveQrImage(
         saved.payment.qrUrl,
         saved.payment.providerPayload,
       );
-      console.log("[qr] downloaded", {
+      console.log("[qr] resolved", {
         url: saved.payment.qrUrl,
+        size: qrFile.length,
+        header: qrFile.slice(0, 8).toString("hex"),
       });
+
+      // ✅ Оборачиваем Buffer в InputFile
+      const qrInput = Input.fromBuffer(qrFile, "qr.png");
+
       const qrCaption = this.buildQrCaption(saved);
       if (
         !state.creatorStaffId ||
         String(ctx.chat?.id || "") !== notificationRoute.chatId
       ) {
-        await ctx.replyWithPhoto(qrFile, { caption: qrCaption });
+        await ctx.replyWithPhoto(qrInput, { caption: qrCaption });
       }
-      await ctx.telegram.sendPhoto(notificationRoute.chatId, qrFile, {
+      await ctx.telegram.sendPhoto(notificationRoute.chatId, qrInput, {
         ...(notificationRoute.threadId
           ? { message_thread_id: notificationRoute.threadId }
           : {}),
@@ -1136,7 +1190,7 @@ export class TelegramQrBotService {
         String(ctx.chat?.id) !== state.userTelegramId
       ) {
         await ctx.telegram
-          .sendPhoto(state.userTelegramId, qrFile, {
+          .sendPhoto(state.userTelegramId, qrInput, {
             caption: qrCaption,
           })
           .catch((notificationError) =>
@@ -1801,36 +1855,34 @@ export class TelegramQrBotService {
       filename: `qr-sales-${new Date().toISOString().slice(0, 10)}.xlsx`,
     });
   }
-  async downloadQr(qrUrl: string, providerPayload: unknown) {
-    const dataUrlFile = this.getDataUrlFile(qrUrl);
-
-    if (dataUrlFile) {
-      return dataUrlFile;
-    }
-
-    const payload =
-      providerPayload &&
-      typeof providerPayload === "object" &&
-      !Array.isArray(providerPayload)
-        ? (providerPayload as Record<string, unknown>)
-        : undefined;
-    const cookie =
-      typeof payload?.__setCookie === "string"
-        ? payload.__setCookie
-        : undefined;
-    const response = await axios.get<ArrayBuffer>(qrUrl, {
+  private async downloadQr(
+    qrUrl: string,
+    providerPayload?: unknown,
+  ): Promise<Buffer> {
+    const response = await axios.get(qrUrl, {
       responseType: "arraybuffer",
-      timeout: 15000,
+      timeout: 10_000,
+      // не бросаем исключение на 4xx/5xx — вернём что есть, разберёмся выше
+      validateStatus: () => true,
       headers: {
-        Accept: "image/*,*/*",
-        ...(cookie ? { Cookie: cookie } : {}),
+        Accept: "image/*,*/*;q=0.8",
+        "User-Agent": "exchange-app-back/1.0",
       },
     });
 
-    return {
-      source: Buffer.from(response.data),
-      filename: "exchange-qr.jpg",
-    };
+    const contentType = String(response.headers["content-type"] || "");
+    const buffer = Buffer.from(response.data);
+
+    // Логируем, что реально пришло — для отладки
+    console.log("[qr] download result", {
+      url: qrUrl,
+      status: response.status,
+      contentType,
+      size: buffer.length,
+      header: buffer.slice(0, 8).toString("hex"),
+    });
+
+    return buffer;
   }
 
   private getDataUrlFile(value: string) {
