@@ -791,10 +791,9 @@ export class RubPaymentProviderService {
     const privateKeyBase64 = process.env[
       ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64
     ]?.trim();
-    const rawPrivateKey = process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY]?.trim();
+
     const privateKey = privateKeyBase64
-      ? Buffer.from(privateKeyBase64, "base64").toString("utf8")
-      : rawPrivateKey?.replace(/\\n/g, "\n");
+      
 
       console.log(
         !apiUrl || !clientId || !privateKey,
