@@ -787,7 +787,7 @@ export class RubPaymentProviderService {
       process.env[ENV_KEYS.ARBIPAY_API_URL]?.trim() ||
       "https://arbipay.online";
     const clientId = process.env[ENV_KEYS.ARBIPAY_CLIENT_ID]?.trim();
-    const storeCode = process.env[ENV_KEYS.ARBIPAY_STORE_CODE]?.trim();
+    const storeCode = process.env[ENV_KEYS.ARBIPAY_STORE_CODE]?.trim() || 'exchange';
     const privateKeyBase64 = process.env[
       ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64
     ]?.trim();
@@ -796,14 +796,14 @@ export class RubPaymentProviderService {
       ? Buffer.from(privateKeyBase64, "base64").toString("utf8")
       : rawPrivateKey?.replace(/\\n/g, "\n");
 
-    if (!apiUrl || !clientId || !storeCode || !privateKey) {
+    if (!apiUrl || !clientId || !privateKey) {
       throw new BadRequestException("ARBIPAY payment env is not configured");
     }
 
     return {
       apiUrl,
       clientId,
-      storeCode,
+      storeCode ,
       privateKey,
       returnUrl: process.env[ENV_KEYS.ARBIPAY_RETURN_URL]?.trim() || undefined,
     };
