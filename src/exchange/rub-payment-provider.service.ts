@@ -7,7 +7,13 @@ import {
 } from "@nestjs/common";
 import axios, { AxiosError } from "axios";
 import { Buffer } from "buffer";
-import { createHash, createHmac, createSign, timingSafeEqual } from "crypto";
+import {
+  createHash,
+  createHmac,
+  createPrivateKey,
+  createSign,
+  timingSafeEqual,
+} from "crypto";
 import { PrismaService } from "src/prisma/prisma.service";
 import { ENV_KEYS, PAYMENT_PROVIDERS } from "src/shared/constants/currencies";
 import { sleep } from "src/shared/lib/sleep";
@@ -786,9 +792,9 @@ export class RubPaymentProviderService {
     const clientId = process.env[ENV_KEYS.ARBIPAY_CLIENT_ID]?.trim();
     const storeCode =
       process.env[ENV_KEYS.ARBIPAY_STORE_CODE]?.trim() || "exchange";
-    const privateKeyBase64 =
-      process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64]?.trim();
-    const rawPrivateKey = process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY]?.trim();
+    const privateKeyBase64 = process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64]
+      ?.trim()
+      .replace(/\s+/g, "");
 
     const privateKey = Buffer.from(privateKeyBase64!, "base64").toString(
       "utf-8",
@@ -837,11 +843,19 @@ export class RubPaymentProviderService {
       }),
     );
     const signingInput = `${header}.${payload}`;
+
+    const keyObject = createPrivateKey({
+      key: env.privateKey,
+      format: "pem",
+      type: "pkcs8",
+    });
+
     const signer = createSign("RSA-SHA256");
     signer.update(signingInput);
     signer.end();
+
     const signature = signer
-      .sign(env.privateKey)
+      .sign(keyObject)
       .toString("base64")
       .replace(/=/g, "")
       .replace(/\+/g, "-")
