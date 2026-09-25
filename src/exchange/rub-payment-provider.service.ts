@@ -791,7 +791,7 @@ export class RubPaymentProviderService {
       process.env[ENV_KEYS.ARBIPAY_API_URL]?.trim() || "https://arbipay.online";
     const clientId = process.env[ENV_KEYS.ARBIPAY_CLIENT_ID]?.trim();
     const storeCode =
-      process.env[ENV_KEYS.ARBIPAY_STORE_CODE]?.trim() || "exchange";
+      process.env[ENV_KEYS.ARBIPAY_STORE_CODE]?.trim() || "";
     const privateKeyBase64 = process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64]
       ?.trim()
       .replace(/\s+/g, "");
