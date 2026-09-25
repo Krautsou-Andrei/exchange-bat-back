@@ -10,7 +10,7 @@ import {
 import axios from "axios";
 import { Context, Markup } from "telegraf";
 
-import QRCode from "qrcode";
+import * as QRCode from "qrcode";
 import { Input } from "telegraf";
 
 import { AuthService } from "src/auth/auth.service";
