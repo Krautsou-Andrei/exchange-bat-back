@@ -396,8 +396,7 @@ export class RubPaymentProviderService {
     const data: Record<string, unknown> = {
       input_amount: Number(this.formatAmount(params.amount)),
       payment_method: 1,
-      input_currency_code: "RUB",
-      store_code: env.storeCode,
+      input_currency_code: "RUB",   
       metadata: { order_id: params.externalId },
     };
 
