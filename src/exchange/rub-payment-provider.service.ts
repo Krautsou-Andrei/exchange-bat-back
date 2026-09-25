@@ -459,6 +459,19 @@ export class RubPaymentProviderService {
         clientId: env.clientId,
       });
 
+      // 👇 ДОБАВЬТЕ ЭТО
+      if (axios.isAxiosError(error)) {
+        console.error("[rub-payment:arbipay] create payment failed", {
+          message: details.message,
+          status: error.response?.status,
+          url: error.config?.url,
+          method: error.config?.method,
+          requestData: data, // ← что отправили
+          responseData: error.response?.data, // ← что вернул ARBIPAY
+          responseHeaders: error.response?.headers,
+        });
+      }
+
       throw new ServiceUnavailableException({
         message: "Failed to create ARBIPAY RUB payment",
         error: details.message,
@@ -790,8 +803,7 @@ export class RubPaymentProviderService {
     const apiUrl =
       process.env[ENV_KEYS.ARBIPAY_API_URL]?.trim() || "https://arbipay.online";
     const clientId = process.env[ENV_KEYS.ARBIPAY_CLIENT_ID]?.trim();
-    const storeCode =
-      process.env[ENV_KEYS.ARBIPAY_STORE_CODE]?.trim() || "";
+    const storeCode = process.env[ENV_KEYS.ARBIPAY_STORE_CODE]?.trim() || "";
     const privateKeyBase64 = process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64]
       ?.trim()
       .replace(/\s+/g, "");
@@ -800,15 +812,6 @@ export class RubPaymentProviderService {
       "utf-8",
     );
 
-    console.log(
-      !apiUrl || !clientId || !privateKey,
-      !apiUrl,
-      !clientId,
-      !privateKey,
-      apiUrl,
-      clientId,
-      privateKey,
-    );
     if (!apiUrl || !clientId || !privateKey) {
       throw new BadRequestException("ARBIPAY payment env is not configured");
     }
