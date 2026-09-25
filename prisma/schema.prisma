@@ -130,6 +130,7 @@ model ExternalPaymentService {
   rubPaymentTerminalName  String?
   rubPaymentTerminalKey   String?
   rubPaymentRateSource    String                        @default("CBR")
+  rubPaymentProvider      String                        @default("CBR")
   rubPaymentCostPercent   Float                         @default(0)
   rubPaymentMarginPercent Float                         @default(0)
   isActive                Boolean                       @default(true)
@@ -328,6 +329,7 @@ model DiditConfig {
   rateAutoUpdateEnabled                Boolean  @default(true)
   rubUsdtRateSource                    String   @default("CBR")
   rubUsdtPairRateSource                String   @default("CBR")
+  rubPaymentProvider                   String   @default("CBR")
   cbrCostMarkupPercent                 Float    @default(5)
   rapiraCostMarkupPercent              Float    @default(3)
   cbrMarginPercent                     Float    @default(2)

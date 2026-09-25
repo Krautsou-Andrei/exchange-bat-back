@@ -852,6 +852,7 @@ export class AdminService {
         rateAutoUpdateEnabled: true,
         rubUsdtRateSource: "CBR",
         rubUsdtPairRateSource: "CBR",
+        rubPaymentProvider: "CBR",
         cbrCostMarkupPercent: 5,
         rapiraCostMarkupPercent: 3,
         cbrMarginPercent: 2,
@@ -914,6 +915,7 @@ export class AdminService {
     rateAutoUpdateEnabled?: boolean | string | null;
     rubUsdtRateSource?: string | null;
     rubUsdtPairRateSource?: string | null;
+    rubPaymentProvider?: string | null;
     cbrCostMarkupPercent?: number | string | null;
     rapiraCostMarkupPercent?: number | string | null;
     cbrMarginPercent?: number | string | null;
@@ -1034,6 +1036,10 @@ export class AdminService {
     const rubUsdtPairRateSource = hasRubUsdtPairRateSource
       ? this.normalizeRubUsdtRateSource(dto.rubUsdtPairRateSource)
       : "CBR";
+    const hasRubPaymentProvider = dto.rubPaymentProvider !== undefined;
+    const rubPaymentProvider = hasRubPaymentProvider
+      ? this.normalizeRubPaymentProvider(dto.rubPaymentProvider)
+      : "CBR";
     const hasCbrCostMarkupPercent = dto.cbrCostMarkupPercent !== undefined;
     const cbrCostMarkupPercent = hasCbrCostMarkupPercent
       ? this.normalizePercent(dto.cbrCostMarkupPercent, 5)
@@ -1137,6 +1143,7 @@ export class AdminService {
         rateAutoUpdateEnabled,
         rubUsdtRateSource,
         rubUsdtPairRateSource,
+        rubPaymentProvider,
         cbrCostMarkupPercent,
         rapiraCostMarkupPercent,
         cbrMarginPercent,
@@ -1215,6 +1222,7 @@ export class AdminService {
         ...(hasRateAutoUpdateEnabled ? { rateAutoUpdateEnabled } : {}),
         ...(hasRubUsdtRateSource ? { rubUsdtRateSource } : {}),
         ...(hasRubUsdtPairRateSource ? { rubUsdtPairRateSource } : {}),
+        ...(hasRubPaymentProvider ? { rubPaymentProvider } : {}),
         ...(hasCbrCostMarkupPercent ? { cbrCostMarkupPercent } : {}),
         ...(hasRapiraCostMarkupPercent ? { rapiraCostMarkupPercent } : {}),
         ...(hasCbrMarginPercent ? { cbrMarginPercent } : {}),
@@ -1362,6 +1370,7 @@ export class AdminService {
       rateAutoUpdateEnabled: config?.rateAutoUpdateEnabled ?? true,
       rubUsdtRateSource: config?.rubUsdtRateSource || "CBR",
       rubUsdtPairRateSource: config?.rubUsdtPairRateSource || "CBR",
+      rubPaymentProvider: config?.rubPaymentProvider || "CBR",
       cbrCostMarkupPercent: config?.cbrCostMarkupPercent ?? 5,
       rapiraCostMarkupPercent: config?.rapiraCostMarkupPercent ?? 3,
       cbrMarginPercent: config?.cbrMarginPercent ?? 2,
@@ -1537,6 +1546,14 @@ export class AdminService {
       .toUpperCase() === "RAPIRA"
       ? "RAPIRA"
       : "CBR";
+  }
+
+  private normalizeRubPaymentProvider(value: string | null | undefined) {
+    const normalized = String(value || "").trim().toUpperCase();
+
+    if (normalized === "ARBIPAY") return "ARBIPAY";
+    if (normalized === "RAPIRA") return "RAPIRA";
+    return "CBR";
   }
 
   private normalizeRateUpdateSchedule(value: string | null | undefined) {

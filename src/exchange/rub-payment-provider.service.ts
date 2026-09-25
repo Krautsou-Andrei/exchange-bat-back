@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import axios, { AxiosError } from "axios";
 import { Buffer } from "buffer";
-import { createHash, createHmac } from "crypto";
+import { createHash, createHmac, createSign, timingSafeEqual } from "crypto";
 import { PrismaService } from "src/prisma/prisma.service";
 import { ENV_KEYS, PAYMENT_PROVIDERS } from "src/shared/constants/currencies";
 import { sleep } from "src/shared/lib/sleep";
@@ -17,10 +17,12 @@ type CreateRubPaymentParams = {
   amount: number;
   callbackUrl: string;
   rateSource?: RubPaymentRateSource;
+  provider?: RubPaymentProvider;
   rubPaymentEnv?: RubPaymentEnv;
 };
 
 export type RubPaymentRateSource = "CBR" | "RAPIRA";
+export type RubPaymentProvider = "CBR" | "RAPIRA" | "ARBIPAY";
 
 export type RubPaymentEnv = {
   apiUrl: string;
@@ -61,6 +63,15 @@ export type NspkPaymentStatusItem = {
   raw: Record<string, unknown>;
 };
 
+export type ArbipayPaymentStatusItem = {
+  id?: string;
+  status?: string;
+  providerPaymentId?: string;
+  qrUrl?: string;
+  paymentUrl?: string;
+  raw: Record<string, unknown>;
+};
+
 @Injectable()
 export class RubPaymentProviderService {
   constructor(private readonly prisma: PrismaService) {}
@@ -69,10 +80,18 @@ export class RubPaymentProviderService {
     return PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
   }
 
-  async getCallbackUrl(rateSource?: RubPaymentRateSource) {
-    const callbackUrl = (await this.isNspkProviderEnabled(rateSource))
-      ? this.getNspkCallbackUrl()
-      : this.getSbpBusinessCallbackUrl();
+  async getCallbackUrl(
+    provider?: RubPaymentProvider,
+    rateSource?: RubPaymentRateSource,
+  ) {
+    const selectedProvider =
+      provider || (await this.resolveRubPaymentProvider(rateSource));
+    const callbackUrl =
+      selectedProvider === "ARBIPAY"
+        ? this.getArbipayCallbackUrl()
+        : selectedProvider === "RAPIRA"
+          ? this.getNspkCallbackUrl()
+          : this.getSbpBusinessCallbackUrl();
 
     if (!/^https?:\/\//i.test(callbackUrl)) {
       throw new BadRequestException(
@@ -90,11 +109,45 @@ export class RubPaymentProviderService {
       return this.createSbpBusinessPayment(params, params.rubPaymentEnv);
     }
 
-    if (await this.isNspkProviderEnabled(params.rateSource)) {
+    const provider =
+      params.provider || (await this.resolveRubPaymentProvider(params.rateSource));
+
+    if (provider === "ARBIPAY") {
+      return this.createArbipayPayment(params);
+    }
+
+    if (provider === "RAPIRA") {
       return this.createNspkPayment(params);
     }
 
     return this.createSbpBusinessPayment(params);
+  }
+
+  async resolveRubPaymentProvider(
+    rateSource?: RubPaymentRateSource,
+  ): Promise<RubPaymentProvider> {
+    const config = await this.prisma.diditConfig.upsert({
+      where: { id: "default" },
+      create: { id: "default" },
+      update: {},
+    });
+
+    const configured = String(config.rubPaymentProvider || "")
+      .trim()
+      .toUpperCase();
+
+    if (configured === "ARBIPAY") return "ARBIPAY";
+    if (configured === "RAPIRA") return "RAPIRA";
+
+    // Keep compatibility with installations created before the separate
+    // provider selector existed.
+    if (rateSource) {
+      return rateSource === "RAPIRA" ? "RAPIRA" : "CBR";
+    }
+
+    return String(config.rubUsdtRateSource || "").toUpperCase() === "RAPIRA"
+      ? "RAPIRA"
+      : "CBR";
   }
 
   async resolveRubPaymentRateSource(): Promise<RubPaymentRateSource> {
@@ -110,7 +163,7 @@ export class RubPaymentProviderService {
   }
 
   async isNspkProviderEnabled(rateSource?: RubPaymentRateSource) {
-    const source = rateSource || (await this.resolveRubPaymentRateSource());
+    const source = rateSource || (await this.resolveRubPaymentProvider());
 
     return source === "RAPIRA";
   }
@@ -329,6 +382,126 @@ export class RubPaymentProviderService {
     }
   }
 
+  private async createArbipayPayment(
+    params: CreateRubPaymentParams,
+  ): Promise<RubPaymentProviderResponse> {
+    const env = this.getArbipayEnv();
+    const data: Record<string, unknown> = {
+      input_amount: Number(this.formatAmount(params.amount)),
+      payment_method: 1,
+      input_currency_code: "RUB",
+      store_code: env.storeCode,
+      metadata: { order_id: params.externalId },
+    };
+
+    if (env.returnUrl) {
+      data.return_url = env.returnUrl;
+    }
+
+    try {
+      const response = await axios.post<Record<string, unknown>>(
+        `${env.apiUrl.replace(/\/$/, "")}/api/payments/`,
+        undefined,
+        {
+          headers: {
+            Authorization: `Bearer ${this.createArbipayJwt(env, data)}`,
+          },
+          timeout: this.getPaymentTimeoutMs(),
+        },
+      );
+
+      let normalized = this.normalizeArbipayResponse(response.data);
+
+      // ARBIPAY may return the payment id before qr_link is generated.
+      // A status read fills the QR/link when it is already available.
+      if (
+        normalized.providerPaymentId &&
+        (!normalized.qrUrl || !normalized.paymentUrl)
+      ) {
+        try {
+          const refreshed = await this.getArbipayPaymentStatus(
+            normalized.providerPaymentId,
+          );
+          if (refreshed) {
+            normalized = {
+              ...normalized,
+              providerPaymentId:
+                refreshed.providerPaymentId || normalized.providerPaymentId,
+              paymentUrl: refreshed.paymentUrl || normalized.paymentUrl,
+              qrUrl: refreshed.qrUrl || normalized.qrUrl,
+              status: refreshed.status || normalized.status,
+              raw: { create: normalized.raw, status: refreshed.raw },
+            };
+          }
+        } catch (error) {
+          console.warn("[rub-payment:arbipay] initial status read failed", {
+            paymentId: normalized.providerPaymentId,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+
+      return normalized;
+    } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      const details = this.getProviderErrorDetails(error);
+      console.error("[rub-payment:arbipay] create payment failed", {
+        ...details,
+        clientId: env.clientId,
+      });
+
+      throw new ServiceUnavailableException({
+        message: "Failed to create ARBIPAY RUB payment",
+        error: details.message,
+        code: details.code,
+      });
+    }
+  }
+
+  async getArbipayPaymentStatus(
+    paymentId: string,
+  ): Promise<ArbipayPaymentStatusItem | null> {
+    const env = this.getArbipayEnv();
+    const response = await axios.get<Record<string, unknown>>(
+      `${env.apiUrl.replace(/\/$/, "")}/api/payments/${encodeURIComponent(
+        paymentId,
+      )}`,
+      {
+        headers: {
+          Authorization: `Bearer ${this.createArbipayJwt(env)}`,
+        },
+        timeout: this.getPaymentTimeoutMs(),
+      },
+    );
+
+    return this.normalizeArbipayResponse(response.data);
+  }
+
+  verifyArbipayWebhook(
+    payload: Record<string, unknown>,
+    signature: string | undefined,
+  ) {
+    const secret = process.env[ENV_KEYS.ARBIPAY_WEBHOOK_SECRET]?.trim();
+    if (!secret || !signature) return false;
+
+    const expected = createHmac("sha256", secret)
+      .update(this.stableJson(payload))
+      .digest("hex");
+    const normalizedSignature = signature
+      .trim()
+      .replace(/^sha256=/i, "")
+      .toLowerCase();
+
+    if (normalizedSignature.length !== expected.length) return false;
+
+    return timingSafeEqual(
+      Buffer.from(normalizedSignature, "utf8"),
+      Buffer.from(expected, "utf8"),
+    );
+  }
+
   private getNspkSignedHeaders(
     env: NspkPaymentEnv,
     method: string,
@@ -536,6 +709,34 @@ export class RubPaymentProviderService {
     };
   }
 
+  private normalizeArbipayResponse(
+    response: Record<string, unknown>,
+  ): RubPaymentProviderResponse & ArbipayPaymentStatusItem {
+    const providerPaymentId = this.firstString(response, ["id"]);
+    const qrUrl = this.firstString(response, ["qr_link"]);
+    const paymentUrl = this.firstString(response, [
+      "arbipay_link",
+      "payment_link",
+    ]);
+    const status = this.firstString(response, ["payment_status"]);
+
+    if (!providerPaymentId) {
+      throw new BadRequestException(
+        "ARBIPAY returned no payment identifier",
+      );
+    }
+
+    return {
+      provider: PAYMENT_PROVIDERS.RUB_ARBIPAY,
+      providerPaymentId,
+      id: providerPaymentId,
+      status,
+      paymentUrl,
+      qrUrl,
+      raw: response,
+    };
+  }
+
   private formatNspkFailures(response: Record<string, unknown>) {
     const failures = Array.isArray(response.failures) ? response.failures : [];
     const message = failures
@@ -579,6 +780,74 @@ export class RubPaymentProviderService {
     }
 
     return { apiUrl, apiKeyAuth, terminalName, terminalKey };
+  }
+
+  private getArbipayEnv() {
+    const apiUrl =
+      process.env[ENV_KEYS.ARBIPAY_API_URL]?.trim() ||
+      "https://arbipay.online";
+    const clientId = process.env[ENV_KEYS.ARBIPAY_CLIENT_ID]?.trim();
+    const storeCode = process.env[ENV_KEYS.ARBIPAY_STORE_CODE]?.trim();
+    const privateKeyBase64 = process.env[
+      ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64
+    ]?.trim();
+    const rawPrivateKey = process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY]?.trim();
+    const privateKey = privateKeyBase64
+      ? Buffer.from(privateKeyBase64, "base64").toString("utf8")
+      : rawPrivateKey?.replace(/\\n/g, "\n");
+
+    if (!apiUrl || !clientId || !storeCode || !privateKey) {
+      throw new BadRequestException("ARBIPAY payment env is not configured");
+    }
+
+    return {
+      apiUrl,
+      clientId,
+      storeCode,
+      privateKey,
+      returnUrl: process.env[ENV_KEYS.ARBIPAY_RETURN_URL]?.trim() || undefined,
+    };
+  }
+
+  private createArbipayJwt(
+    env: ReturnType<RubPaymentProviderService["getArbipayEnv"]>,
+    data?: Record<string, unknown>,
+  ) {
+    const encode = (value: string) =>
+      Buffer.from(value, "utf8")
+        .toString("base64")
+        .replace(/=/g, "")
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_");
+    const header = encode(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+    const payload = encode(
+      JSON.stringify({
+        // ARBIPAY documents client_id as a string claim. Keep the value
+        // unchanged even when it contains only digits.
+        client_id: env.clientId,
+        exp: Math.floor(Date.now() / 1000) + 300,
+        ...(data ? { data } : {}),
+      }),
+    );
+    const signingInput = `${header}.${payload}`;
+    const signer = createSign("RSA-SHA256");
+    signer.update(signingInput);
+    signer.end();
+    const signature = signer
+      .sign(env.privateKey)
+      .toString("base64")
+      .replace(/=/g, "")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_");
+
+    return `${signingInput}.${signature}`;
+  }
+
+  private getArbipayCallbackUrl() {
+    return (
+      process.env[ENV_KEYS.ARBIPAY_CALLBACK_URL]?.trim() ||
+      `${this.getPublicApiUrl()}/api/exchange/payment/arbipay/callback`
+    );
   }
 
   getSbpBusinessCallbackUrl() {
@@ -645,6 +914,25 @@ export class RubPaymentProviderService {
 
   private getPublicApiUrl() {
     return (process.env.PUBLIC_API_URL || "").replace(/\/$/, "");
+  }
+
+  private stableJson(value: unknown): string {
+    if (Array.isArray(value)) {
+      return `[${value.map((item) => this.stableJson(item)).join(",")}]`;
+    }
+
+    if (value && typeof value === "object") {
+      const record = value as Record<string, unknown>;
+      return `{${Object.keys(record)
+        .sort()
+        .map(
+          (key) =>
+            `${JSON.stringify(key)}:${this.stableJson(record[key])}`,
+        )
+        .join(",")}}`;
+    }
+
+    return JSON.stringify(value);
   }
 
   private getObject(source: Record<string, unknown>, key: string) {

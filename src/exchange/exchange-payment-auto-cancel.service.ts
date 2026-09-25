@@ -17,6 +17,8 @@ import {
 import { ExchangeService } from "./exchange.service";
 
 const NSPK_AUTO_CANCEL_AFTER_MS = 12 * 60 * 1000;
+const ARBIPAY_AUTO_CANCEL_AFTER_MS = 30 * 60 * 1000;
+const PROVIDER_RECONCILE_AFTER_MS = 12 * 60 * 1000;
 const NSPK_AUTO_CANCEL_TICK_MS = 60 * 1000;
 
 type PaymentWithExchange = Prisma.PaymentGetPayload<{
@@ -59,10 +61,12 @@ export class ExchangePaymentAutoCancelService
     this.running = true;
 
     try {
-      const cutoff = new Date(Date.now() - NSPK_AUTO_CANCEL_AFTER_MS);
+      const cutoff = new Date(Date.now() - PROVIDER_RECONCILE_AFTER_MS);
       const payments = await this.prisma.payment.findMany({
         where: {
-          provider: PAYMENT_PROVIDERS.RUB_NSPK,
+          provider: {
+            in: [PAYMENT_PROVIDERS.RUB_NSPK, PAYMENT_PROVIDERS.RUB_ARBIPAY],
+          },
           statusPayment: {
             in: [STATUS_EXCHANGE.IN_PROGRESS, STATUS_EXCHANGE.WAIT_BANK],
           },
@@ -75,8 +79,8 @@ export class ExchangePaymentAutoCancelService
       });
 
       for (const payment of payments) {
-        await this.processExpiredNspkPayment(payment).catch((error) => {
-          console.error("[rub-payment:nspk] auto cancel failed", {
+        await this.processExpiredPayment(payment).catch((error) => {
+          console.error("[rub-payment] provider reconciliation failed", {
             paymentId: payment.id,
             externalId: payment.externalId,
             providerPaymentId: payment.providerPaymentId,
@@ -89,7 +93,7 @@ export class ExchangePaymentAutoCancelService
     }
   }
 
-  private async processExpiredNspkPayment(payment: PaymentWithExchange) {
+  private async processExpiredPayment(payment: PaymentWithExchange) {
     const currentPayment = await this.prisma.payment.findUnique({
       where: { id: payment.id },
       include: { exchange: true },
@@ -103,9 +107,15 @@ export class ExchangePaymentAutoCancelService
       return;
     }
 
-    const providerStatus = await this.rubPaymentProvider.getNspkPaymentStatus(
-      currentPayment.externalId,
-    );
+    const isArbipay =
+      currentPayment.provider === PAYMENT_PROVIDERS.RUB_ARBIPAY;
+    const providerStatus = isArbipay
+      ? await this.rubPaymentProvider.getArbipayPaymentStatus(
+          currentPayment.providerPaymentId || currentPayment.paymentId || "",
+        )
+      : await this.rubPaymentProvider.getNspkPaymentStatus(
+          currentPayment.externalId,
+        );
     const status = this.mapProviderStatus(providerStatus);
 
     if (status === STATUS_EXCHANGE.OK) {
@@ -124,6 +134,30 @@ export class ExchangePaymentAutoCancelService
       await this.applyPaymentStatus(currentPayment, status, {
         status: providerStatus?.raw || null,
       });
+      return;
+    }
+
+    // ARBIPAY has a 30-minute payment lifetime and no cancel endpoint in the
+    // documented API. Keep reconciling until that timeout instead of marking
+    // a still-pending QR as canceled after NSPK's 12-minute cutoff.
+    if (
+      isArbipay &&
+      Date.now() - currentPayment.updatedAt.getTime() <
+        ARBIPAY_AUTO_CANCEL_AFTER_MS
+    ) {
+      return;
+    }
+
+    if (isArbipay) {
+      await this.applyPaymentStatus(
+        currentPayment,
+        STATUS_EXCHANGE.TIMEOUT,
+        {
+          status: providerStatus?.raw || null,
+          reason: "arbipay_timeout_after_30_minutes",
+        },
+        providerStatus?.id || currentPayment.providerPaymentId || undefined,
+      );
       return;
     }
 

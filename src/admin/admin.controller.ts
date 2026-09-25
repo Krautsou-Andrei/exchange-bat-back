@@ -989,6 +989,7 @@ export class AdminController {
       rateAutoUpdateEnabled?: boolean | string | null;
       rubUsdtRateSource?: string | null;
       rubUsdtPairRateSource?: string | null;
+      rubPaymentProvider?: string | null;
       cbrCostMarkupPercent?: number | string | null;
       rapiraCostMarkupPercent?: number | string | null;
       cbrMarginPercent?: number | string | null;

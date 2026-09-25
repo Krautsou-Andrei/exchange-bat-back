@@ -527,6 +527,12 @@ export class TelegramButtonService {
         },
       ],
       [
+        {
+          text: "RUB-платежи: ARBIPAY",
+          callback_data: "admin_rates:payment-source:ARBIPAY",
+        },
+      ],
+      [
         await this.getCallbackButton(
           "ADMIN_RATE_CBR_COST",
           "admin_rates:edit:cbrCostMarkupPercent",

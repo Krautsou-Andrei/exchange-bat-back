@@ -30,6 +30,7 @@ import {
 import {
   NspkPaymentStatusItem,
   RubPaymentEnv,
+  RubPaymentProvider,
   RubPaymentProviderService,
   RubPaymentRateSource,
 } from "./rub-payment-provider.service";
@@ -44,6 +45,7 @@ type ExchangeDeliveryOptions = {
   skipUserVerificationCheck?: boolean;
   skipReferralProcessing?: boolean;
   rubPaymentRateSource?: RubPaymentRateSource;
+  rubPaymentProvider?: RubPaymentProvider;
   rubPaymentEnv?: RubPaymentEnv;
   externalPaymentServiceId?: string;
   externalPaymentCostPercent?: number;
@@ -484,6 +486,17 @@ export class ExchangeService {
     };
   }
 
+  async handleArbipayCallback(
+    body: PaymentCallbackBody,
+    signature?: string,
+  ) {
+    if (!this.rubPaymentProvider.verifyArbipayWebhook(body, signature)) {
+      throw new BadRequestException("Invalid ARBIPAY webhook signature");
+    }
+
+    return this.handlePaymentCallback(body);
+  }
+
   async cancelLatestExchangeForUser(userId: string) {
     const exchange = await this.prisma.exchange.findFirst({
       where: {
@@ -684,6 +697,16 @@ export class ExchangeService {
     );
   }
 
+  private mapArbipayPaymentStatus(
+    statusItem: { status?: string; error?: unknown } | null,
+  ) {
+    if (!statusItem || statusItem.error) {
+      return STATUS_EXCHANGE.IN_PROGRESS;
+    }
+
+    return mapCallbackStatus(statusItem.status);
+  }
+
   /**
    * Reconciles a pending NSPK payment with the provider. This closes the gap
    * when the provider callback was delayed or never reached this backend.
@@ -694,7 +717,11 @@ export class ExchangeService {
       include: { exchange: true },
     });
 
-    if (!payment || payment.provider !== PAYMENT_PROVIDERS.RUB_NSPK) {
+    if (
+      !payment ||
+      (payment.provider !== PAYMENT_PROVIDERS.RUB_NSPK &&
+        payment.provider !== PAYMENT_PROVIDERS.RUB_ARBIPAY)
+    ) {
       return payment?.statusPayment || null;
     }
 
@@ -705,10 +732,18 @@ export class ExchangeService {
       return payment.statusPayment;
     }
 
-    const providerStatus = await this.rubPaymentProvider.getNspkPaymentStatus(
-      payment.externalId,
-    );
-    const status = this.mapNspkPaymentStatus(providerStatus);
+    const providerStatus =
+      payment.provider === PAYMENT_PROVIDERS.RUB_ARBIPAY
+        ? await this.rubPaymentProvider.getArbipayPaymentStatus(
+            payment.providerPaymentId || payment.paymentId || "",
+          )
+        : await this.rubPaymentProvider.getNspkPaymentStatus(
+            payment.externalId,
+          );
+    const status =
+      payment.provider === PAYMENT_PROVIDERS.RUB_ARBIPAY
+        ? this.mapArbipayPaymentStatus(providerStatus)
+        : this.mapNspkPaymentStatus(providerStatus);
     const providerPaymentId =
       providerStatus?.id ||
       providerStatus?.providerPaymentId ||
@@ -1285,23 +1320,31 @@ export class ExchangeService {
       where: { id: exchangeId },
       include: { user: true },
     });
-    const rateSource =
+    const configuredRateSource =
       deliveryOptions?.rubPaymentRateSource ||
       (await this.rubPaymentProvider.resolveRubPaymentRateSource());
+    const provider =
+      deliveryOptions?.rubPaymentProvider ||
+      (await this.rubPaymentProvider.resolveRubPaymentProvider(
+        configuredRateSource,
+      ));
+    const rateSource = provider === "ARBIPAY" ? "RAPIRA" : configuredRateSource;
     const useCustomRubPaymentEnv =
-      Boolean(deliveryOptions?.rubPaymentEnv) && rateSource === "CBR";
+      Boolean(deliveryOptions?.rubPaymentEnv) && provider === "CBR";
     const useExternalSbpPaymentEnv =
       Boolean(deliveryOptions?.externalPaymentServiceId) &&
-      rateSource === "CBR";
+      provider === "CBR";
     const callbackUrl = useExternalSbpPaymentEnv
       ? this.rubPaymentProvider.getExternalSbpBusinessCallbackUrl()
       : useCustomRubPaymentEnv
         ? this.rubPaymentProvider.getSbpBusinessCallbackUrl()
-        : await this.rubPaymentProvider.getCallbackUrl(rateSource);
+        : await this.rubPaymentProvider.getCallbackUrl(provider, rateSource);
     const providerName =
-      rateSource === "RAPIRA"
+      provider === "RAPIRA"
         ? PAYMENT_PROVIDERS.RUB_NSPK
-        : PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
+        : provider === "ARBIPAY"
+          ? PAYMENT_PROVIDERS.RUB_ARBIPAY
+          : PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
 
     let providerPayment: Awaited<
       ReturnType<RubPaymentProviderService["createPayment"]>
@@ -1313,6 +1356,7 @@ export class ExchangeService {
         amount,
         callbackUrl,
         rateSource,
+        provider,
         rubPaymentEnv: useExternalSbpPaymentEnv
           ? this.rubPaymentProvider.getExternalSbpBusinessEnv()
           : useCustomRubPaymentEnv

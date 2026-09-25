@@ -13,6 +13,7 @@ import { ExchangeService } from "src/exchange/exchange.service";
 import { PrismaService } from "src/prisma/prisma.service";
 import { CURRENCIES } from "src/shared/constants/currencies";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import type { RubPaymentProvider } from "src/exchange/rub-payment-provider.service";
 import {
   CreateExternalPaymentPartnerDto,
   CreateExternalPaymentServiceDto,
@@ -24,7 +25,7 @@ import {
   verifyDigisellerSignature,
 } from "./lib/digiseller-signature";
 
-export type ExternalRubPaymentRateSource = "CBR" | "RAPIRA";
+export type ExternalRubPaymentRateSource = RubPaymentProvider;
 
 @Injectable()
 export class ExternalPaymentsService {
@@ -68,20 +69,32 @@ export class ExternalPaymentsService {
    * credentials or requiring a separate admin-panel session.
    */
   async updateRubPaymentRateSource(source: ExternalRubPaymentRateSource) {
-    const normalized = source === "RAPIRA" ? "RAPIRA" : "CBR";
+    const normalized = this.normalizeRubPaymentProvider(source);
+    const rateSource = normalized === "ARBIPAY" ? "RAPIRA" : normalized;
+    await this.prisma.diditConfig.upsert({
+      where: { id: "default" },
+      create: { id: "default", rubPaymentProvider: normalized },
+      update: { rubPaymentProvider: normalized },
+    });
     const result = await this.prisma.externalPaymentService.updateMany({
       where: { isActive: true },
-      data: { rubPaymentRateSource: normalized },
+      data: {
+        rubPaymentProvider: normalized,
+        rubPaymentRateSource: rateSource,
+      },
     });
 
     return {
-      source: normalized as ExternalRubPaymentRateSource,
+      source: normalized,
       updated: result.count,
     };
   }
 
   async create(dto: CreateExternalPaymentServiceDto) {
     const type = dto.type || "DIGISELLER";
+    const provider = this.normalizeRubPaymentProvider(
+      dto.rubPaymentProvider || dto.rubPaymentRateSource,
+    );
 
     const service = await this.prisma.externalPaymentService.create({
       data: {
@@ -100,9 +113,11 @@ export class ExternalPaymentsService {
         rubPaymentTerminalKey: dto.rubPaymentTerminalKey
           ? this.secretCrypto.encrypt(dto.rubPaymentTerminalKey)
           : null,
-        rubPaymentRateSource: this.normalizeRubPaymentRateSource(
-          dto.rubPaymentRateSource,
-        ),
+        rubPaymentRateSource:
+          provider === "ARBIPAY"
+            ? "RAPIRA"
+            : this.normalizeRubPaymentRateSource(dto.rubPaymentRateSource),
+        rubPaymentProvider: provider,
         rubPaymentCostPercent: dto.rubPaymentCostPercent ?? 0,
         rubPaymentMarginPercent: dto.rubPaymentMarginPercent ?? 0,
         isActive: dto.isActive ?? true,
@@ -153,10 +168,25 @@ export class ExternalPaymentsService {
               ),
             }
           : {}),
-        ...(dto.rubPaymentRateSource !== undefined
+        ...(dto.rubPaymentRateSource !== undefined ||
+        dto.rubPaymentProvider !== undefined
           ? {
-              rubPaymentRateSource: this.normalizeRubPaymentRateSource(
-                dto.rubPaymentRateSource,
+              rubPaymentRateSource:
+                this.normalizeRubPaymentProvider(
+                  dto.rubPaymentProvider || dto.rubPaymentRateSource,
+                ) ===
+                "ARBIPAY"
+                  ? "RAPIRA"
+                  : this.normalizeRubPaymentRateSource(
+                      dto.rubPaymentRateSource,
+                    ),
+            }
+          : {}),
+        ...(dto.rubPaymentRateSource !== undefined ||
+        dto.rubPaymentProvider !== undefined
+          ? {
+              rubPaymentProvider: this.normalizeRubPaymentProvider(
+                dto.rubPaymentProvider || dto.rubPaymentRateSource,
               ),
             }
           : {}),
@@ -435,9 +465,13 @@ export class ExternalPaymentsService {
 
     try {
       const user = await this.getOrCreateTechnicalUser(service.id);
-      const rateSource = this.normalizeRubPaymentRateSource(
-        service.rubPaymentRateSource,
+      const provider = this.normalizeRubPaymentProvider(
+        service.rubPaymentProvider || service.rubPaymentRateSource,
       );
+      const rateSource =
+        provider === "ARBIPAY"
+          ? "RAPIRA"
+          : this.normalizeRubPaymentRateSource(service.rubPaymentRateSource);
       const payment = await this.exchangeService.createExternalRubQrPayment({
         userId: user.id,
         externalId: this.buildExternalOrderId(service.id, invoiceId),
@@ -446,6 +480,7 @@ export class ExternalPaymentsService {
           this.optionalString(body.description) || `Digiseller invoice ${invoiceId}`,
       }, {
         rubPaymentRateSource: rateSource,
+        rubPaymentProvider: provider,
         externalPaymentServiceId: service.id,
         externalPaymentCostPercent: service.rubPaymentCostPercent,
         externalPaymentMarginPercent: service.rubPaymentMarginPercent,
@@ -562,6 +597,9 @@ export class ExternalPaymentsService {
         rubPaymentRateSource: this.normalizeRubPaymentRateSource(
           service.rubPaymentRateSource,
         ),
+        rubPaymentProvider: this.normalizeRubPaymentProvider(
+          service.rubPaymentProvider || service.rubPaymentRateSource,
+        ),
         rubPaymentCostPercent: service.rubPaymentCostPercent,
         rubPaymentMarginPercent: service.rubPaymentMarginPercent,
       },
@@ -649,6 +687,9 @@ export class ExternalPaymentsService {
         paymentMethodId: service.paymentMethodId,
         rubPaymentRateSource: this.normalizeRubPaymentRateSource(
           service.rubPaymentRateSource,
+        ),
+        rubPaymentProvider: this.normalizeRubPaymentProvider(
+          service.rubPaymentProvider || service.rubPaymentRateSource,
         ),
         rubPaymentCostPercent: service.rubPaymentCostPercent,
         rubPaymentMarginPercent: service.rubPaymentMarginPercent,
@@ -1021,6 +1062,9 @@ export class ExternalPaymentsService {
         rubPaymentRateSource: this.normalizeRubPaymentRateSource(
           service.rubPaymentRateSource,
         ),
+        rubPaymentProvider: this.normalizeRubPaymentProvider(
+          service.rubPaymentProvider || service.rubPaymentRateSource,
+        ),
         rubPaymentCostPercent: service.rubPaymentCostPercent,
         rubPaymentMarginPercent: service.rubPaymentMarginPercent,
       },
@@ -1127,6 +1171,7 @@ export class ExternalPaymentsService {
     service: {
       id: string;
       rubPaymentRateSource: string;
+      rubPaymentProvider?: string;
       rubPaymentCostPercent: number;
       rubPaymentMarginPercent: number;
     },
@@ -1144,6 +1189,13 @@ export class ExternalPaymentsService {
       (kind === "api"
         ? this.buildApiExternalOrderId(service.id, invoice.invoiceId)
         : this.buildExternalOrderId(service.id, invoice.invoiceId));
+    const provider = this.normalizeRubPaymentProvider(
+      service.rubPaymentProvider || service.rubPaymentRateSource,
+    );
+    const rateSource =
+      provider === "ARBIPAY"
+        ? "RAPIRA"
+        : this.normalizeRubPaymentRateSource(service.rubPaymentRateSource);
     const payment = await this.exchangeService.createExternalRubQrPayment(
       {
         userId: user.id,
@@ -1153,9 +1205,8 @@ export class ExternalPaymentsService {
       },
       {
         paymentMethod: kind === "api" ? "EXTERNAL_API" : "DIGISELLER",
-        rubPaymentRateSource: this.normalizeRubPaymentRateSource(
-          service.rubPaymentRateSource,
-        ),
+        rubPaymentRateSource: rateSource,
+        rubPaymentProvider: provider,
         externalPaymentServiceId: service.id,
         externalPaymentCostPercent: service.rubPaymentCostPercent,
         externalPaymentMarginPercent: service.rubPaymentMarginPercent,
@@ -1742,7 +1793,18 @@ export class ExternalPaymentsService {
   }
 
   private normalizeRubPaymentRateSource(value: unknown): "CBR" | "RAPIRA" {
-    return String(value || "").toUpperCase() === "RAPIRA" ? "RAPIRA" : "CBR";
+    const normalized = String(value || "").toUpperCase();
+    return normalized === "RAPIRA" || normalized === "ARBIPAY"
+      ? "RAPIRA"
+      : "CBR";
+  }
+
+  private normalizeRubPaymentProvider(value: unknown): RubPaymentProvider {
+    const normalized = String(value || "").trim().toUpperCase();
+
+    if (normalized === "ARBIPAY") return "ARBIPAY";
+    if (normalized === "RAPIRA") return "RAPIRA";
+    return "CBR";
   }
 
   private buildInvoiceQuery(query: Record<string, unknown>) {

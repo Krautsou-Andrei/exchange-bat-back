@@ -412,7 +412,7 @@ export class TelegramRateControlService {
         ctx,
         [
           "<b>Источник RUB-платежей переключён</b>",
-          `Источник: <code>${result.source === "RAPIRA" ? "Rapira" : "SBP"}</code>`,
+          `Источник: <code>${this.formatRubPaymentProvider(result.source)}</code>`,
           `Активных внешних сервисов обновлено: <code>${
             result.updated
           }</code>`,
@@ -922,6 +922,11 @@ export class TelegramRateControlService {
 
   private formatRubUsdtRateSource(source: RubUsdtRateSource) {
     return source === "RAPIRA" ? "Rapira" : "ЦБ";
+  }
+
+  private formatRubPaymentProvider(source: ExternalRubPaymentRateSource) {
+    if (source === "ARBIPAY") return "ARBIPAY / SBP RUB";
+    return source === "RAPIRA" ? "Rapira / NSPK" : "ЦБ / SBP";
   }
 
   private formatOptionalRateNumber(value?: number | null) {

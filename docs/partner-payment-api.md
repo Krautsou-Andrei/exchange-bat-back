@@ -22,9 +22,11 @@ https://ex-88.pro/api/partner/payments
 1. Откройте раздел `Внешние платежи` и создайте сервис.
 2. Выберите тип `API для стороннего сервиса`, включите `Сервис подключен` и
    задайте понятное название, например `QR API партнёров`.
-3. Выберите источник QR: `RAPIRA` для NSPK/Rapira либо `CBR` для SBP Business.
-   Это определяет, через какого внутреннего провайдера EX88 будет создавать QR
-   для всех партнёров данного сервиса.
+3. Выберите провайдер QR: `RAPIRA` для NSPK/Rapira, `CBR` для SBP Business либо
+   `ARBIPAY` для SBP в RUB. Это определяет, через какого внутреннего провайдера
+   EX88 будет создавать QR для всех партнёров данного сервиса. Для `ARBIPAY`
+   курс, себестоимость и маржа остаются по существующей логике Rapira; endpoint
+   `/api/rates` ARBIPAY не используется.
 4. Для сервиса типа API поля `Seller ID`, `ID способа оплаты в Digiseller` и
    разрешённые IP не заполняйте. Внутренний секрет сервиса должен быть случайной
    строкой и остаётся только в EX88: партнёру его не передают.
@@ -43,8 +45,12 @@ EX88. Для `CBR` требуются `EXTERNAL_RUB_PAYMENT_API_URL`,
 `EXTERNAL_RUB_PAYMENT_API_KEY_AUTH`, `EXTERNAL_RUB_PAYMENT_TERMINAL_NAME` и
 `EXTERNAL_RUB_PAYMENT_TERMINAL_KEY`; для `RAPIRA` - `NSPK_PAYMENT_NAME`,
 `NSPK_PAYMENT_MERCHANT` и `NSPK_PAYMENT_SECRET` (при необходимости также
-`NSPK_PAYMENT_API_URL`). Это секреты backend: они не вносятся в карточку
-партнёра и ему не передаются.
+`NSPK_PAYMENT_API_URL`). Для `ARBIPAY` требуются `ARBIPAY_API_URL`,
+`ARBIPAY_CLIENT_ID`, `ARBIPAY_PRIVATE_KEY` (или `ARBIPAY_PRIVATE_KEY_BASE64`),
+`ARBIPAY_STORE_CODE` и `ARBIPAY_WEBHOOK_SECRET`. Webhook ARBIPAY должен быть
+настроен на `ARBIPAY_CALLBACK_URL` (по умолчанию
+`/api/exchange/payment/arbipay/callback`). Это секреты backend: они не вносятся
+в карточку партнёра и ему не передаются.
 
 ## Заголовки
 

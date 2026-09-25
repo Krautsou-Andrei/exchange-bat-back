@@ -55,8 +55,12 @@ export class CreateExternalPaymentServiceDto {
   rubPaymentTerminalKey?: string;
 
   @IsOptional()
-  @IsIn(["CBR", "RAPIRA"])
-  rubPaymentRateSource?: "CBR" | "RAPIRA";
+  @IsIn(["CBR", "RAPIRA", "ARBIPAY"])
+  rubPaymentRateSource?: "CBR" | "RAPIRA" | "ARBIPAY";
+
+  @IsOptional()
+  @IsIn(["CBR", "RAPIRA", "ARBIPAY"])
+  rubPaymentProvider?: "CBR" | "RAPIRA" | "ARBIPAY";
 
   @IsOptional()
   @Type(() => Number)
@@ -121,8 +125,12 @@ export class UpdateExternalPaymentServiceDto {
   rubPaymentTerminalKey?: string | null;
 
   @IsOptional()
-  @IsIn(["CBR", "RAPIRA"])
-  rubPaymentRateSource?: "CBR" | "RAPIRA" | null;
+  @IsIn(["CBR", "RAPIRA", "ARBIPAY"])
+  rubPaymentRateSource?: "CBR" | "RAPIRA" | "ARBIPAY" | null;
+
+  @IsOptional()
+  @IsIn(["CBR", "RAPIRA", "ARBIPAY"])
+  rubPaymentProvider?: "CBR" | "RAPIRA" | "ARBIPAY" | null;
 
   @IsOptional()
   @Type(() => Number)

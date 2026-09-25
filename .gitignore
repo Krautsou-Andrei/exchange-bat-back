@@ -42,6 +42,9 @@ lerna-debug.log*
 .env.production.local
 .env.local
 
+# Local payment-provider credentials
+.secrets/
+
 # temp directory
 .temp
 .tmp

@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, Post, Query, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Param,
+  Post,
+  Query,
+  Req,
+} from "@nestjs/common";
 import { PublicRoute } from "src/auth/decorators/public-route.decorator";
 import { RequestWithCurrentUser } from "src/shared/types/requestWithUser";
 import {
@@ -39,5 +48,18 @@ export class ExchangeController {
   @Post("/payment/callback")
   paymentCallback(@Body() body: Record<string, unknown>) {
     return this.exchangeService.handlePaymentCallback(body);
+  }
+
+  @PublicRoute()
+  @Post("/payment/arbipay/callback")
+  arbipayPaymentCallback(
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ) {
+    const signature = headers["x-signature"];
+    return this.exchangeService.handleArbipayCallback(
+      body,
+      Array.isArray(signature) ? signature[0] : signature,
+    );
   }
 }
