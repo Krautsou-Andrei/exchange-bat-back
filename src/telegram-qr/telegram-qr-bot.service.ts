@@ -560,10 +560,7 @@ export class TelegramQrBotService {
       ]);
     }
 
-    await ctx.reply(
-      "Выберите валютную пару:",
-      Markup.inlineKeyboard(buttons),
-    );
+    await ctx.reply("Выберите валютную пару:", Markup.inlineKeyboard(buttons));
   }
 
   async choosePair(config: TelegramBot, ctx: Context) {
@@ -733,7 +730,13 @@ export class TelegramQrBotService {
     }
 
     if (state?.step === "managerNotificationChatId") {
-      await this.handleManagerNotificationChatId(config, ctx, key, state, value);
+      await this.handleManagerNotificationChatId(
+        config,
+        ctx,
+        key,
+        state,
+        value,
+      );
       return;
     }
 
@@ -1112,6 +1115,9 @@ export class TelegramQrBotService {
         saved.payment.qrUrl,
         saved.payment.providerPayload,
       );
+      console.log("[qr] downloaded", {
+        url: saved.payment.qrUrl,
+      });
       const qrCaption = this.buildQrCaption(saved);
       if (
         !state.creatorStaffId ||
@@ -1285,7 +1291,9 @@ export class TelegramQrBotService {
     const normalized = value.trim();
     if (normalized !== "-" && normalized.toLowerCase() !== "пропустить") {
       if (!/^(?:-100\d{5,}|-\d+|@?[A-Za-z][\w\d_]{4,})$/.test(normalized)) {
-        await ctx.reply("Укажите корректный Chat ID канала или отправьте - чтобы пропустить.");
+        await ctx.reply(
+          "Укажите корректный Chat ID канала или отправьте - чтобы пропустить.",
+        );
         return;
       }
       state.newStaffNotificationChatId = normalized;
@@ -1472,8 +1480,14 @@ export class TelegramQrBotService {
     }
     const data = (ctx.callbackQuery as { data?: string }).data || "";
     const staffId = data.replace("staff:channel:", "");
-    const staff = await this.prisma.qrBotStaff.findUnique({ where: { id: staffId } });
-    if (!staff || staff.botId !== config.id || staff.role !== QR_BOT_STAFF_ROLE.MANAGER) {
+    const staff = await this.prisma.qrBotStaff.findUnique({
+      where: { id: staffId },
+    });
+    if (
+      !staff ||
+      staff.botId !== config.id ||
+      staff.role !== QR_BOT_STAFF_ROLE.MANAGER
+    ) {
       await ctx.reply("Менеджер не найден.");
       return;
     }
@@ -1500,8 +1514,13 @@ export class TelegramQrBotService {
       return;
     }
     const normalized = value.trim();
-    if (normalized !== "-" && !/^(?:-100\d{5,}|-\d+|@?[A-Za-z][\w\d_]{4,})$/.test(normalized)) {
-      await ctx.reply("Укажите корректный Chat ID или отправьте - чтобы удалить канал.");
+    if (
+      normalized !== "-" &&
+      !/^(?:-100\d{5,}|-\d+|@?[A-Za-z][\w\d_]{4,})$/.test(normalized)
+    ) {
+      await ctx.reply(
+        "Укажите корректный Chat ID или отправьте - чтобы удалить канал.",
+      );
       return;
     }
     const updated = await this.prisma.qrBotStaff.update({
@@ -1509,7 +1528,9 @@ export class TelegramQrBotService {
       data: { notificationChatId: normalized === "-" ? null : normalized },
     });
     this.states.delete(key);
-    await ctx.reply(`Канал менеджера ${updated.notificationChatId ? "изменён" : "удалён"}.`);
+    await ctx.reply(
+      `Канал менеджера ${updated.notificationChatId ? "изменён" : "удалён"}.`,
+    );
     await this.showQrStaff(config, ctx);
   }
 
