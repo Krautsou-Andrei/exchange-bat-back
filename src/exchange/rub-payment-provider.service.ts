@@ -110,7 +110,8 @@ export class RubPaymentProviderService {
     }
 
     const provider =
-      params.provider || (await this.resolveRubPaymentProvider(params.rateSource));
+      params.provider ||
+      (await this.resolveRubPaymentProvider(params.rateSource));
 
     if (provider === "ARBIPAY") {
       return this.createArbipayPayment(params);
@@ -553,9 +554,7 @@ export class RubPaymentProviderService {
         : [];
       const firstFailure = failures[0];
       const responseText =
-        typeof responseData === "string"
-          ? responseData.trim()
-          : "";
+        typeof responseData === "string" ? responseData.trim() : "";
       const responseMessage =
         responseText ||
         this.valueToString(responseObject?.message) ||
@@ -607,8 +606,9 @@ export class RubPaymentProviderService {
     if (typeof response === "string") {
       const message = response.trim();
       throw new BadRequestException(
-        message ? `RUB payment provider rejected the request: ${message}` :
-          "RUB payment provider returned an empty response",
+        message
+          ? `RUB payment provider rejected the request: ${message}`
+          : "RUB payment provider returned an empty response",
       );
     }
     const data = this.getObject(response, "data") || response;
@@ -721,9 +721,7 @@ export class RubPaymentProviderService {
     const status = this.firstString(response, ["payment_status"]);
 
     if (!providerPaymentId) {
-      throw new BadRequestException(
-        "ARBIPAY returned no payment identifier",
-      );
+      throw new BadRequestException("ARBIPAY returned no payment identifier");
     }
 
     return {
@@ -784,22 +782,27 @@ export class RubPaymentProviderService {
 
   private getArbipayEnv() {
     const apiUrl =
-      process.env[ENV_KEYS.ARBIPAY_API_URL]?.trim() ||
-      "https://arbipay.online";
+      process.env[ENV_KEYS.ARBIPAY_API_URL]?.trim() || "https://arbipay.online";
     const clientId = process.env[ENV_KEYS.ARBIPAY_CLIENT_ID]?.trim();
-    const storeCode = process.env[ENV_KEYS.ARBIPAY_STORE_CODE]?.trim() || 'exchange';
-    const privateKeyBase64 = process.env[
-      ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64
-    ]?.trim();
+    const storeCode =
+      process.env[ENV_KEYS.ARBIPAY_STORE_CODE]?.trim() || "exchange";
+    const privateKeyBase64 =
+      process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64]?.trim();
+    const rawPrivateKey = process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY]?.trim();
 
-    const privateKey = privateKeyBase64
-      
+    const privateKey = Buffer.from(privateKeyBase64!, "base64").toString(
+      "utf-8",
+    );
 
-      console.log(
-        !apiUrl || !clientId || !privateKey,
-        !apiUrl, !clientId, !privateKey,
-        apiUrl, clientId, privateKey
-      )
+    console.log(
+      !apiUrl || !clientId || !privateKey,
+      !apiUrl,
+      !clientId,
+      !privateKey,
+      apiUrl,
+      clientId,
+      privateKey,
+    );
     if (!apiUrl || !clientId || !privateKey) {
       throw new BadRequestException("ARBIPAY payment env is not configured");
     }
@@ -807,7 +810,7 @@ export class RubPaymentProviderService {
     return {
       apiUrl,
       clientId,
-      storeCode ,
+      storeCode,
       privateKey,
       returnUrl: process.env[ENV_KEYS.ARBIPAY_RETURN_URL]?.trim() || undefined,
     };
@@ -876,8 +879,7 @@ export class RubPaymentProviderService {
   }
 
   getExternalSbpBusinessEnv(): RubPaymentEnv {
-    const apiUrl =
-      process.env[ENV_KEYS.EXTERNAL_RUB_PAYMENT_API_URL]?.trim();
+    const apiUrl = process.env[ENV_KEYS.EXTERNAL_RUB_PAYMENT_API_URL]?.trim();
     const apiKeyAuth =
       process.env[ENV_KEYS.EXTERNAL_RUB_PAYMENT_API_KEY_AUTH]?.trim();
     const terminalName =
@@ -929,10 +931,7 @@ export class RubPaymentProviderService {
       const record = value as Record<string, unknown>;
       return `{${Object.keys(record)
         .sort()
-        .map(
-          (key) =>
-            `${JSON.stringify(key)}:${this.stableJson(record[key])}`,
-        )
+        .map((key) => `${JSON.stringify(key)}:${this.stableJson(record[key])}`)
         .join(",")}}`;
     }
 
