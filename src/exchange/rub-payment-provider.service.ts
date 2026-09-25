@@ -796,6 +796,11 @@ export class RubPaymentProviderService {
       ? Buffer.from(privateKeyBase64, "base64").toString("utf8")
       : rawPrivateKey?.replace(/\\n/g, "\n");
 
+      console.log(
+        !apiUrl || !clientId || !privateKey,
+        !apiUrl, !clientId, !privateKey,
+        apiUrl, clientId, privateKey
+      )
     if (!apiUrl || !clientId || !privateKey) {
       throw new BadRequestException("ARBIPAY payment env is not configured");
     }
