@@ -7,8 +7,12 @@ describe("RubPaymentProviderService ARBIPAY", () => {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", {
     modulusLength: 2048,
   });
-  const privatePem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-  const publicPem = publicKey.export({ type: "spki", format: "pem" }).toString();
+  const privatePem = privateKey
+    .export({ type: "pkcs8", format: "pem" })
+    .toString();
+  const publicPem = publicKey
+    .export({ type: "spki", format: "pem" })
+    .toString();
   const originalEnv = { ...process.env };
   const prisma = {
     diditConfig: {
@@ -24,7 +28,6 @@ describe("RubPaymentProviderService ARBIPAY", () => {
     process.env.ARBIPAY_API_URL = "https://arbipay.test";
     process.env.ARBIPAY_CLIENT_ID = "555";
     process.env.ARBIPAY_PRIVATE_KEY = privatePem;
-    process.env.ARBIPAY_STORE_CODE = "store";
     process.env.ARBIPAY_WEBHOOK_SECRET = "webhook-secret";
     service = new RubPaymentProviderService(prisma as never);
     jest.restoreAllMocks();
@@ -43,7 +46,7 @@ describe("RubPaymentProviderService ARBIPAY", () => {
         input_amount: 1000,
         payment_status: "INITIALIZED",
         qr_link: "https://qr.example/2826",
-        arbipay_link: "https://arbipay.example/2826",
+        payment_link: "https://arbipay.example/2826",
       },
     } as never);
     const get = jest.spyOn(axios, "get");
@@ -67,16 +70,72 @@ describe("RubPaymentProviderService ARBIPAY", () => {
     );
     expect(get).not.toHaveBeenCalled();
 
-    const token = String(post.mock.calls[0][2]?.headers?.Authorization).slice(7);
-    const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
+    const token = String(post.mock.calls[0][2]?.headers?.Authorization).slice(
+      7,
+    );
+    const payload = JSON.parse(
+      Buffer.from(token.split(".")[1], "base64url").toString(),
+    );
     expect(payload.client_id).toBe("555");
     expect(payload.data).toMatchObject({
       input_amount: 1000,
       input_currency_code: "RUB",
       payment_method: 1,
-      store_code: "store",
     });
   });
+
+  it.each([
+    {
+      provider: "CBR" as const,
+      prepare: () => {
+        process.env.RUB_PAYMENT_API_URL = "https://sbp.test/pay";
+        process.env.RUB_PAYMENT_API_KEY_AUTH = "api-key";
+        process.env.RUB_PAYMENT_TERMINAL_NAME = "terminal";
+        process.env.RUB_PAYMENT_TERMINAL_KEY = "terminal-key";
+      },
+      response: {
+        data: { url_pay: "https://sbp.test/qr" },
+        headers: {},
+      },
+      expectedUrl: "https://sbp.test/pay",
+    },
+    {
+      provider: "RAPIRA" as const,
+      prepare: () => {
+        process.env.NSPK_PAYMENT_API_URL = "https://rapira.test";
+        process.env.NSPK_PAYMENT_NAME = "merchant";
+        process.env.NSPK_PAYMENT_MERCHANT = "merchant-id";
+        process.env.NSPK_PAYMENT_SECRET = "secret";
+      },
+      response: {
+        data: {
+          id: "rapira-payment",
+          paymentUrl: "https://rapira.test/pay",
+          qrPayload: "https://rapira.test/qr-payload",
+        },
+      },
+      expectedUrl: "https://rapira.test/api/v1/payments",
+    },
+  ])(
+    "creates a $provider QR without requiring ARBIPAY settings",
+    async ({ provider, prepare, response, expectedUrl }) => {
+      delete process.env.ARBIPAY_CLIENT_ID;
+      delete process.env.ARBIPAY_PRIVATE_KEY;
+      delete process.env.ARBIPAY_PRIVATE_KEY_BASE64;
+      prepare();
+      const post = jest.spyOn(axios, "post").mockResolvedValue(response as never);
+
+      const result = await service.createPayment({
+        externalId: "order-legacy",
+        amount: 1000,
+        callbackUrl: "https://api.example/callback",
+        provider,
+      });
+
+      expect(result.qrUrl || result.paymentUrl).toBeTruthy();
+      expect(post.mock.calls[0][0]).toBe(expectedUrl);
+    },
+  );
 
   it("reads status by payment id", async () => {
     jest.spyOn(axios, "get").mockResolvedValue({

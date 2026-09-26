@@ -17,6 +17,6 @@ import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
     ExchangePaymentAutoCancelService,
     SecretCryptoService,
   ],
-  exports: [ExchangeService],
+  exports: [ExchangeService, RubPaymentProviderService],
 })
 export class ExchangeModule {}

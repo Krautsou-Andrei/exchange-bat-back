@@ -13,16 +13,11 @@ ARBIPAY подключён как третий провайдер RUB/SBP нар
 ARBIPAY_API_URL=https://arbipay.online
 ARBIPAY_CLIENT_ID=<client_id>
 ARBIPAY_PRIVATE_KEY=<PEM с \\n или ARBIPAY_PRIVATE_KEY_BASE64>
-ARBIPAY_STORE_CODE=<store_code>
 ARBIPAY_WEBHOOK_SECRET=<Webhook Token из ARBIPAY>
 # В кабинете ARBIPAY это поле называется Webhook URL.
 ARBIPAY_CALLBACK_URL=https://<api-domain>/api/exchange/payment/arbipay/callback
 ARBIPAY_RETURN_URL=<страница возврата, опционально>
 ```
-
-`ARBIPAY_STORE_CODE` — код (slug) точки из раздела Stores в ARBIPAY. В ссылке
-магазина он выглядит как значение параметра `store=...`; UUID из параметра
-`customer=...` в публичной ссылке магазина не является `STORE_CODE`.
 
 `ARBIPAY_CLIENT_ID` — отдельный идентификатор клиента API из кабинета ARBIPAY.
 Его нельзя надёжно определить по UUID из ссылки `customer=...`: используйте
@@ -44,13 +39,12 @@ Backend формирует JWT RS256 с `client_id`, `exp` на 5 минут и 
   "input_amount": 1000,
   "payment_method": 1,
   "input_currency_code": "RUB",
-  "store_code": "...",
-  "metadata": {"order_id": "..."}
+  "metadata": { "order_id": "..." }
 }
 ```
 
 Далее выполняется `POST /api/payments/`. QR берётся из `qr_link`, ссылка для
-перехода — из `arbipay_link` или `payment_link`. Если webhook потерян, polling
+перехода — `payment_link`. Если webhook потерян, polling
 внешнего API вызывает `GET /api/payments/{id}` и синхронизирует внутренний платёж
 и счёт партнёра.
 

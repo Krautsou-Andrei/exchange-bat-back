@@ -10,9 +10,11 @@ import { Request, Response } from "express";
 import * as XLSX from "xlsx";
 
 import { ExchangeService } from "src/exchange/exchange.service";
+import { RubPaymentProviderService } from "src/exchange/rub-payment-provider.service";
 import { PrismaService } from "src/prisma/prisma.service";
 import { CURRENCIES } from "src/shared/constants/currencies";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import { QrImageService } from "src/shared/services/qr-image.service";
 import type { RubPaymentProvider } from "src/exchange/rub-payment-provider.service";
 import {
   CreateExternalPaymentPartnerDto,
@@ -32,7 +34,9 @@ export class ExternalPaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly exchangeService: ExchangeService,
+    private readonly rubPaymentProvider: RubPaymentProviderService,
     private readonly secretCrypto: SecretCryptoService,
+    private readonly qrImages: QrImageService,
   ) {}
 
   async list(query: Record<string, unknown> = {}) {
@@ -71,6 +75,13 @@ export class ExternalPaymentsService {
   async updateRubPaymentRateSource(source: ExternalRubPaymentRateSource) {
     const normalized = this.normalizeRubPaymentProvider(source);
     const rateSource = normalized === "ARBIPAY" ? "RAPIRA" : normalized;
+
+    // Reject an unavailable ARBIPAY before changing the global setting or
+    // active services. Existing providers retain their legacy configuration.
+    if (normalized === "ARBIPAY") {
+      this.rubPaymentProvider.validateConfiguration(normalized);
+    }
+
     await this.prisma.diditConfig.upsert({
       where: { id: "default" },
       create: { id: "default", rubPaymentProvider: normalized },
@@ -88,6 +99,10 @@ export class ExternalPaymentsService {
       source: normalized,
       updated: result.count,
     };
+  }
+
+  async getRubPaymentProvider(): Promise<RubPaymentProvider> {
+    return this.rubPaymentProvider.resolveRubPaymentProvider();
   }
 
   async create(dto: CreateExternalPaymentServiceDto) {
@@ -1375,7 +1390,10 @@ export class ExternalPaymentsService {
     const payment = invoice.paymentId
       ? await this.prisma.payment.findUnique({ where: { id: invoice.paymentId } })
       : null;
-    const qrUrl = this.getPaymentQrImageSrc(payment);
+    const hasQr = Boolean(this.getPaymentQrValue(payment, invoice.qrUrl));
+    const qrImageUrl = `/api/external-payments/digiseller/${encodeURIComponent(
+      serviceId,
+    )}/pay/${encodeURIComponent(invoiceRecordId)}/qr`;
     const statusUrl = `/api/external-payments/digiseller/${encodeURIComponent(
       serviceId,
     )}/pay/${encodeURIComponent(invoiceRecordId)}/status`;
@@ -1401,11 +1419,11 @@ export class ExternalPaymentsService {
     <h1>Оплата заказа #${this.escapeHtml(invoice.invoiceId)}</h1>
     <p>Сумма: <b>${this.formatAmount(invoice.amount)} ${this.escapeHtml(invoice.currency)}</b></p>
     ${
-      qrUrl
-        ? `<img class="qr" src="${this.escapeHtml(qrUrl)}" alt="QR для оплаты" />`
+      hasQr
+        ? `<img class="qr" src="${this.escapeHtml(qrImageUrl)}" alt="QR для оплаты" />`
         : ""
     }
-    ${qrUrl ? "" : `<p class="muted">QR для оплаты пока не получен.</p>`}
+    ${hasQr ? "" : `<p class="muted">QR для оплаты пока не получен.</p>`}
     <p class="muted">После успешной оплаты страница вернет вас в Digiseller.</p>
   </div>
   <script>
@@ -1440,6 +1458,34 @@ export class ExternalPaymentsService {
     return { status: this.toDigisellerStatus(invoice.status) };
   }
 
+  async getPublicPaymentQr(serviceId: string, invoiceRecordId: string) {
+    const invoice = await this.prisma.externalPaymentInvoice.findFirst({
+      where: { id: invoiceRecordId, serviceId },
+    });
+
+    if (!invoice) {
+      throw new NotFoundException("Payment was not found");
+    }
+
+    const payment = invoice.paymentId
+      ? await this.prisma.payment.findUnique({
+          where: { id: invoice.paymentId },
+          select: {
+            paymentUrl: true,
+            qrUrl: true,
+            providerPayload: true,
+          },
+        })
+      : null;
+    const qrValue = this.getPaymentQrValue(payment, invoice.qrUrl);
+
+    if (!qrValue) {
+      throw new NotFoundException("Payment QR was not found");
+    }
+
+    return this.qrImages.resolveImage(qrValue);
+  }
+
   async getPublicPaymentPageData(serviceId: string, invoiceRecordId: string) {
     const invoice = await this.prisma.externalPaymentInvoice.findFirst({
       where: { id: invoiceRecordId, serviceId },
@@ -1471,7 +1517,7 @@ export class ExternalPaymentsService {
       paymentUrl: payment?.paymentUrl || invoice.paymentUrl || "",
       qrUrl:
         this.getPaymentQrImageSrc(payment) ||
-        this.toQrImageSrc(invoice.qrUrl || invoice.paymentUrl || ""),
+        this.qrImages.toImageSrc(invoice.qrUrl || invoice.paymentUrl || ""),
       returnUrl: invoice.returnUrl || "",
     };
   }
@@ -2267,7 +2313,7 @@ export class ExternalPaymentsService {
     return Number(value || 0).toFixed(2);
   }
 
-  private getPaymentQrImageSrc(
+  private getPaymentQrValue(
     payment?:
       | {
           paymentUrl?: string | null;
@@ -2275,10 +2321,15 @@ export class ExternalPaymentsService {
           providerPayload?: unknown;
         }
       | null,
+    fallbackQrUrl?: string | null,
   ) {
     const directQr = this.optionalString(payment?.qrUrl);
 
-    if (directQr) return this.toQrImageSrc(directQr);
+    if (directQr) return directQr;
+
+    const fallbackQr = this.optionalString(fallbackQrUrl);
+
+    if (fallbackQr) return fallbackQr;
 
     const payload = this.toRecord(payment?.providerPayload);
     const response = this.toRecord(payload?.response);
@@ -2318,29 +2369,26 @@ export class ExternalPaymentsService {
         "qrPayload",
       ]);
 
-    if (payloadQr) return this.toQrImageSrc(payloadQr);
+    if (payloadQr) return payloadQr;
 
     const paymentUrl = this.optionalString(payment?.paymentUrl);
 
-    return paymentUrl ? this.toQrImageSrc(paymentUrl) : "";
+    return paymentUrl || "";
   }
 
-  private toQrImageSrc(value: string) {
-    const trimmed = value.trim();
+  private getPaymentQrImageSrc(
+    payment?:
+      | {
+          paymentUrl?: string | null;
+          qrUrl?: string | null;
+          providerPayload?: unknown;
+        }
+      | null,
+    fallbackQrUrl?: string | null,
+  ) {
+    const qrValue = this.getPaymentQrValue(payment, fallbackQrUrl);
 
-    if (!trimmed) return "";
-    if (/^data:image\//i.test(trimmed)) return trimmed;
-    if (/^<svg[\s>]/i.test(trimmed)) {
-      return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(trimmed)}`;
-    }
-    if (/^https?:\/\//i.test(trimmed)) {
-      return this.isImageUrl(trimmed) ? trimmed : this.buildQrImageUrl(trimmed);
-    }
-    if (this.isImageBase64(trimmed)) {
-      return `data:${this.detectBase64ImageMime(trimmed)};base64,${trimmed.replace(/\s/g, "")}`;
-    }
-
-    return this.buildQrImageUrl(trimmed);
+    return qrValue ? this.qrImages.toImageSrc(qrValue) : "";
   }
 
   private firstString(
@@ -2364,41 +2412,6 @@ export class ExternalPaymentsService {
       : null;
   }
 
-  private isImageUrl(value: string) {
-    try {
-      const url = new URL(value);
-
-      if (/api\.qrserver\.com$/i.test(url.hostname)) return true;
-
-      return /\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(url.pathname + url.search);
-    } catch {
-      return false;
-    }
-  }
-
-  private isImageBase64(value: string) {
-    const compact = value.replace(/\s/g, "");
-
-    if (compact.length < 80) return false;
-    if (!/^[a-z0-9+/=_-]+$/i.test(compact)) return false;
-
-    return /^(iVBORw0KGgo|\/9j\/|R0lGOD|UklGR|PHN2Z)/.test(compact);
-  }
-
-  private detectBase64ImageMime(value: string) {
-    const compact = value.replace(/\s/g, "");
-
-    if (compact.startsWith("/9j/")) return "image/jpeg";
-    if (compact.startsWith("R0lGOD")) return "image/gif";
-    if (compact.startsWith("UklGR")) return "image/webp";
-    if (compact.startsWith("PHN2Z")) return "image/svg+xml";
-
-    return "image/png";
-  }
-
-  private buildQrImageUrl(payload: string) {
-    return `https://api.qrserver.com/v1/create-qr-code/?size=480x480&data=${encodeURIComponent(payload)}`;
-  }
 
   private getPublicApiUrl() {
     return (

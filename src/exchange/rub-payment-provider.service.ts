@@ -130,6 +130,30 @@ export class RubPaymentProviderService {
     return this.createSbpBusinessPayment(params);
   }
 
+  /**
+   * Checks only local credentials and configuration. It never makes a
+   * payment-provider request, so it is safe to call before a provider switch.
+   */
+  validateConfiguration(provider: RubPaymentProvider) {
+    if (provider === "ARBIPAY") {
+      const env = this.getArbipayEnv();
+
+      try {
+        createPrivateKey({
+          key: env.privateKey,
+          format: "pem",
+          type: "pkcs8",
+        });
+      } catch {
+        throw new BadRequestException(
+          "ARBIPAY private key is not a valid PKCS#8 PEM key",
+        );
+      }
+
+      return;
+    }
+  }
+
   async resolveRubPaymentProvider(
     rateSource?: RubPaymentRateSource,
   ): Promise<RubPaymentProvider> {
@@ -415,8 +439,6 @@ export class RubPaymentProviderService {
           timeout: this.getPaymentTimeoutMs(),
         },
       );
-
-      console.log("response", response);
       let normalized = this.normalizeArbipayResponse(response.data);
 
       // ARBIPAY may return the payment id before qr_link is generated.
@@ -455,22 +477,10 @@ export class RubPaymentProviderService {
       }
       const details = this.getProviderErrorDetails(error);
       console.error("[rub-payment:arbipay] create payment failed", {
-        ...details,
-        clientId: env.clientId,
+        message: details.message,
+        code: details.code,
+        status: details.status,
       });
-
-      // 👇 ДОБАВЬТЕ ЭТО
-      if (axios.isAxiosError(error)) {
-        console.error("[rub-payment:arbipay] create payment failed", {
-          message: details.message,
-          status: error.response?.status,
-          url: error.config?.url,
-          method: error.config?.method,
-          requestData: data, // ← что отправили
-          responseData: error.response?.data, // ← что вернул ARBIPAY
-          responseHeaders: error.response?.headers,
-        });
-      }
 
       throw new ServiceUnavailableException({
         message: "Failed to create ARBIPAY RUB payment",
@@ -800,23 +810,32 @@ export class RubPaymentProviderService {
     const apiUrl =
       process.env[ENV_KEYS.ARBIPAY_API_URL]?.trim() || "https://arbipay.online";
     const clientId = process.env[ENV_KEYS.ARBIPAY_CLIENT_ID]?.trim();
-    const storeCode = process.env[ENV_KEYS.ARBIPAY_STORE_CODE]?.trim() || "";
     const privateKeyBase64 = process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64]
       ?.trim()
       .replace(/\s+/g, "");
 
-    const privateKey = Buffer.from(privateKeyBase64!, "base64").toString(
-      "utf-8",
-    );
+    const rawPrivateKey = process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY]?.trim();
+    const privateKey = privateKeyBase64
+      ? Buffer.from(privateKeyBase64, "base64").toString("utf8")
+      : rawPrivateKey?.replace(/\\n/g, "\n");
 
-    if (!apiUrl || !clientId || !privateKey) {
-      throw new BadRequestException("ARBIPAY payment env is not configured");
+    const missing = [
+      !apiUrl ? ENV_KEYS.ARBIPAY_API_URL : "",
+      !clientId ? ENV_KEYS.ARBIPAY_CLIENT_ID : "",
+      !privateKey
+        ? `${ENV_KEYS.ARBIPAY_PRIVATE_KEY} or ${ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64}`
+        : "",
+    ].filter(Boolean);
+
+    if (missing.length || !clientId || !privateKey) {
+      throw new BadRequestException(
+        `ARBIPAY payment env is not configured: ${missing.join(", ")}`,
+      );
     }
 
     return {
       apiUrl,
       clientId,
-      storeCode,
       privateKey,
       returnUrl: process.env[ENV_KEYS.ARBIPAY_RETURN_URL]?.trim() || undefined,
     };
