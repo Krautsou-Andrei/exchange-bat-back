@@ -733,10 +733,7 @@ export class RubPaymentProviderService {
   ): RubPaymentProviderResponse & ArbipayPaymentStatusItem {
     const providerPaymentId = this.firstString(response, ["id"]);
     const qrUrl = this.firstString(response, ["qr_link"]);
-    const paymentUrl = this.firstString(response, [
-      "payment_link",
-      "arbipay_link",
-    ]);
+    const paymentUrl = this.firstString(response, ["payment_link"]);
     const status = this.firstString(response, ["payment_status"]);
 
     if (!providerPaymentId) {
