@@ -8,7 +8,10 @@ import * as QRCode from "qrcode";
  */
 @Injectable()
 export class QrImageService {
-  async resolveImage(qrValue: string): Promise<{
+  async resolveImage(
+    qrValue: string,
+    options?: { cookie?: string },
+  ): Promise<{
     buffer: Buffer;
     contentType: string;
   }> {
@@ -26,7 +29,7 @@ export class QrImageService {
 
     if (/^https?:\/\//i.test(value)) {
       try {
-        const downloaded = await this.download(value);
+        const downloaded = await this.download(value, options?.cookie);
 
         if (this.isImageBuffer(downloaded.buffer)) {
           return downloaded;
@@ -44,8 +47,11 @@ export class QrImageService {
     };
   }
 
-  async resolveImageBuffer(qrValue: string): Promise<Buffer> {
-    return (await this.resolveImage(qrValue)).buffer;
+  async resolveImageBuffer(
+    qrValue: string,
+    options?: { cookie?: string },
+  ): Promise<Buffer> {
+    return (await this.resolveImage(qrValue, options)).buffer;
   }
 
   toImageSrc(value: string): string {
@@ -70,7 +76,7 @@ export class QrImageService {
     return this.toImageSrc(value);
   }
 
-  private async download(qrUrl: string): Promise<{
+  private async download(qrUrl: string, cookie?: string): Promise<{
     buffer: Buffer;
     contentType: string;
   }> {
@@ -81,6 +87,7 @@ export class QrImageService {
       headers: {
         Accept: "image/*,*/*;q=0.8",
         "User-Agent": "exchange-app-back/1.0",
+        ...(cookie ? { Cookie: cookie } : {}),
       },
     });
     const buffer = Buffer.from(response.data);

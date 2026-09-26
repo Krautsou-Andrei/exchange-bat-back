@@ -19,6 +19,7 @@ import { SUPPORT_MESSAGE_SOURCE } from "src/support-chat/support-chat.constants"
 import { Markup, Telegraf } from "telegraf";
 import type { InlineKeyboardButton } from "telegraf/types";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import { QrImageService } from "src/shared/services/qr-image.service";
 
 @Injectable()
 export class NotificationService {
@@ -30,6 +31,7 @@ export class NotificationService {
     private readonly telegramButtonService: TelegramButtonService,
     private readonly supportChatGateway: SupportChatGateway,
     private readonly secretCrypto: SecretCryptoService,
+    private readonly qrImages: QrImageService,
   ) {}
 
   async errorApp(errorText: string) {
@@ -931,17 +933,29 @@ export class NotificationService {
       throw new Error("User Telegram ID is missing");
     }
 
+    const qrImage = await this.qrImages.resolveImage(qrUrl, {
+      cookie: qrCookie,
+    });
+
     await Promise.all(
       recipients.map((telegramId) =>
-        this.telegram.sendPhotoUser(
+        this.telegram.sendPhotoBufferUser(
           telegramId,
-          qrUrl,
+          {
+            buffer: qrImage.buffer,
+            filename: this.getQrImageFilename(qrImage.contentType),
+          },
           caption,
           keyboard,
-          qrCookie,
         ),
       ),
     );
+  }
+
+  private getQrImageFilename(contentType: string) {
+    const extension = contentType.split("/", 2)[1]?.replace(/[^a-z0-9]/gi, "");
+
+    return `payment-qr.${extension || "png"}`;
   }
 
   private async createTransactionSupportTopic(
