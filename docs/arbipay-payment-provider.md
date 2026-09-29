@@ -12,7 +12,7 @@ ARBIPAY подключён как третий провайдер RUB/SBP нар
 ```text
 ARBIPAY_API_URL=https://arbipay.online
 ARBIPAY_CLIENT_ID=<client_id>
-ARBIPAY_PRIVATE_KEY=<PEM с \\n или ARBIPAY_PRIVATE_KEY_BASE64>
+ARBIPAY_PRIVATE_KEY_BASE64=<base64 от PKCS#8 PEM или DER>
 ARBIPAY_WEBHOOK_SECRET=<Webhook Token из ARBIPAY>
 # В кабинете ARBIPAY это поле называется Webhook URL.
 ARBIPAY_CALLBACK_URL=https://<api-domain>/api/exchange/payment/arbipay/callback
@@ -22,6 +22,10 @@ ARBIPAY_RETURN_URL=<страница возврата, опционально>
 `ARBIPAY_CLIENT_ID` — отдельный идентификатор клиента API из кабинета ARBIPAY.
 Его нельзя надёжно определить по UUID из ссылки `customer=...`: используйте
 значение, показанное в настройках API/документации аккаунта.
+
+`ARBIPAY_PRIVATE_KEY_BASE64` — единственный приватный ключ, который читает
+backend. Передавайте base64 от PKCS#8 PEM или от PKCS#8 DER. Публичный ключ,
+зарегистрированный в ARBIPAY, должен соответствовать этому приватному ключу.
 
 Приватный RSA-ключ и Webhook Token не выдаются партнёрам и не попадают в админку.
 Публичный ключ регистрируется в кабинете ARBIPAY. Поле ARBIPAY `Webhook URL`
@@ -52,4 +56,9 @@ Webhook проверяется по `X-Signature` HMAC-SHA256 от полног�
 отсортированными рекурсивно. Статусы `SUCCESS` и `FAILED` преобразуются в
 внутренние финальные статусы. Если webhook не дошёл, запрос статуса партнёра
 запускает `GET /api/payments/{id}` и обновляет локальный платёж; фоновая задача
-также перепроверяет ожидающие ARBIPAY-платежи и завершает их по таймауту 30 минут.
+также перепроверяет ожидающие ARBIPAY-платежи примерно через минуту после
+создания и завершает их по таймауту 30 минут. Если статус меняется только через
+12–15 минут, быстрый webhook не дошёл или был отклонён. Проверьте в логах строки
+`[arbipay:webhook] received`, `accepted` и `rejected`, а в кабинете ARBIPAY —
+Webhook URL и Webhook Token. URL должен быть публичным HTTPS:
+`https://<api-domain>/api/exchange/payment/arbipay/callback`.

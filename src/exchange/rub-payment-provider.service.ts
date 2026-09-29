@@ -810,21 +810,15 @@ export class RubPaymentProviderService {
     const apiUrl =
       process.env[ENV_KEYS.ARBIPAY_API_URL]?.trim() || "https://arbipay.online";
     const clientId = process.env[ENV_KEYS.ARBIPAY_CLIENT_ID]?.trim();
-    const privateKeyBase64 = process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64]
-      ?.trim()
-      .replace(/\s+/g, "");
+    const privateKeyBase64 =
+      process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64]?.trim();
 
-    const rawPrivateKey = process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY]?.trim();
-    const privateKey = privateKeyBase64
-      ? Buffer.from(privateKeyBase64, "base64").toString("utf8")
-      : rawPrivateKey?.replace(/\\n/g, "\n");
+    const privateKey = this.normalizeArbipayPrivateKey(privateKeyBase64);
 
     const missing = [
       !apiUrl ? ENV_KEYS.ARBIPAY_API_URL : "",
       !clientId ? ENV_KEYS.ARBIPAY_CLIENT_ID : "",
-      !privateKey
-        ? `${ENV_KEYS.ARBIPAY_PRIVATE_KEY} or ${ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64}`
-        : "",
+      !privateKey ? ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64 : "",
     ].filter(Boolean);
 
     if (missing.length || !clientId || !privateKey) {
@@ -839,6 +833,44 @@ export class RubPaymentProviderService {
       privateKey,
       returnUrl: process.env[ENV_KEYS.ARBIPAY_RETURN_URL]?.trim() || undefined,
     };
+  }
+
+  /**
+   * Accept base64-encoded PEM or base64-encoded PKCS#8 DER.
+   */
+  private normalizeArbipayPrivateKey(value: string | undefined) {
+    if (!value) return undefined;
+
+    const decoded = Buffer.from(value.replace(/\s+/g, ""), "base64");
+    const text = decoded.toString("utf8");
+    const pemMatch = text.match(
+      /-----BEGIN ([^-]+)-----([\s\S]*?)(?:-----END \1-----|$)/,
+    );
+
+    try {
+      if (pemMatch) {
+        const type = pemMatch[1];
+        const body = pemMatch[2].replace(/\s+/g, "");
+        const pem = `-----BEGIN ${type}-----\n${body.match(/.{1,64}/g)?.join("\n")}\n-----END ${type}-----\n`;
+        return createPrivateKey({
+          key: pem,
+          format: "pem",
+          type: "pkcs8",
+        })
+          .export({ type: "pkcs8", format: "pem" })
+          .toString();
+      }
+
+      return createPrivateKey({
+        key: decoded,
+        format: "der",
+        type: "pkcs8",
+      })
+        .export({ type: "pkcs8", format: "pem" })
+        .toString();
+    } catch {
+      return undefined;
+    }
   }
 
   private createArbipayJwt(

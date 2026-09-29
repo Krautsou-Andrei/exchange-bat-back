@@ -27,7 +27,8 @@ describe("RubPaymentProviderService ARBIPAY", () => {
   beforeEach(() => {
     process.env.ARBIPAY_API_URL = "https://arbipay.test";
     process.env.ARBIPAY_CLIENT_ID = "555";
-    process.env.ARBIPAY_PRIVATE_KEY = privatePem;
+    process.env.ARBIPAY_PRIVATE_KEY_BASE64 =
+      Buffer.from(privatePem).toString("base64");
     process.env.ARBIPAY_WEBHOOK_SECRET = "webhook-secret";
     service = new RubPaymentProviderService(prisma as never);
     jest.restoreAllMocks();
@@ -84,6 +85,29 @@ describe("RubPaymentProviderService ARBIPAY", () => {
     });
   });
 
+  it("accepts a base64-encoded PEM key from deployment environment", async () => {
+    process.env.ARBIPAY_PRIVATE_KEY_BASE64 =
+      Buffer.from(privatePem).toString("base64");
+    jest.spyOn(axios, "post").mockResolvedValue({
+      data: {
+        id: 2827,
+        payment_method: 1,
+        payment_status: "INITIALIZED",
+        qr_link: "https://qr.example/2827",
+        payment_link: "https://arbipay.example/2827",
+      },
+    } as never);
+
+    await expect(
+      service.createPayment({
+        externalId: "order-base64-key",
+        amount: 1000,
+        callbackUrl: "https://api.example/callback",
+        provider: "ARBIPAY",
+      }),
+    ).resolves.toMatchObject({ providerPaymentId: "2827" });
+  });
+
   it.each([
     {
       provider: "CBR" as const,
@@ -120,10 +144,11 @@ describe("RubPaymentProviderService ARBIPAY", () => {
     "creates a $provider QR without requiring ARBIPAY settings",
     async ({ provider, prepare, response, expectedUrl }) => {
       delete process.env.ARBIPAY_CLIENT_ID;
-      delete process.env.ARBIPAY_PRIVATE_KEY;
       delete process.env.ARBIPAY_PRIVATE_KEY_BASE64;
       prepare();
-      const post = jest.spyOn(axios, "post").mockResolvedValue(response as never);
+      const post = jest
+        .spyOn(axios, "post")
+        .mockResolvedValue(response as never);
 
       const result = await service.createPayment({
         externalId: "order-legacy",
