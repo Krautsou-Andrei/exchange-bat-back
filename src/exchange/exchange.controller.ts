@@ -55,6 +55,7 @@ export class ExchangeController {
   arbipayPaymentCallback(
     @Body() body: Record<string, unknown>,
     @Headers() headers: Record<string, string | string[] | undefined>,
+    @Req() req: RequestWithCurrentUser & { rawBody?: Buffer },
   ) {
     console.info("[arbipay:webhook] received", {
       hasSignature: Boolean(
@@ -81,6 +82,7 @@ export class ExchangeController {
     return this.exchangeService.handleArbipayCallback(
       body,
       Array.isArray(signature) ? signature[0] : signature,
+      req.rawBody?.toString("utf8"),
     );
   }
 }

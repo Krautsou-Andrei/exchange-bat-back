@@ -486,13 +486,24 @@ export class ExchangeService {
     };
   }
 
-  async handleArbipayCallback(body: PaymentCallbackBody, signature?: string) {
-    if (!this.rubPaymentProvider.verifyArbipayWebhook(body, signature)) {
+  async handleArbipayCallback(
+    body: PaymentCallbackBody,
+    signature?: string,
+    rawBody?: string,
+  ) {
+    const signatureInspection =
+      this.rubPaymentProvider.inspectArbipayWebhookSignature(
+        body,
+        signature,
+        rawBody,
+      );
+
+    if (!signatureInspection.accepted) {
       const payload = this.getPaymentCallbackPayload(body);
       console.warn("[arbipay:webhook] rejected", {
         paymentId: this.firstString(payload, ["id", "payment_id"]),
         status: this.firstString(payload, ["payment_status", "status"]),
-        hasSignature: Boolean(signature),
+        ...signatureInspection,
       });
       throw new BadRequestException("Invalid ARBIPAY webhook signature");
     }

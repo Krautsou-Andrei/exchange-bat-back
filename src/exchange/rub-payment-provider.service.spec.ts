@@ -211,4 +211,28 @@ describe("RubPaymentProviderService ARBIPAY", () => {
     ).toBe(false);
     expect(publicPem).toContain("BEGIN PUBLIC KEY");
   });
+
+  it("reports when the provider signs JSON without key sorting", () => {
+    const payload = {
+      payment_status: "SUCCESS",
+      metadata: { order_id: "order-1", source: "arbipay" },
+      id: 2826,
+    };
+    const rawBody = JSON.stringify(payload);
+    const signature = createHmac("sha256", "webhook-secret")
+      .update(rawBody)
+      .digest("hex");
+
+    const inspection = service.inspectArbipayWebhookSignature(
+      payload,
+      signature,
+      rawBody,
+    );
+
+    expect(inspection).toMatchObject({
+      accepted: false,
+      rawBodyAvailable: true,
+      matchingAlgorithm: "json-stringify",
+    });
+  });
 });

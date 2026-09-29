@@ -78,6 +78,20 @@ export type ArbipayPaymentStatusItem = {
   raw: Record<string, unknown>;
 };
 
+export type ArbipayWebhookSignatureInspection = {
+  accepted: boolean;
+  signaturePresent: boolean;
+  signatureLength: number;
+  signatureLooksHex: boolean;
+  rawBodyAvailable: boolean;
+  matchingAlgorithm:
+    | "recursive-sorted"
+    | "top-level-sorted"
+    | "json-stringify"
+    | "raw-body"
+    | null;
+};
+
 @Injectable()
 export class RubPaymentProviderService {
   constructor(private readonly prisma: PrismaService) {}
@@ -513,23 +527,68 @@ export class RubPaymentProviderService {
     payload: Record<string, unknown>,
     signature: string | undefined,
   ) {
-    const secret = process.env[ENV_KEYS.ARBIPAY_WEBHOOK_SECRET]?.trim();
-    if (!secret || !signature) return false;
+    return this.inspectArbipayWebhookSignature(payload, signature).accepted;
+  }
 
-    const expected = createHmac("sha256", secret)
-      .update(this.stableJson(payload))
-      .digest("hex");
+  /**
+   * Inspects a rejected webhook without exposing its secret, payload or HMAC.
+   * Only the documented recursive-sorted format is accepted by the caller.
+   */
+  inspectArbipayWebhookSignature(
+    payload: Record<string, unknown>,
+    signature: string | undefined,
+    rawBody?: string,
+  ): ArbipayWebhookSignatureInspection {
+    const secret = process.env[ENV_KEYS.ARBIPAY_WEBHOOK_SECRET]?.trim();
     const normalizedSignature = signature
-      .trim()
+      ?.trim()
       .replace(/^sha256=/i, "")
       .toLowerCase();
 
-    if (normalizedSignature.length !== expected.length) return false;
+    const diagnostics: ArbipayWebhookSignatureInspection = {
+      accepted: false,
+      signaturePresent: Boolean(normalizedSignature),
+      signatureLength: normalizedSignature?.length || 0,
+      signatureLooksHex: Boolean(
+        normalizedSignature && /^[0-9a-f]+$/i.test(normalizedSignature),
+      ),
+      rawBodyAvailable: rawBody !== undefined,
+      matchingAlgorithm: null,
+    };
 
-    return timingSafeEqual(
-      Buffer.from(normalizedSignature, "utf8"),
-      Buffer.from(expected, "utf8"),
-    );
+    if (!secret || !normalizedSignature) return diagnostics;
+
+    const candidates: Array<{
+      algorithm: Exclude<
+        ArbipayWebhookSignatureInspection["matchingAlgorithm"],
+        null
+      >;
+      payload: string;
+    }> = [
+      { algorithm: "recursive-sorted", payload: this.stableJson(payload) },
+      {
+        algorithm: "top-level-sorted",
+        payload: this.topLevelSortedJson(payload),
+      },
+      { algorithm: "json-stringify", payload: JSON.stringify(payload) },
+      ...(rawBody === undefined
+        ? []
+        : [{ algorithm: "raw-body" as const, payload: rawBody }]),
+    ];
+
+    for (const candidate of candidates) {
+      const expected = createHmac("sha256", secret)
+        .update(candidate.payload)
+        .digest("hex");
+
+      if (this.isArbipaySignatureMatch(normalizedSignature, expected)) {
+        diagnostics.matchingAlgorithm = candidate.algorithm;
+        diagnostics.accepted = candidate.algorithm === "recursive-sorted";
+        break;
+      }
+    }
+
+    return diagnostics;
   }
 
   private getNspkSignedHeaders(
@@ -1001,6 +1060,25 @@ export class RubPaymentProviderService {
     }
 
     return JSON.stringify(value);
+  }
+
+  private topLevelSortedJson(payload: Record<string, unknown>) {
+    return JSON.stringify(
+      Object.fromEntries(
+        Object.keys(payload)
+          .sort()
+          .map((key) => [key, payload[key]]),
+      ),
+    );
+  }
+
+  private isArbipaySignatureMatch(signature: string, expected: string) {
+    if (signature.length !== expected.length) return false;
+
+    return timingSafeEqual(
+      Buffer.from(signature, "utf8"),
+      Buffer.from(expected, "utf8"),
+    );
   }
 
   private getObject(source: Record<string, unknown>, key: string) {
