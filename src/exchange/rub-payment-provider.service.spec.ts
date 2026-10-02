@@ -212,7 +212,7 @@ describe("RubPaymentProviderService ARBIPAY", () => {
     expect(publicPem).toContain("BEGIN PUBLIC KEY");
   });
 
-  it("reports when the provider signs JSON without key sorting", () => {
+  it("accepts a signature calculated from the exact raw webhook body", () => {
     const payload = {
       payment_status: "SUCCESS",
       metadata: { order_id: "order-1", source: "arbipay" },
@@ -230,9 +230,9 @@ describe("RubPaymentProviderService ARBIPAY", () => {
     );
 
     expect(inspection).toMatchObject({
-      accepted: false,
+      accepted: true,
       rawBodyAvailable: true,
-      matchingAlgorithm: "json-stringify",
+      matchingAlgorithm: "raw-body",
     });
   });
 });

@@ -532,7 +532,7 @@ export class RubPaymentProviderService {
 
   /**
    * Inspects a rejected webhook without exposing its secret, payload or HMAC.
-   * Only the documented recursive-sorted format is accepted by the caller.
+   * The provider may sign either the canonical payload or the exact raw body.
    */
   inspectArbipayWebhookSignature(
     payload: Record<string, unknown>,
@@ -565,15 +565,15 @@ export class RubPaymentProviderService {
       >;
       payload: string;
     }> = [
+      ...(rawBody === undefined
+        ? []
+        : [{ algorithm: "raw-body" as const, payload: rawBody }]),
       { algorithm: "recursive-sorted", payload: this.stableJson(payload) },
       {
         algorithm: "top-level-sorted",
         payload: this.topLevelSortedJson(payload),
       },
       { algorithm: "json-stringify", payload: JSON.stringify(payload) },
-      ...(rawBody === undefined
-        ? []
-        : [{ algorithm: "raw-body" as const, payload: rawBody }]),
     ];
 
     for (const candidate of candidates) {
@@ -583,7 +583,9 @@ export class RubPaymentProviderService {
 
       if (this.isArbipaySignatureMatch(normalizedSignature, expected)) {
         diagnostics.matchingAlgorithm = candidate.algorithm;
-        diagnostics.accepted = candidate.algorithm === "recursive-sorted";
+        diagnostics.accepted =
+          candidate.algorithm === "recursive-sorted" ||
+          candidate.algorithm === "raw-body";
         break;
       }
     }
