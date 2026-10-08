@@ -400,7 +400,11 @@ export class TelegramP2pOrdersBotService {
 
       totalOrders += report.orders.length;
 
-      for (const order of report.orders) {
+      for (const [orderIndex, order] of report.orders.entries()) {
+        if (orderIndex > 0) {
+          lines.push("");
+        }
+
         lines.push(
           [
             `Ордер: <code>${this.escapeHtml(order.orderId)}</code>`,
