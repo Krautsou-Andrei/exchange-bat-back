@@ -375,6 +375,9 @@ export class ExchangeService {
       "external_payment_id",
       "transaction_id",
       "transactionId",
+      "uid",
+      "tracking_id",
+      "trackingId",
       "id",
     ]);
 
@@ -414,6 +417,7 @@ export class ExchangeService {
       "paymentId",
       "transaction_id",
       "transactionId",
+      "uid",
       "id",
     ]);
     const paymentUpdateData = {
@@ -483,6 +487,50 @@ export class ExchangeService {
       status,
       paymentId: updatedPayment.id,
       exchangeId: updatedPayment.exchangeId,
+    };
+  }
+
+  /**
+   * 2can may deliver a webhook while a transient local failure prevents its
+   * normal handling. Re-read the authoritative provider state by UID and
+   * synchronize the local payment before acknowledging that webhook.
+   */
+  async recoverTwoCanWebhook(body: PaymentCallbackBody) {
+    const payload = this.getPaymentCallbackPayload(body);
+    const identifiers = [
+      this.firstString(payload, ["uid", "id"]),
+      this.firstString(payload, ["tracking_id", "trackingId"]),
+    ].filter((value): value is string => Boolean(value));
+
+    if (identifiers.length === 0) {
+      throw new BadRequestException("2can webhook contains no payment identifier");
+    }
+
+    const payment = await this.prisma.payment.findFirst({
+      where: {
+        provider: PAYMENT_PROVIDERS.RUB_2CAN,
+        OR: identifiers.flatMap((identifier) => [
+          { externalId: identifier },
+          { paymentId: identifier },
+          { providerPaymentId: identifier },
+        ]),
+      },
+      select: { id: true, externalId: true, providerPaymentId: true },
+    });
+
+    if (!payment) {
+      throw new NotFoundException("2can payment was not found for webhook");
+    }
+
+    const status = await this.refreshExternalPaymentStatus(payment.id);
+
+    return {
+      success: true,
+      recovered: true,
+      status,
+      paymentId: payment.id,
+      externalId: payment.externalId,
+      providerPaymentId: payment.providerPaymentId,
     };
   }
 
@@ -739,7 +787,8 @@ export class ExchangeService {
     if (
       !payment ||
       (payment.provider !== PAYMENT_PROVIDERS.RUB_NSPK &&
-        payment.provider !== PAYMENT_PROVIDERS.RUB_ARBIPAY)
+        payment.provider !== PAYMENT_PROVIDERS.RUB_ARBIPAY &&
+        payment.provider !== PAYMENT_PROVIDERS.RUB_2CAN)
     ) {
       return payment?.statusPayment || null;
     }
@@ -756,11 +805,16 @@ export class ExchangeService {
         ? await this.rubPaymentProvider.getArbipayPaymentStatus(
             payment.providerPaymentId || payment.paymentId || "",
           )
-        : await this.rubPaymentProvider.getNspkPaymentStatus(
-            payment.externalId,
-          );
+        : payment.provider === PAYMENT_PROVIDERS.RUB_2CAN
+          ? await this.rubPaymentProvider.getTwoCanPaymentStatus(
+              payment.providerPaymentId || payment.paymentId || "",
+            )
+          : await this.rubPaymentProvider.getNspkPaymentStatus(
+              payment.externalId,
+            );
     const status =
-      payment.provider === PAYMENT_PROVIDERS.RUB_ARBIPAY
+      payment.provider === PAYMENT_PROVIDERS.RUB_ARBIPAY ||
+      payment.provider === PAYMENT_PROVIDERS.RUB_2CAN
         ? this.mapArbipayPaymentStatus(providerStatus)
         : this.mapNspkPaymentStatus(providerStatus);
     const providerPaymentId =
@@ -1348,7 +1402,10 @@ export class ExchangeService {
       (await this.rubPaymentProvider.resolveRubPaymentProvider(
         configuredRateSource,
       ));
-    const rateSource = provider === "ARBIPAY" ? "RAPIRA" : configuredRateSource;
+    const rateSource =
+      provider === "ARBIPAY" || provider === "TWO_CAN"
+        ? "RAPIRA"
+        : configuredRateSource;
     const useCustomRubPaymentEnv =
       Boolean(deliveryOptions?.rubPaymentEnv) && provider === "CBR";
     const useExternalSbpPaymentEnv =
@@ -1363,7 +1420,9 @@ export class ExchangeService {
         ? PAYMENT_PROVIDERS.RUB_NSPK
         : provider === "ARBIPAY"
           ? PAYMENT_PROVIDERS.RUB_ARBIPAY
-          : PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
+          : provider === "TWO_CAN"
+            ? PAYMENT_PROVIDERS.RUB_2CAN
+            : PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
 
     let providerPayment: Awaited<
       ReturnType<RubPaymentProviderService["createPayment"]>
@@ -1644,6 +1703,7 @@ export class ExchangeService {
     }
 
     const nestedPayload =
+      this.getObject(body, "transaction") ||
       this.getObject(body, "value") ||
       this.getObject(body, "payment") ||
       this.getObject(body, "data") ||

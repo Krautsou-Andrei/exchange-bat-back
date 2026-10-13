@@ -187,6 +187,56 @@ describe("RubPaymentProviderService ARBIPAY", () => {
     );
   });
 
+  it("creates a test 2can SBP payment and keeps the hosted URL in both fields", async () => {
+    process.env.TWO_CAN_API_URL = "https://2can.test";
+    process.env.TWO_CAN_SHOP_ID = "shop-id";
+    process.env.TWO_CAN_SECRET_KEY = "secret-key";
+    process.env.TWO_CAN_RETURN_URL = "https://app.example/payment-return";
+    process.env.RUB_PAYMENT_CALLBACK_URL = "https://api.example/payment/callback";
+    delete process.env.TWO_CAN_CALLBACK_URL;
+    process.env.TWO_CAN_TEST_MODE = "true";
+    const post = jest.spyOn(axios, "post").mockResolvedValue({
+      data: {
+        transaction: {
+          uid: "2can-payment-id",
+          status: "pending",
+          form: { action: "https://2can.test/payment-link" },
+        },
+      },
+    } as never);
+
+    const result = await service.createPayment({
+      externalId: "order-2can",
+      amount: 1000.5,
+      callbackUrl: "https://api.example/payment/callback",
+      provider: "TWO_CAN",
+    });
+
+    expect(result).toMatchObject({
+      provider: "2can",
+      providerPaymentId: "2can-payment-id",
+      paymentUrl: "https://2can.test/payment-link",
+      qrUrl: "https://2can.test/payment-link",
+      status: "pending",
+    });
+    expect(post).toHaveBeenCalledWith(
+      "https://2can.test/beyag/transactions/payments",
+      {
+        request: expect.objectContaining({
+          amount: 100050,
+          currency: "RUB",
+          test: true,
+          tracking_id: "order-2can",
+          notification_url: "https://api.example/payment/callback",
+          method: { type: "sbp" },
+        }),
+      },
+      expect.objectContaining({
+        auth: { username: "shop-id", password: "secret-key" },
+      }),
+    );
+  });
+
   it("accepts a valid webhook signature and rejects a modified payload", () => {
     const payload = {
       id: 2826,

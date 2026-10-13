@@ -74,11 +74,14 @@ export class ExternalPaymentsService {
    */
   async updateRubPaymentRateSource(source: ExternalRubPaymentRateSource) {
     const normalized = this.normalizeRubPaymentProvider(source);
-    const rateSource = normalized === "ARBIPAY" ? "RAPIRA" : normalized;
+    const rateSource =
+      normalized === "ARBIPAY" || normalized === "TWO_CAN"
+        ? "RAPIRA"
+        : normalized;
 
     // Reject an unavailable ARBIPAY before changing the global setting or
     // active services. Existing providers retain their legacy configuration.
-    if (normalized === "ARBIPAY") {
+    if (normalized === "ARBIPAY" || normalized === "TWO_CAN") {
       this.rubPaymentProvider.validateConfiguration(normalized);
     }
 
@@ -129,7 +132,7 @@ export class ExternalPaymentsService {
           ? this.secretCrypto.encrypt(dto.rubPaymentTerminalKey)
           : null,
         rubPaymentRateSource:
-          provider === "ARBIPAY"
+          provider === "ARBIPAY" || provider === "TWO_CAN"
             ? "RAPIRA"
             : this.normalizeRubPaymentRateSource(dto.rubPaymentRateSource),
         rubPaymentProvider: provider,
@@ -190,7 +193,10 @@ export class ExternalPaymentsService {
                 this.normalizeRubPaymentProvider(
                   dto.rubPaymentProvider || dto.rubPaymentRateSource,
                 ) ===
-                "ARBIPAY"
+                "ARBIPAY" ||
+                this.normalizeRubPaymentProvider(
+                  dto.rubPaymentProvider || dto.rubPaymentRateSource,
+                ) === "TWO_CAN"
                   ? "RAPIRA"
                   : this.normalizeRubPaymentRateSource(
                       dto.rubPaymentRateSource,
@@ -484,7 +490,7 @@ export class ExternalPaymentsService {
         service.rubPaymentProvider || service.rubPaymentRateSource,
       );
       const rateSource =
-        provider === "ARBIPAY"
+        provider === "ARBIPAY" || provider === "TWO_CAN"
           ? "RAPIRA"
           : this.normalizeRubPaymentRateSource(service.rubPaymentRateSource);
       const payment = await this.exchangeService.createExternalRubQrPayment({
@@ -1208,7 +1214,7 @@ export class ExternalPaymentsService {
       service.rubPaymentProvider || service.rubPaymentRateSource,
     );
     const rateSource =
-      provider === "ARBIPAY"
+      provider === "ARBIPAY" || provider === "TWO_CAN"
         ? "RAPIRA"
         : this.normalizeRubPaymentRateSource(service.rubPaymentRateSource);
     const payment = await this.exchangeService.createExternalRubQrPayment(
@@ -1840,7 +1846,9 @@ export class ExternalPaymentsService {
 
   private normalizeRubPaymentRateSource(value: unknown): "CBR" | "RAPIRA" {
     const normalized = String(value || "").toUpperCase();
-    return normalized === "RAPIRA" || normalized === "ARBIPAY"
+    return normalized === "RAPIRA" ||
+      normalized === "ARBIPAY" ||
+      normalized === "TWO_CAN"
       ? "RAPIRA"
       : "CBR";
   }
@@ -1849,6 +1857,7 @@ export class ExternalPaymentsService {
     const normalized = String(value || "").trim().toUpperCase();
 
     if (normalized === "ARBIPAY") return "ARBIPAY";
+    if (normalized === "TWO_CAN" || normalized === "2CAN") return "TWO_CAN";
     if (normalized === "RAPIRA") return "RAPIRA";
     return "CBR";
   }

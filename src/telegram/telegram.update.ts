@@ -1577,7 +1577,7 @@ export class TelegramUpdate implements OnModuleInit {
     );
   }
 
-  @Action(new RegExp("^admin_rates:payment-source:(CBR|RAPIRA|ARBIPAY)$"))
+  @Action(new RegExp("^admin_rates:payment-source:(CBR|RAPIRA|ARBIPAY|TWO_CAN)$"))
   async adminRatesPaymentSource(@Ctx() ctx: Context) {
     const data =
       (ctx.callbackQuery as { data?: string } | undefined)?.data || "";

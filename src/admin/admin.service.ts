@@ -1552,6 +1552,7 @@ export class AdminService {
     const normalized = String(value || "").trim().toUpperCase();
 
     if (normalized === "ARBIPAY") return "ARBIPAY";
+    if (normalized === "TWO_CAN" || normalized === "2CAN") return "TWO_CAN";
     if (normalized === "RAPIRA") return "RAPIRA";
     return "CBR";
   }

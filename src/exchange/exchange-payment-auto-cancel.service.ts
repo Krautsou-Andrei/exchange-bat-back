@@ -22,6 +22,7 @@ const PROVIDER_RECONCILE_AFTER_MS = 12 * 60 * 1000;
 // ARBIPAY webhooks are the fast path, but a missed webhook must not leave a
 // paid exchange waiting for the 12-minute legacy reconciliation window.
 const ARBIPAY_RECONCILE_AFTER_MS = 2 * 60 * 1000;
+const TWO_CAN_RECONCILE_AFTER_MS = 2 * 60 * 1000;
 const NSPK_AUTO_CANCEL_TICK_MS = 2 * 60 * 1000;
 
 type PaymentWithExchange = Prisma.PaymentGetPayload<{
@@ -67,6 +68,7 @@ export class ExchangePaymentAutoCancelService
       const now = Date.now();
       const nspkCutoff = new Date(now - PROVIDER_RECONCILE_AFTER_MS);
       const arbipayCutoff = new Date(now - ARBIPAY_RECONCILE_AFTER_MS);
+      const twoCanCutoff = new Date(now - TWO_CAN_RECONCILE_AFTER_MS);
       const payments = await this.prisma.payment.findMany({
         where: {
           statusPayment: {
@@ -76,6 +78,10 @@ export class ExchangePaymentAutoCancelService
             {
               provider: PAYMENT_PROVIDERS.RUB_ARBIPAY,
               updatedAt: { lte: arbipayCutoff },
+            },
+            {
+              provider: PAYMENT_PROVIDERS.RUB_2CAN,
+              updatedAt: { lte: twoCanCutoff },
             },
             {
               provider: PAYMENT_PROVIDERS.RUB_NSPK,
@@ -121,13 +127,18 @@ export class ExchangePaymentAutoCancelService
     }
 
     const isArbipay = currentPayment.provider === PAYMENT_PROVIDERS.RUB_ARBIPAY;
+    const isTwoCan = currentPayment.provider === PAYMENT_PROVIDERS.RUB_2CAN;
     const providerStatus = isArbipay
       ? await this.rubPaymentProvider.getArbipayPaymentStatus(
           currentPayment.providerPaymentId || currentPayment.paymentId || "",
         )
-      : await this.rubPaymentProvider.getNspkPaymentStatus(
-          currentPayment.externalId,
-        );
+      : isTwoCan
+        ? await this.rubPaymentProvider.getTwoCanPaymentStatus(
+            currentPayment.providerPaymentId || currentPayment.paymentId || "",
+          )
+        : await this.rubPaymentProvider.getNspkPaymentStatus(
+            currentPayment.externalId,
+          );
     const status = this.mapProviderStatus(providerStatus);
 
     if (status === STATUS_EXCHANGE.OK) {
@@ -153,20 +164,22 @@ export class ExchangePaymentAutoCancelService
     // documented API. Keep reconciling until that timeout instead of marking
     // a still-pending QR as canceled after NSPK's 12-minute cutoff.
     if (
-      isArbipay &&
+      (isArbipay || isTwoCan) &&
       Date.now() - currentPayment.updatedAt.getTime() <
         ARBIPAY_AUTO_CANCEL_AFTER_MS
     ) {
       return;
     }
 
-    if (isArbipay) {
+    if (isArbipay || isTwoCan) {
       await this.applyPaymentStatus(
         currentPayment,
         STATUS_EXCHANGE.TIMEOUT,
         {
           status: providerStatus?.raw || null,
-          reason: "arbipay_timeout_after_30_minutes",
+          reason: isTwoCan
+            ? "2can_timeout_after_30_minutes"
+            : "arbipay_timeout_after_30_minutes",
         },
         providerStatus?.id || currentPayment.providerPaymentId || undefined,
       );

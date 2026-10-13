@@ -46,8 +46,52 @@ export class ExchangeController {
 
   @PublicRoute()
   @Post("/payment/callback")
-  paymentCallback(@Body() body: Record<string, unknown>) {
-    return this.exchangeService.handlePaymentCallback(body);
+  async paymentCallback(@Body() body: Record<string, unknown>) {
+    const isTwoCan = Boolean(
+      body.transaction &&
+        typeof body.transaction === "object" &&
+        !Array.isArray(body.transaction),
+    );
+
+    if (isTwoCan) {
+      console.info("[rub-payment:2can] webhook received", { body });
+    }
+
+    try {
+      const result = await this.exchangeService.handlePaymentCallback(body);
+
+      if (isTwoCan) {
+        console.info("[rub-payment:2can] webhook processed", { result });
+      }
+
+      return result;
+    } catch (error) {
+      if (isTwoCan) {
+        console.error("[rub-payment:2can] webhook processing failed", {
+          body,
+          message: error instanceof Error ? error.message : String(error),
+        });
+
+        try {
+          const recovery = await this.exchangeService.recoverTwoCanWebhook(
+            body,
+          );
+          console.info("[rub-payment:2can] webhook recovered from status", {
+            recovery,
+          });
+          return recovery;
+        } catch (recoveryError) {
+          console.error("[rub-payment:2can] webhook status fallback failed", {
+            body,
+            message:
+              recoveryError instanceof Error
+                ? recoveryError.message
+                : String(recoveryError),
+          });
+        }
+      }
+      throw error;
+    }
   }
 
   @PublicRoute()

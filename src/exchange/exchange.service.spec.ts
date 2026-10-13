@@ -3,6 +3,45 @@ import { EXTERNAL_PAYMENT_STATUS, STATUS_EXCHANGE } from "@prisma/client";
 import { ExchangeService } from "./exchange.service";
 
 describe("ExchangeService external payment status reconciliation", () => {
+  it("falls back to the 2can status check after a failed webhook", async () => {
+    const payment = {
+      id: "payment-id",
+      externalId: "order-id",
+      providerPaymentId: "2can-uid",
+    };
+    const prisma = {
+      payment: { findFirst: jest.fn().mockResolvedValue(payment) },
+    };
+    const service = new ExchangeService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const refresh = jest
+      .spyOn(service, "refreshExternalPaymentStatus")
+      .mockResolvedValue(STATUS_EXCHANGE.OK);
+
+    await expect(
+      service.recoverTwoCanWebhook({
+        transaction: { uid: "2can-uid", tracking_id: "order-id" },
+      }),
+    ).resolves.toMatchObject({
+      success: true,
+      recovered: true,
+      status: STATUS_EXCHANGE.OK,
+      paymentId: payment.id,
+    });
+    expect(prisma.payment.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ provider: "2can" }),
+      }),
+    );
+    expect(refresh).toHaveBeenCalledWith(payment.id);
+  });
+
   it("updates the API invoice when the provider webhook updates Payment", async () => {
     const payment = {
       id: "payment-id",

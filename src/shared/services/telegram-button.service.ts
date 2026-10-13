@@ -499,10 +499,10 @@ export class TelegramButtonService {
 
   async adminRateSettingsMenu(
     language?: string,
-    activeRubPaymentProvider?: "CBR" | "RAPIRA" | "ARBIPAY",
+    activeRubPaymentProvider?: "CBR" | "RAPIRA" | "ARBIPAY" | "TWO_CAN",
   ) {
     const paymentLabel = (
-      provider: "CBR" | "RAPIRA" | "ARBIPAY",
+      provider: "CBR" | "RAPIRA" | "ARBIPAY" | "TWO_CAN",
       label: string,
     ) => (activeRubPaymentProvider === provider ? `✅ ${label}` : label);
 
@@ -538,6 +538,10 @@ export class TelegramButtonService {
         {
           text: paymentLabel("ARBIPAY", "RUB QR: ARBIPAY"),
           callback_data: "admin_rates:payment-source:ARBIPAY",
+        },
+        {
+          text: paymentLabel("TWO_CAN", "RUB QR: 2can"),
+          callback_data: "admin_rates:payment-source:TWO_CAN",
         },
       ],
       [

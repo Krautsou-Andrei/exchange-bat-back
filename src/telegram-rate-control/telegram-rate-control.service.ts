@@ -418,7 +418,7 @@ export class TelegramRateControlService {
         [
           "<b>Источник RUB-платежей переключён</b>",
           `Провайдер QR: <code>${this.formatRubPaymentProvider(result.source)}</code>`,
-          result.source === "ARBIPAY"
+          result.source === "ARBIPAY" || result.source === "TWO_CAN"
             ? "Курс и маржа: <code>Rapira</code>"
             : "",
           `Активных внешних сервисов обновлено: <code>${
@@ -822,7 +822,7 @@ export class TelegramRateControlService {
             `Провайдер QR: <code>${this.formatRubPaymentProvider(
               paymentProvider,
             )}</code>`,
-            paymentProvider === "ARBIPAY"
+            paymentProvider === "ARBIPAY" || paymentProvider === "TWO_CAN"
               ? "Курс и маржа: <code>Rapira</code>"
               : "",
           ].filter(Boolean)
@@ -950,6 +950,7 @@ export class TelegramRateControlService {
 
   private formatRubPaymentProvider(source: ExternalRubPaymentRateSource) {
     if (source === "ARBIPAY") return "ARBIPAY / SBP RUB";
+    if (source === "TWO_CAN") return "2can / SBP RUB";
     return source === "RAPIRA" ? "Rapira / NSPK" : "ЦБ / SBP";
   }
 

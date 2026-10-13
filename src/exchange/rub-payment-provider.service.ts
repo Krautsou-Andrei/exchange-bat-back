@@ -28,7 +28,7 @@ type CreateRubPaymentParams = {
 };
 
 export type RubPaymentRateSource = "CBR" | "RAPIRA";
-export type RubPaymentProvider = "CBR" | "RAPIRA" | "ARBIPAY";
+export type RubPaymentProvider = "CBR" | "RAPIRA" | "ARBIPAY" | "TWO_CAN";
 
 export type RubPaymentEnv = {
   apiUrl: string;
@@ -42,6 +42,15 @@ type NspkPaymentEnv = {
   name: string;
   merchant: string;
   secret: string;
+};
+
+type TwoCanPaymentEnv = {
+  apiUrl: string;
+  shopId: string;
+  secretKey: string;
+  callbackUrl?: string;
+  returnUrl: string;
+  test: boolean;
 };
 
 type RubPaymentProviderResponse = {
@@ -70,6 +79,15 @@ export type NspkPaymentStatusItem = {
 };
 
 export type ArbipayPaymentStatusItem = {
+  id?: string;
+  status?: string;
+  providerPaymentId?: string;
+  qrUrl?: string;
+  paymentUrl?: string;
+  raw: Record<string, unknown>;
+};
+
+export type TwoCanPaymentStatusItem = {
   id?: string;
   status?: string;
   providerPaymentId?: string;
@@ -109,6 +127,8 @@ export class RubPaymentProviderService {
     const callbackUrl =
       selectedProvider === "ARBIPAY"
         ? this.getArbipayCallbackUrl()
+        : selectedProvider === "TWO_CAN"
+          ? this.getTwoCanCallbackUrl()
         : selectedProvider === "RAPIRA"
           ? this.getNspkCallbackUrl()
           : this.getSbpBusinessCallbackUrl();
@@ -135,6 +155,10 @@ export class RubPaymentProviderService {
 
     if (provider === "ARBIPAY") {
       return this.createArbipayPayment(params);
+    }
+
+    if (provider === "TWO_CAN") {
+      return this.createTwoCanPayment(params);
     }
 
     if (provider === "RAPIRA") {
@@ -166,6 +190,10 @@ export class RubPaymentProviderService {
 
       return;
     }
+
+    if (provider === "TWO_CAN") {
+      this.getTwoCanEnv();
+    }
   }
 
   async resolveRubPaymentProvider(
@@ -182,6 +210,7 @@ export class RubPaymentProviderService {
       .toUpperCase();
 
     if (configured === "ARBIPAY") return "ARBIPAY";
+    if (configured === "TWO_CAN" || configured === "2CAN") return "TWO_CAN";
     if (configured === "RAPIRA") return "RAPIRA";
 
     // Keep compatibility with installations created before the separate
@@ -504,6 +533,68 @@ export class RubPaymentProviderService {
     }
   }
 
+  private async createTwoCanPayment(
+    params: CreateRubPaymentParams,
+  ): Promise<RubPaymentProviderResponse> {
+    const env = this.getTwoCanEnv();
+    const callbackUrl = env.callbackUrl || params.callbackUrl;
+    const request = {
+      amount: Math.round(params.amount * 100),
+      currency: "RUB",
+      description: `RUB payment ${params.externalId}`,
+      test: env.test,
+      ip: "127.0.0.1",
+      tracking_id: params.externalId,
+      language: "ru",
+      notification_url: callbackUrl,
+      return_url: env.returnUrl,
+      method: { type: "sbp" },
+    };
+    const url = `${env.apiUrl.replace(/\/$/, "")}/beyag/transactions/payments`;
+
+    try {
+      console.info("[rub-payment:2can] create payment request", {
+        url,
+        request,
+        // Basic Auth credentials are deliberately never written to logs.
+        shopId: env.shopId,
+      });
+      const response = await axios.post<Record<string, unknown>>(
+        url,
+        { request },
+        {
+          auth: { username: env.shopId, password: env.secretKey },
+          headers: { "Content-Type": "application/json" },
+          timeout: this.getPaymentTimeoutMs(),
+        },
+      );
+
+      console.info("[rub-payment:2can] create payment response", {
+        status: response.status,
+        headers: response.headers,
+        data: response.data,
+      });
+
+      return this.normalizeTwoCanResponse(response.data);
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      const details = this.getProviderErrorDetails(error);
+      console.error("[rub-payment:2can] create payment failed", {
+        url,
+        request,
+        message: details.message,
+        code: details.code,
+        status: details.status,
+        response: details.response,
+      });
+      throw new ServiceUnavailableException({
+        message: "Failed to create 2can RUB payment",
+        error: details.message,
+        code: details.code,
+      });
+    }
+  }
+
   async getArbipayPaymentStatus(
     paymentId: string,
   ): Promise<ArbipayPaymentStatusItem | null> {
@@ -521,6 +612,43 @@ export class RubPaymentProviderService {
     );
 
     return this.normalizeArbipayResponse(response.data);
+  }
+
+  async getTwoCanPaymentStatus(
+    paymentId: string,
+  ): Promise<TwoCanPaymentStatusItem | null> {
+    if (!paymentId) return null;
+    const env = this.getTwoCanEnv();
+    const url = `${env.apiUrl.replace(/\/$/, "")}/beyag/transactions/${encodeURIComponent(paymentId)}`;
+
+    try {
+      console.info("[rub-payment:2can] status request", {
+        url,
+        paymentId,
+        shopId: env.shopId,
+      });
+      const response = await axios.get<Record<string, unknown>>(url, {
+        auth: { username: env.shopId, password: env.secretKey },
+        timeout: this.getPaymentTimeoutMs(),
+      });
+      console.info("[rub-payment:2can] status response", {
+        status: response.status,
+        headers: response.headers,
+        data: response.data,
+      });
+      return this.normalizeTwoCanResponse(response.data);
+    } catch (error) {
+      const details = this.getProviderErrorDetails(error);
+      console.error("[rub-payment:2can] status request failed", {
+        url,
+        paymentId,
+        message: details.message,
+        code: details.code,
+        status: details.status,
+        response: details.response,
+      });
+      throw error;
+    }
   }
 
   verifyArbipayWebhook(
@@ -822,6 +950,35 @@ export class RubPaymentProviderService {
     };
   }
 
+  private normalizeTwoCanResponse(
+    response: Record<string, unknown>,
+  ): RubPaymentProviderResponse & TwoCanPaymentStatusItem {
+    const transaction = this.getObject(response, "transaction") || response;
+    const form = this.getObject(transaction, "form");
+    const providerPaymentId = this.firstString(transaction, ["uid", "id"]);
+    const paymentUrl = this.firstString(form || transaction, ["action"]);
+    const status = this.firstString(transaction, ["status"]);
+
+    if (!providerPaymentId) {
+      throw new BadRequestException("2can returned no payment identifier");
+    }
+    if (!paymentUrl) {
+      throw new BadRequestException("2can returned no payment URL");
+    }
+
+    return {
+      provider: PAYMENT_PROVIDERS.RUB_2CAN,
+      id: providerPaymentId,
+      providerPaymentId,
+      status,
+      paymentUrl,
+      // 2can returns a hosted payment page. It is intentionally also exposed
+      // as qrUrl so all existing clients keep receiving the same string fields.
+      qrUrl: paymentUrl,
+      raw: response,
+    };
+  }
+
   private formatNspkFailures(response: Record<string, unknown>) {
     const failures = Array.isArray(response.failures) ? response.failures : [];
     const message = failures
@@ -894,6 +1051,48 @@ export class RubPaymentProviderService {
       privateKey,
       returnUrl: process.env[ENV_KEYS.ARBIPAY_RETURN_URL]?.trim() || undefined,
     };
+  }
+
+  private getTwoCanEnv(): TwoCanPaymentEnv {
+    const apiUrl =
+      process.env[ENV_KEYS.TWO_CAN_API_URL]?.trim() ||
+      "https://api-ecom-gateway.2can.ru";
+    const shopId = process.env[ENV_KEYS.TWO_CAN_SHOP_ID]?.trim();
+    const secretKey = process.env[ENV_KEYS.TWO_CAN_SECRET_KEY]?.trim();
+    const callbackUrl = this.getTwoCanCallbackUrl();
+    const returnUrl =
+      process.env[ENV_KEYS.TWO_CAN_RETURN_URL]?.trim() || this.getPublicApiUrl();
+    const testValue = String(
+      process.env[ENV_KEYS.TWO_CAN_TEST_MODE] || "",
+    ).trim().toLowerCase();
+    const test = ["1", "true", "yes", "on"].includes(testValue);
+    const missing = [
+      !shopId ? ENV_KEYS.TWO_CAN_SHOP_ID : "",
+      !secretKey ? ENV_KEYS.TWO_CAN_SECRET_KEY : "",
+      !returnUrl ? ENV_KEYS.TWO_CAN_RETURN_URL : "",
+    ].filter(Boolean);
+
+    if (missing.length || !shopId || !secretKey || !returnUrl) {
+      throw new BadRequestException(
+        `2can payment env is not configured: ${missing.join(", ")}`,
+      );
+    }
+
+    if (!/^https?:\/\//i.test(returnUrl)) {
+      throw new BadRequestException("2can return URL must be an absolute HTTP(S) URL");
+    }
+    if (callbackUrl && !/^https?:\/\//i.test(callbackUrl)) {
+      throw new BadRequestException("2can callback URL must be an absolute HTTP(S) URL");
+    }
+
+    return { apiUrl, shopId, secretKey, callbackUrl, returnUrl, test };
+  }
+
+  private getTwoCanCallbackUrl() {
+    return (
+      process.env[ENV_KEYS.TWO_CAN_CALLBACK_URL]?.trim() ||
+      this.getSbpBusinessCallbackUrl()
+    );
   }
 
   /**
