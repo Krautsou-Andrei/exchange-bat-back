@@ -178,14 +178,19 @@ export class TelegramRateControlService {
     if (!(await this.canEdit(ctx))) return;
     await this.answerCallbackQuerySafe(ctx);
     const summary = await this.rateAutoUpdateService.getCurrentRatesSummary();
+    const paymentProvider =
+      await this.externalPaymentsService.getRubPaymentProvider();
 
     await this.sendOrEditRateMessage(
       ctx,
-      this.buildStoredRatesReport(summary),
+      this.buildStoredRatesReport(summary, paymentProvider),
       {
         parse_mode: "HTML",
         inlineKeyboard: this.withBackButton(
-          await this.telegramButtonService.adminRateSettingsMenu(language),
+          await this.telegramButtonService.adminRateSettingsMenu(
+            language,
+            paymentProvider,
+          ),
         ),
       },
       store,
@@ -412,7 +417,10 @@ export class TelegramRateControlService {
         ctx,
         [
           "<b>Источник RUB-платежей переключён</b>",
-          `Источник: <code>${this.formatRubPaymentProvider(result.source)}</code>`,
+          `Провайдер QR: <code>${this.formatRubPaymentProvider(result.source)}</code>`,
+          result.source === "ARBIPAY"
+            ? "Курс и маржа: <code>Rapira</code>"
+            : "",
           `Активных внешних сервисов обновлено: <code>${
             result.updated
           }</code>`,
@@ -420,7 +428,10 @@ export class TelegramRateControlService {
         {
           parse_mode: "HTML",
           inlineKeyboard: this.withBackButton(
-            await this.telegramButtonService.adminRateSettingsMenu(language),
+            await this.telegramButtonService.adminRateSettingsMenu(
+              language,
+              result.source,
+            ),
             "admin_rates:formulas",
           ),
         },
@@ -799,10 +810,23 @@ export class TelegramRateControlService {
     summary: Awaited<
       ReturnType<RateAutoUpdateService["getCurrentRatesSummary"]>
     >,
+    paymentProvider?: ExternalRubPaymentRateSource,
   ) {
     return [
       "<b>Настройки курса</b>",
       ...this.formatRateSettings(summary.settings),
+      ...(paymentProvider
+        ? [
+            "",
+            "<b>RUB QR-платежи</b>",
+            `Провайдер QR: <code>${this.formatRubPaymentProvider(
+              paymentProvider,
+            )}</code>`,
+            paymentProvider === "ARBIPAY"
+              ? "Курс и маржа: <code>Rapira</code>"
+              : "",
+          ].filter(Boolean)
+        : []),
       "",
       "<b>Применяемые курсы RUB/USDT</b>",
       ...this.formatStoredRubUsdtRates(summary),

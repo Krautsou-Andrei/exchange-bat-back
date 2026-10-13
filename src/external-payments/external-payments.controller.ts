@@ -207,6 +207,23 @@ export class ExternalPaymentsController {
   }
 
   @PublicRoute()
+  @Get("/digiseller/:serviceId/pay/:invoiceId/qr")
+  async getPaymentPageQr(
+    @Param("serviceId") serviceId: string,
+    @Param("invoiceId") invoiceId: string,
+    @Res() response: Response,
+  ) {
+    const image = await this.externalPaymentsService.getPublicPaymentQr(
+      serviceId,
+      invoiceId,
+    );
+
+    response.setHeader("Content-Type", image.contentType);
+    response.setHeader("Cache-Control", "private, no-store");
+    return response.send(image.buffer);
+  }
+
+  @PublicRoute()
   @Get("/digiseller/:serviceId/pay/:invoiceId/data")
   getPaymentPageData(
     @Param("serviceId") serviceId: string,

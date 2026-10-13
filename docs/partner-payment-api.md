@@ -46,8 +46,8 @@ EX88. Для `CBR` требуются `EXTERNAL_RUB_PAYMENT_API_URL`,
 `EXTERNAL_RUB_PAYMENT_TERMINAL_KEY`; для `RAPIRA` - `NSPK_PAYMENT_NAME`,
 `NSPK_PAYMENT_MERCHANT` и `NSPK_PAYMENT_SECRET` (при необходимости также
 `NSPK_PAYMENT_API_URL`). Для `ARBIPAY` требуются `ARBIPAY_API_URL`,
-`ARBIPAY_CLIENT_ID`, `ARBIPAY_PRIVATE_KEY` (или `ARBIPAY_PRIVATE_KEY_BASE64`),
-`ARBIPAY_STORE_CODE` и `ARBIPAY_WEBHOOK_SECRET`. Webhook ARBIPAY должен быть
+`ARBIPAY_CLIENT_ID`, `ARBIPAY_PRIVATE_KEY_BASE64`
+и `ARBIPAY_WEBHOOK_SECRET`. Webhook ARBIPAY должен быть
 настроен на `ARBIPAY_CALLBACK_URL` (по умолчанию
 `/api/exchange/payment/arbipay/callback`). Это секреты backend: они не вносятся
 в карточку партнёра и ему не передаются.

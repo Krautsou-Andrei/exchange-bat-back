@@ -497,7 +497,15 @@ export class TelegramButtonService {
     ];
   }
 
-  async adminRateSettingsMenu(language?: string) {
+  async adminRateSettingsMenu(
+    language?: string,
+    activeRubPaymentProvider?: "CBR" | "RAPIRA" | "ARBIPAY",
+  ) {
+    const paymentLabel = (
+      provider: "CBR" | "RAPIRA" | "ARBIPAY",
+      label: string,
+    ) => (activeRubPaymentProvider === provider ? `✅ ${label}` : label);
+
     return [
       [
         { text: "Формулы: ЦБ", callback_data: "admin_rates:source:CBR" },
@@ -518,17 +526,17 @@ export class TelegramButtonService {
       ],
       [
         {
-          text: "RUB-платежи: SBP",
+          text: paymentLabel("CBR", "RUB QR: SBP"),
           callback_data: "admin_rates:payment-source:CBR",
         },
         {
-          text: "RUB-платежи: Rapira",
+          text: paymentLabel("RAPIRA", "RUB QR: Rapira"),
           callback_data: "admin_rates:payment-source:RAPIRA",
         },
       ],
       [
         {
-          text: "RUB-платежи: ARBIPAY",
+          text: paymentLabel("ARBIPAY", "RUB QR: ARBIPAY"),
           callback_data: "admin_rates:payment-source:ARBIPAY",
         },
       ],

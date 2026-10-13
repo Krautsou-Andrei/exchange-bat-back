@@ -3,6 +3,7 @@ import { AuthModule } from "src/auth/auth.module";
 import { ExchangeModule } from "src/exchange/exchange.module";
 import { PrismaService } from "src/prisma/prisma.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import { SharedModule } from "src/shared/shared.module";
 import { TelegramPostModule } from "src/telegram-post/telegram-post.module";
 import { TelegramRateControlModule } from "src/telegram-rate-control/telegram-rate-control.module";
 import { UserModule } from "src/user/user.module";
@@ -15,6 +16,7 @@ import { TelegramQrStaffService } from "./telegram-qr-staff.service";
     ExchangeModule,
     TelegramPostModule,
     TelegramRateControlModule,
+    SharedModule,
     UserModule,
   ],
   providers: [

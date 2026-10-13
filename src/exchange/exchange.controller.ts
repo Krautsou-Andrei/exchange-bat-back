@@ -55,11 +55,34 @@ export class ExchangeController {
   arbipayPaymentCallback(
     @Body() body: Record<string, unknown>,
     @Headers() headers: Record<string, string | string[] | undefined>,
+    @Req() req: RequestWithCurrentUser & { rawBody?: Buffer },
   ) {
-    const signature = headers["x-signature"];
+    console.info("[arbipay:webhook] received", {
+      hasSignature: Boolean(
+        headers["x-signature"] ||
+          headers["x-webhook-signature"] ||
+          headers.signature,
+      ),
+      paymentId:
+        typeof body.id === "number" || typeof body.id === "string"
+          ? String(body.id)
+          : undefined,
+      status:
+        typeof body.payment_status === "string"
+          ? body.payment_status
+          : undefined,
+    });
+    // ARBIPAY documents X-Signature. Accept the common aliases as well because
+    // some proxies rename webhook headers while forwarding the request.
+    const signature = [
+      headers["x-signature"],
+      headers["x-webhook-signature"],
+      headers.signature,
+    ].find((value) => value !== undefined);
     return this.exchangeService.handleArbipayCallback(
       body,
       Array.isArray(signature) ? signature[0] : signature,
+      req.rawBody?.toString("utf8"),
     );
   }
 }

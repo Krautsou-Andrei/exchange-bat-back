@@ -438,7 +438,7 @@ export class ExchangeService {
           callbackPayload: this.toJsonInput(body),
           ...(providerPaymentId
             ? { paymentId: providerPaymentId, providerPaymentId }
-          : {}),
+            : {}),
         },
       });
 
@@ -489,12 +489,31 @@ export class ExchangeService {
   async handleArbipayCallback(
     body: PaymentCallbackBody,
     signature?: string,
+    rawBody?: string,
   ) {
-    if (!this.rubPaymentProvider.verifyArbipayWebhook(body, signature)) {
+    const signatureInspection =
+      this.rubPaymentProvider.inspectArbipayWebhookSignature(
+        body,
+        signature,
+        rawBody,
+      );
+
+    if (!signatureInspection.accepted) {
+      const payload = this.getPaymentCallbackPayload(body);
+      console.warn("[arbipay:webhook] rejected", {
+        paymentId: this.firstString(payload, ["id", "payment_id"]),
+        status: this.firstString(payload, ["payment_status", "status"]),
+        ...signatureInspection,
+      });
       throw new BadRequestException("Invalid ARBIPAY webhook signature");
     }
 
-    return this.handlePaymentCallback(body);
+    const result = await this.handlePaymentCallback(body);
+    console.info("[arbipay:webhook] accepted", {
+      paymentId: result.paymentId,
+      status: result.status,
+    });
+    return result;
   }
 
   async cancelLatestExchangeForUser(userId: string) {
@@ -572,11 +591,11 @@ export class ExchangeService {
         data: { statusExchange: STATUS_EXCHANGE.OK },
       });
 
-    await this.notification.updatePaymentByStatus(
-      { ...updatedPayment, exchange: updatedExchange },
-      STATUS_EXCHANGE.OK,
-      { userIds: [exchange.userId] },
-    );
+      await this.notification.updatePaymentByStatus(
+        { ...updatedPayment, exchange: updatedExchange },
+        STATUS_EXCHANGE.OK,
+        { userIds: [exchange.userId] },
+      );
 
       await this.syncExternalPaymentStatus(
         updatedPayment.id,
@@ -751,7 +770,8 @@ export class ExchangeService {
       payment.paymentId;
     const statusChanged = status !== payment.statusPayment;
     const providerIdChanged =
-      Boolean(providerPaymentId) && providerPaymentId !== payment.providerPaymentId;
+      Boolean(providerPaymentId) &&
+      providerPaymentId !== payment.providerPaymentId;
 
     if (!statusChanged && !providerIdChanged) {
       return payment.statusPayment;
@@ -1332,8 +1352,7 @@ export class ExchangeService {
     const useCustomRubPaymentEnv =
       Boolean(deliveryOptions?.rubPaymentEnv) && provider === "CBR";
     const useExternalSbpPaymentEnv =
-      Boolean(deliveryOptions?.externalPaymentServiceId) &&
-      provider === "CBR";
+      Boolean(deliveryOptions?.externalPaymentServiceId) && provider === "CBR";
     const callbackUrl = useExternalSbpPaymentEnv
       ? this.rubPaymentProvider.getExternalSbpBusinessCallbackUrl()
       : useCustomRubPaymentEnv
@@ -1386,7 +1405,10 @@ export class ExchangeService {
           ...providerPayment.raw,
           rateSource,
           ...(deliveryOptions?.externalPaymentServiceId
-            ? { externalPaymentServiceId: deliveryOptions.externalPaymentServiceId }
+            ? {
+                externalPaymentServiceId:
+                  deliveryOptions.externalPaymentServiceId,
+              }
             : {}),
           ...(deliveryOptions?.externalPaymentCostPercent !== undefined
             ? {
@@ -1483,10 +1505,7 @@ export class ExchangeService {
     }
   }
 
-  async syncExternalPaymentStatus(
-    paymentId: string,
-    status: STATUS_EXCHANGE,
-  ) {
+  async syncExternalPaymentStatus(paymentId: string, status: STATUS_EXCHANGE) {
     const invoice = await this.prisma.externalPaymentInvoice.findUnique({
       where: { paymentId },
       include: { service: true },

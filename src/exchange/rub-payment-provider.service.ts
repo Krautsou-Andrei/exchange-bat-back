@@ -78,6 +78,20 @@ export type ArbipayPaymentStatusItem = {
   raw: Record<string, unknown>;
 };
 
+export type ArbipayWebhookSignatureInspection = {
+  accepted: boolean;
+  signaturePresent: boolean;
+  signatureLength: number;
+  signatureLooksHex: boolean;
+  rawBodyAvailable: boolean;
+  matchingAlgorithm:
+    | "recursive-sorted"
+    | "top-level-sorted"
+    | "json-stringify"
+    | "raw-body"
+    | null;
+};
+
 @Injectable()
 export class RubPaymentProviderService {
   constructor(private readonly prisma: PrismaService) {}
@@ -128,6 +142,30 @@ export class RubPaymentProviderService {
     }
 
     return this.createSbpBusinessPayment(params);
+  }
+
+  /**
+   * Checks only local credentials and configuration. It never makes a
+   * payment-provider request, so it is safe to call before a provider switch.
+   */
+  validateConfiguration(provider: RubPaymentProvider) {
+    if (provider === "ARBIPAY") {
+      const env = this.getArbipayEnv();
+
+      try {
+        createPrivateKey({
+          key: env.privateKey,
+          format: "pem",
+          type: "pkcs8",
+        });
+      } catch {
+        throw new BadRequestException(
+          "ARBIPAY private key is not a valid PKCS#8 PEM key",
+        );
+      }
+
+      return;
+    }
   }
 
   async resolveRubPaymentProvider(
@@ -415,8 +453,6 @@ export class RubPaymentProviderService {
           timeout: this.getPaymentTimeoutMs(),
         },
       );
-
-      console.log("response", response);
       let normalized = this.normalizeArbipayResponse(response.data);
 
       // ARBIPAY may return the payment id before qr_link is generated.
@@ -455,22 +491,10 @@ export class RubPaymentProviderService {
       }
       const details = this.getProviderErrorDetails(error);
       console.error("[rub-payment:arbipay] create payment failed", {
-        ...details,
-        clientId: env.clientId,
+        message: details.message,
+        code: details.code,
+        status: details.status,
       });
-
-      // 👇 ДОБАВЬТЕ ЭТО
-      if (axios.isAxiosError(error)) {
-        console.error("[rub-payment:arbipay] create payment failed", {
-          message: details.message,
-          status: error.response?.status,
-          url: error.config?.url,
-          method: error.config?.method,
-          requestData: data, // ← что отправили
-          responseData: error.response?.data, // ← что вернул ARBIPAY
-          responseHeaders: error.response?.headers,
-        });
-      }
 
       throw new ServiceUnavailableException({
         message: "Failed to create ARBIPAY RUB payment",
@@ -503,23 +527,70 @@ export class RubPaymentProviderService {
     payload: Record<string, unknown>,
     signature: string | undefined,
   ) {
-    const secret = process.env[ENV_KEYS.ARBIPAY_WEBHOOK_SECRET]?.trim();
-    if (!secret || !signature) return false;
+    return this.inspectArbipayWebhookSignature(payload, signature).accepted;
+  }
 
-    const expected = createHmac("sha256", secret)
-      .update(this.stableJson(payload))
-      .digest("hex");
+  /**
+   * Inspects a rejected webhook without exposing its secret, payload or HMAC.
+   * The provider may sign either the canonical payload or the exact raw body.
+   */
+  inspectArbipayWebhookSignature(
+    payload: Record<string, unknown>,
+    signature: string | undefined,
+    rawBody?: string,
+  ): ArbipayWebhookSignatureInspection {
+    const secret = process.env[ENV_KEYS.ARBIPAY_WEBHOOK_SECRET]?.trim();
     const normalizedSignature = signature
-      .trim()
+      ?.trim()
       .replace(/^sha256=/i, "")
       .toLowerCase();
 
-    if (normalizedSignature.length !== expected.length) return false;
+    const diagnostics: ArbipayWebhookSignatureInspection = {
+      accepted: false,
+      signaturePresent: Boolean(normalizedSignature),
+      signatureLength: normalizedSignature?.length || 0,
+      signatureLooksHex: Boolean(
+        normalizedSignature && /^[0-9a-f]+$/i.test(normalizedSignature),
+      ),
+      rawBodyAvailable: rawBody !== undefined,
+      matchingAlgorithm: null,
+    };
 
-    return timingSafeEqual(
-      Buffer.from(normalizedSignature, "utf8"),
-      Buffer.from(expected, "utf8"),
-    );
+    if (!secret || !normalizedSignature) return diagnostics;
+
+    const candidates: Array<{
+      algorithm: Exclude<
+        ArbipayWebhookSignatureInspection["matchingAlgorithm"],
+        null
+      >;
+      payload: string;
+    }> = [
+      ...(rawBody === undefined
+        ? []
+        : [{ algorithm: "raw-body" as const, payload: rawBody }]),
+      { algorithm: "recursive-sorted", payload: this.stableJson(payload) },
+      {
+        algorithm: "top-level-sorted",
+        payload: this.topLevelSortedJson(payload),
+      },
+      { algorithm: "json-stringify", payload: JSON.stringify(payload) },
+    ];
+
+    for (const candidate of candidates) {
+      const expected = createHmac("sha256", secret)
+        .update(candidate.payload)
+        .digest("hex");
+
+      if (this.isArbipaySignatureMatch(normalizedSignature, expected)) {
+        diagnostics.matchingAlgorithm = candidate.algorithm;
+        diagnostics.accepted =
+          candidate.algorithm === "recursive-sorted" ||
+          candidate.algorithm === "raw-body";
+        break;
+      }
+    }
+
+    return diagnostics;
   }
 
   private getNspkSignedHeaders(
@@ -733,10 +804,7 @@ export class RubPaymentProviderService {
   ): RubPaymentProviderResponse & ArbipayPaymentStatusItem {
     const providerPaymentId = this.firstString(response, ["id"]);
     const qrUrl = this.firstString(response, ["qr_link"]);
-    const paymentUrl = this.firstString(response, [
-      "arbipay_link",
-      "payment_link",
-    ]);
+    const paymentUrl = this.firstString(response, ["payment_link"]);
     const status = this.firstString(response, ["payment_status"]);
 
     if (!providerPaymentId) {
@@ -803,26 +871,67 @@ export class RubPaymentProviderService {
     const apiUrl =
       process.env[ENV_KEYS.ARBIPAY_API_URL]?.trim() || "https://arbipay.online";
     const clientId = process.env[ENV_KEYS.ARBIPAY_CLIENT_ID]?.trim();
-    const storeCode = process.env[ENV_KEYS.ARBIPAY_STORE_CODE]?.trim() || "";
-    const privateKeyBase64 = process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64]
-      ?.trim()
-      .replace(/\s+/g, "");
+    const privateKeyBase64 =
+      process.env[ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64]?.trim();
 
-    const privateKey = Buffer.from(privateKeyBase64!, "base64").toString(
-      "utf-8",
-    );
+    const privateKey = this.normalizeArbipayPrivateKey(privateKeyBase64);
 
-    if (!apiUrl || !clientId || !privateKey) {
-      throw new BadRequestException("ARBIPAY payment env is not configured");
+    const missing = [
+      !apiUrl ? ENV_KEYS.ARBIPAY_API_URL : "",
+      !clientId ? ENV_KEYS.ARBIPAY_CLIENT_ID : "",
+      !privateKey ? ENV_KEYS.ARBIPAY_PRIVATE_KEY_BASE64 : "",
+    ].filter(Boolean);
+
+    if (missing.length || !clientId || !privateKey) {
+      throw new BadRequestException(
+        `ARBIPAY payment env is not configured: ${missing.join(", ")}`,
+      );
     }
 
     return {
       apiUrl,
       clientId,
-      storeCode,
       privateKey,
       returnUrl: process.env[ENV_KEYS.ARBIPAY_RETURN_URL]?.trim() || undefined,
     };
+  }
+
+  /**
+   * Accept base64-encoded PEM or base64-encoded PKCS#8 DER.
+   */
+  private normalizeArbipayPrivateKey(value: string | undefined) {
+    if (!value) return undefined;
+
+    const decoded = Buffer.from(value.replace(/\s+/g, ""), "base64");
+    const text = decoded.toString("utf8");
+    const pemMatch = text.match(
+      /-----BEGIN ([^-]+)-----([\s\S]*?)(?:-----END \1-----|$)/,
+    );
+
+    try {
+      if (pemMatch) {
+        const type = pemMatch[1];
+        const body = pemMatch[2].replace(/\s+/g, "");
+        const pem = `-----BEGIN ${type}-----\n${body.match(/.{1,64}/g)?.join("\n")}\n-----END ${type}-----\n`;
+        return createPrivateKey({
+          key: pem,
+          format: "pem",
+          type: "pkcs8",
+        })
+          .export({ type: "pkcs8", format: "pem" })
+          .toString();
+      }
+
+      return createPrivateKey({
+        key: decoded,
+        format: "der",
+        type: "pkcs8",
+      })
+        .export({ type: "pkcs8", format: "pem" })
+        .toString();
+    } catch {
+      return undefined;
+    }
   }
 
   private createArbipayJwt(
@@ -953,6 +1062,25 @@ export class RubPaymentProviderService {
     }
 
     return JSON.stringify(value);
+  }
+
+  private topLevelSortedJson(payload: Record<string, unknown>) {
+    return JSON.stringify(
+      Object.fromEntries(
+        Object.keys(payload)
+          .sort()
+          .map((key) => [key, payload[key]]),
+      ),
+    );
+  }
+
+  private isArbipaySignatureMatch(signature: string, expected: string) {
+    if (signature.length !== expected.length) return false;
+
+    return timingSafeEqual(
+      Buffer.from(signature, "utf8"),
+      Buffer.from(expected, "utf8"),
+    );
   }
 
   private getObject(source: Record<string, unknown>, key: string) {

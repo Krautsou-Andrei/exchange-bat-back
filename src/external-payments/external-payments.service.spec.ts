@@ -46,12 +46,17 @@ describe("ExternalPaymentsService partner API", () => {
   const prisma = {
     externalPaymentPartner: { findFirst: jest.fn() },
     externalPaymentInvoice: { findFirst: jest.fn(), update: jest.fn() },
+    diditConfig: { upsert: jest.fn() },
+    externalPaymentService: { updateMany: jest.fn() },
   };
   const exchangeService = { refreshExternalPaymentStatus: jest.fn() };
+  const rubPaymentProvider = { validateConfiguration: jest.fn() };
   const service = new ExternalPaymentsService(
     prisma as never,
     exchangeService as never,
+    rubPaymentProvider as never,
     { decrypt: jest.fn().mockReturnValue(partnerSecret) } as never,
+    { toImageSrc: jest.fn((value: string) => value) } as never,
   );
   const request = {
     method: "GET",
@@ -64,6 +69,7 @@ describe("ExternalPaymentsService partner API", () => {
     prisma.externalPaymentPartner.findFirst.mockResolvedValue(partner);
     prisma.externalPaymentInvoice.findFirst.mockResolvedValue(invoice);
     exchangeService.refreshExternalPaymentStatus.mockResolvedValue(null);
+    rubPaymentProvider.validateConfiguration.mockReturnValue(undefined);
   });
 
   it("returns a partner payment with a valid HMAC and no IP address", async () => {
@@ -99,6 +105,19 @@ describe("ExternalPaymentsService partner API", () => {
         request,
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("does not activate ARBIPAY when its local configuration is incomplete", async () => {
+    rubPaymentProvider.validateConfiguration.mockImplementation(() => {
+      throw new Error("ARBIPAY payment env is not configured");
+    });
+
+    await expect(service.updateRubPaymentRateSource("ARBIPAY")).rejects.toThrow(
+      "ARBIPAY payment env is not configured",
+    );
+
+    expect(prisma.diditConfig.upsert).not.toHaveBeenCalled();
+    expect(prisma.externalPaymentService.updateMany).not.toHaveBeenCalled();
   });
 
   it("repairs a waiting partner invoice from the already-paid internal payment", async () => {
