@@ -140,9 +140,9 @@ export class RubPaymentProviderService {
         ? this.getArbipayCallbackUrl()
         : selectedProvider === "TWO_CAN"
           ? this.getTwoCanCallbackUrl()
-        : selectedProvider === "RAPIRA"
-          ? this.getNspkCallbackUrl()
-          : this.getSbpBusinessCallbackUrl();
+          : selectedProvider === "RAPIRA"
+            ? this.getNspkCallbackUrl()
+            : this.getSbpBusinessCallbackUrl();
 
     if (!/^https?:\/\//i.test(callbackUrl)) {
       throw new BadRequestException(
@@ -562,8 +562,8 @@ export class RubPaymentProviderService {
       notification_url: callbackUrl,
       return_url: env.returnUrl,
       customer: {
-        id: customer?.id || "",
-        external_id: customer?.externalId || "",
+        id: customer?.externalId || "",
+        external_id: customer?.id || "",
         ...(customer?.firstName?.trim()
           ? { first_name: customer.firstName.trim() }
           : {}),
@@ -571,9 +571,7 @@ export class RubPaymentProviderService {
           ? { last_name: customer.lastName.trim() }
           : {}),
         ...(customer?.email?.trim() ? { email: customer.email.trim() } : {}),
-        ...(customer?.phone?.trim()
-          ? { phone: customer.phone.trim() }
-          : {}),
+        ...(customer?.phone?.trim() ? { phone: customer.phone.trim() } : {}),
         ...(customer?.address?.trim()
           ? { address: customer.address.trim() }
           : {}),
@@ -1094,10 +1092,11 @@ export class RubPaymentProviderService {
     const secretKey = process.env[ENV_KEYS.TWO_CAN_SECRET_KEY]?.trim();
     const callbackUrl = this.getTwoCanCallbackUrl();
     const returnUrl =
-      process.env[ENV_KEYS.TWO_CAN_RETURN_URL]?.trim() || this.getPublicApiUrl();
-    const testValue = String(
-      process.env[ENV_KEYS.TWO_CAN_TEST_MODE] || "",
-    ).trim().toLowerCase();
+      process.env[ENV_KEYS.TWO_CAN_RETURN_URL]?.trim() ||
+      this.getPublicApiUrl();
+    const testValue = String(process.env[ENV_KEYS.TWO_CAN_TEST_MODE] || "")
+      .trim()
+      .toLowerCase();
     const test = ["1", "true", "yes", "on"].includes(testValue);
     const missing = [
       !shopId ? ENV_KEYS.TWO_CAN_SHOP_ID : "",
@@ -1112,10 +1111,14 @@ export class RubPaymentProviderService {
     }
 
     if (!/^https?:\/\//i.test(returnUrl)) {
-      throw new BadRequestException("2can return URL must be an absolute HTTP(S) URL");
+      throw new BadRequestException(
+        "2can return URL must be an absolute HTTP(S) URL",
+      );
     }
     if (callbackUrl && !/^https?:\/\//i.test(callbackUrl)) {
-      throw new BadRequestException("2can callback URL must be an absolute HTTP(S) URL");
+      throw new BadRequestException(
+        "2can callback URL must be an absolute HTTP(S) URL",
+      );
     }
 
     return { apiUrl, shopId, secretKey, callbackUrl, returnUrl, test };
