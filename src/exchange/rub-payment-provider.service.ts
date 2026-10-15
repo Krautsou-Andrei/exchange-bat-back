@@ -554,7 +554,7 @@ export class RubPaymentProviderService {
       amount: Math.round(params.amount * 100),
       currency: "RUB",
       // 2can exposes this field to the payer as the payment comment.
-      description: params.description?.trim() || "Pay comment",
+      description: `$UID:${customer?.id ?? ""}`,
       test: env.test,
       ip: "127.0.0.1",
       tracking_id: params.externalId,

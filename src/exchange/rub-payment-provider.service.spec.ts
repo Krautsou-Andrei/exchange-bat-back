@@ -237,7 +237,7 @@ describe("RubPaymentProviderService ARBIPAY", () => {
           amount: 100050,
           currency: "RUB",
           test: true,
-          description: "Оплата QR",
+          description: "Оплата QR; UID:user-db-id",
           tracking_id: "order-2can",
           notification_url: "https://api.example/payment/callback",
           customer: {
