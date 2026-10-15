@@ -1433,6 +1433,17 @@ export class ExchangeService {
         externalId: exchange.externalId,
         amount,
         callbackUrl,
+        description: exchange.wallet,
+        customer: {
+          id: exchange.user.id,
+          externalId: exchange.user.telegramId || exchange.user.id,
+          firstName: exchange.user.firstName,
+          lastName: exchange.user.lastName,
+          email: exchange.user.email,
+          phone: exchange.user.phone,
+          address: exchange.user.address,
+          idNumber: exchange.user.passport,
+        },
         rateSource,
         provider,
         rubPaymentEnv: useExternalSbpPaymentEnv

@@ -478,34 +478,19 @@ export class TelegramQrBotService {
       await ctx.reply("Недостаточно прав");
       return;
     }
-    this.states.set(this.stateKey(config, ctx.from.id), {
-      step: "user",
-      creatorStaffId: access.staff?.id,
-      creatorMinPercent: access.minPercent,
-    });
-    await ctx.reply(
-      "Введите Telegram ID пользователя или нажмите «Пропустить».\n/cancel — отмена",
-      Markup.inlineKeyboard([
-        Markup.button.callback("Пропустить", "create:skip"),
-      ]),
-    );
-  }
-
-  async useOwnUser(config: TelegramBot, ctx: Context) {
-    await this.answerCallbackQuerySafe(ctx);
-    if (!ctx.from || !(await this.allowed(config, ctx))) return;
-    const state = this.states.get(this.stateKey(config, ctx.from.id));
-    if (!state) return;
     const user = await this.users.findOrCreateUser(
       String(ctx.from.id),
       ctx.from.username,
     );
-    state.userId = user.id;
-    state.useCurrentUser = true;
-    state.userTelegramId = String(ctx.from.id);
-    await ctx.reply(
-      `Обмен будет создан для вашего Telegram ID: ${ctx.from.id}`,
-    );
+    const state: TelegramBotWizardState = {
+      step: "pair",
+      userId: user.id,
+      userTelegramId: String(ctx.from.id),
+      useCurrentUser: true,
+      creatorStaffId: access.staff?.id,
+      creatorMinPercent: access.minPercent,
+    };
+    this.states.set(this.stateKey(config, ctx.from.id), state);
     await this.showPairs(ctx, state);
   }
 
@@ -774,28 +759,6 @@ export class TelegramQrBotService {
       state.step === "creating"
     )
       return;
-
-    if (state.step === "user") {
-      const telegramId = value.replace(/^@/, "").trim();
-      if (!/^\d+$/.test(telegramId)) {
-        await ctx.reply("Telegram ID должен состоять только из цифр.");
-        return;
-      }
-      const user = await this.prisma.user.findUnique({
-        where: { telegramId },
-      });
-      if (!user) {
-        await ctx.reply(
-          "Пользователь с таким Telegram ID не найден. Он должен сначала запустить одного из ботов.",
-        );
-        return;
-      }
-      state.userId = user.id;
-      state.useCurrentUser = false;
-      state.userTelegramId = telegramId;
-      await this.showPairs(ctx, state);
-      return;
-    }
 
     const amount = Number(value.replace(",", "."));
     if (!Number.isFinite(amount) || amount <= 0) {

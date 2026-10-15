@@ -2,7 +2,6 @@ import { QR_BOT_STAFF_ROLE } from "@prisma/client";
 
 export type TelegramBotWizardState = {
   step:
-    | "user"
     | "pair"
     | "from"
     | "confirm"

@@ -210,6 +210,17 @@ describe("RubPaymentProviderService ARBIPAY", () => {
       amount: 1000.5,
       callbackUrl: "https://api.example/payment/callback",
       provider: "TWO_CAN",
+      description: "Оплата QR",
+      customer: {
+        id: "user-db-id",
+        externalId: "telegram-id",
+        firstName: "Иван",
+        lastName: "Иванов",
+        email: "ivan@example.com",
+        phone: "+79991234567",
+        address: "Москва, ул. Пример, 1",
+        idNumber: "1234 567890",
+      },
     });
 
     expect(result).toMatchObject({
@@ -226,8 +237,19 @@ describe("RubPaymentProviderService ARBIPAY", () => {
           amount: 100050,
           currency: "RUB",
           test: true,
+          description: "Оплата QR",
           tracking_id: "order-2can",
           notification_url: "https://api.example/payment/callback",
+          customer: {
+            id: "user-db-id",
+            external_id: "telegram-id",
+            first_name: "Иван",
+            last_name: "Иванов",
+            email: "ivan@example.com",
+            phone: "+79991234567",
+            address: "Москва, ул. Пример, 1",
+            id_number: "1234 567890",
+          },
           method: { type: "sbp" },
         }),
       },

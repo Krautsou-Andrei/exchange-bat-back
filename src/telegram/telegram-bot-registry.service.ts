@@ -248,7 +248,6 @@ export class TelegramBotRegistryService
       bot.action(/^staff:disable-manager-transfer-to:([^:]+):([^:]+)$/, (ctx) =>
         this.qrBot.disableManagerAndTransferSellers(config, ctx),
       );
-      bot.action("create:skip", (ctx) => this.qrBot.useOwnUser(config, ctx));
       bot.action(/^create:pair:(.+)$/, (ctx) =>
         this.qrBot.choosePair(config, ctx),
       );

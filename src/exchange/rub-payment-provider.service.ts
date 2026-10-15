@@ -22,6 +22,17 @@ type CreateRubPaymentParams = {
   externalId: string;
   amount: number;
   callbackUrl: string;
+  description?: string | null;
+  customer?: {
+    id: string;
+    externalId: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    email?: string | null;
+    phone?: string | null;
+    address?: string | null;
+    idNumber?: string | null;
+  };
   rateSource?: RubPaymentRateSource;
   provider?: RubPaymentProvider;
   rubPaymentEnv?: RubPaymentEnv;
@@ -538,16 +549,38 @@ export class RubPaymentProviderService {
   ): Promise<RubPaymentProviderResponse> {
     const env = this.getTwoCanEnv();
     const callbackUrl = env.callbackUrl || params.callbackUrl;
+    const customer = params.customer;
     const request = {
       amount: Math.round(params.amount * 100),
       currency: "RUB",
-      description: `RUB payment ${params.externalId}`,
+      // 2can exposes this field to the payer as the payment comment.
+      description: params.description?.trim() || "Pay comment",
       test: env.test,
       ip: "127.0.0.1",
       tracking_id: params.externalId,
       language: "ru",
       notification_url: callbackUrl,
       return_url: env.returnUrl,
+      customer: {
+        id: customer?.id || "",
+        external_id: customer?.externalId || "",
+        ...(customer?.firstName?.trim()
+          ? { first_name: customer.firstName.trim() }
+          : {}),
+        ...(customer?.lastName?.trim()
+          ? { last_name: customer.lastName.trim() }
+          : {}),
+        ...(customer?.email?.trim() ? { email: customer.email.trim() } : {}),
+        ...(customer?.phone?.trim()
+          ? { phone: customer.phone.trim() }
+          : {}),
+        ...(customer?.address?.trim()
+          ? { address: customer.address.trim() }
+          : {}),
+        ...(customer?.idNumber?.trim()
+          ? { id_number: customer.idNumber.trim() }
+          : {}),
+      },
       method: { type: "sbp" },
     };
     const url = `${env.apiUrl.replace(/\/$/, "")}/beyag/transactions/payments`;
