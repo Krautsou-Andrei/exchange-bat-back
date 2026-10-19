@@ -966,6 +966,9 @@ export class AdminController {
       webhookSecret?: string;
       workflowId?: string;
       telegramChannelUrl?: string | null;
+      telegramBotUrl?: string | null;
+      telegramMiniAppUrl?: string | null;
+      whatsappUrl?: string | null;
       diditExportTelegramChatId?: string | null;
       referralSecondLevelEnabled?: boolean | string | null;
       defaultReferralExchangeLevel1Percent?: number | string | null;

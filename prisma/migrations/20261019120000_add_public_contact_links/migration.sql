@@ -1,0 +1,4 @@
+ALTER TABLE "DiditConfig"
+ADD COLUMN IF NOT EXISTS "telegramBotUrl" TEXT,
+ADD COLUMN IF NOT EXISTS "telegramMiniAppUrl" TEXT,
+ADD COLUMN IF NOT EXISTS "whatsappUrl" TEXT;

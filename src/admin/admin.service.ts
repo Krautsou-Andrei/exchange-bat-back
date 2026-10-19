@@ -828,6 +828,9 @@ export class AdminService {
         workflowId:
           process.env.DIDIT_WORKFLOW_ID || process.env.DIDIT_KYC_WORKFLOW_ID,
         telegramChannelUrl: this.getDefaultTelegramChannelUrl(),
+        telegramBotUrl: this.getDefaultTelegramBotUrl(),
+        telegramMiniAppUrl: this.getDefaultTelegramMiniAppUrl(),
+        whatsappUrl: this.getDefaultWhatsappUrl(),
         diditExportTelegramChatId:
           process.env.DIDIT_EXPORT_TELEGRAM_CHAT_ID || null,
         referralSecondLevelEnabled: true,
@@ -892,6 +895,9 @@ export class AdminService {
     webhookSecret?: string;
     workflowId?: string;
     telegramChannelUrl?: string | null;
+    telegramBotUrl?: string | null;
+    telegramMiniAppUrl?: string | null;
+    whatsappUrl?: string | null;
     diditExportTelegramChatId?: string | null;
     referralSecondLevelEnabled?: boolean | string | null;
     defaultReferralExchangeLevel1Percent?: number | string | null;
@@ -932,6 +938,9 @@ export class AdminService {
     usdThbMethodDelta?: number | string | null;
   }) {
     const hasTelegramChannelUrl = dto.telegramChannelUrl !== undefined;
+    const hasTelegramBotUrl = dto.telegramBotUrl !== undefined;
+    const hasTelegramMiniAppUrl = dto.telegramMiniAppUrl !== undefined;
+    const hasWhatsappUrl = dto.whatsappUrl !== undefined;
     const hasDiditExportTelegramChatId =
       dto.diditExportTelegramChatId !== undefined;
     const hasReferralSecondLevelEnabled =
@@ -1117,6 +1126,9 @@ export class AdminService {
         webhookSecret: encryptedWebhookSecret || null,
         workflowId: dto.workflowId || null,
         telegramChannelUrl: dto.telegramChannelUrl || null,
+        telegramBotUrl: this.normalizePublicUrl(dto.telegramBotUrl),
+        telegramMiniAppUrl: this.normalizePublicUrl(dto.telegramMiniAppUrl),
+        whatsappUrl: this.normalizePublicUrl(dto.whatsappUrl),
         diditExportTelegramChatId: dto.diditExportTelegramChatId || null,
         referralSecondLevelEnabled,
         defaultReferralExchangeLevel1Percent,
@@ -1169,6 +1181,19 @@ export class AdminService {
           ? {
               telegramChannelUrl: dto.telegramChannelUrl || null,
             }
+          : {}),
+        ...(hasTelegramBotUrl
+          ? { telegramBotUrl: this.normalizePublicUrl(dto.telegramBotUrl) }
+          : {}),
+        ...(hasTelegramMiniAppUrl
+          ? {
+              telegramMiniAppUrl: this.normalizePublicUrl(
+                dto.telegramMiniAppUrl,
+              ),
+            }
+          : {}),
+        ...(hasWhatsappUrl
+          ? { whatsappUrl: this.normalizePublicUrl(dto.whatsappUrl) }
           : {}),
         ...(hasDiditExportTelegramChatId
           ? {
@@ -1339,6 +1364,10 @@ export class AdminService {
     return {
       telegramChannelUrl:
         config?.telegramChannelUrl || this.getDefaultTelegramChannelUrl(),
+      telegramBotUrl: config?.telegramBotUrl || this.getDefaultTelegramBotUrl(),
+      telegramMiniAppUrl:
+        config?.telegramMiniAppUrl || this.getDefaultTelegramMiniAppUrl(),
+      whatsappUrl: config?.whatsappUrl || this.getDefaultWhatsappUrl(),
       supportContactUsername:
         config?.supportContactUsername ||
         this.getDefaultSupportContactUsername(),
@@ -1463,6 +1492,57 @@ export class AdminService {
     }
 
     return DEFAULT_TELEGRAM_CHANNEL_URL;
+  }
+
+  private getDefaultTelegramBotUrl() {
+    const configured = process.env.TELEGRAM_BOT_URL;
+
+    if (configured) {
+      return this.normalizePublicUrl(configured);
+    }
+
+    const username =
+      process.env.BOT_USERNAME || process.env.TELEGRAM_BOT_USERNAME || "";
+
+    return username ? `https://t.me/${username.replace(/^@/, "")}` : null;
+  }
+
+  private getDefaultTelegramMiniAppUrl() {
+    const configured = process.env.TELEGRAM_MINI_APP_URL;
+
+    if (configured) {
+      return this.normalizePublicUrl(configured);
+    }
+
+    const username =
+      process.env.BOT_USERNAME || process.env.TELEGRAM_BOT_USERNAME || "";
+    const appShortName = process.env.TELEGRAM_WEBAPP_SHORT_NAME || "";
+
+    return username && appShortName
+      ? `https://t.me/${username.replace(/^@/, "")}/${appShortName}?startapp`
+      : null;
+  }
+
+  private getDefaultWhatsappUrl() {
+    return this.normalizePublicUrl(process.env.WHATSAPP_URL);
+  }
+
+  private normalizePublicUrl(value: string | null | undefined) {
+    const candidate = (value || "").trim();
+
+    if (!candidate) {
+      return null;
+    }
+
+    try {
+      const url = new URL(candidate);
+
+      return url.protocol === "https:" || url.protocol === "http:"
+        ? url.toString()
+        : null;
+    } catch {
+      return null;
+    }
   }
 
   private getDefaultSupportContactUsername() {

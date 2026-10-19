@@ -306,6 +306,9 @@ model DiditConfig {
   webhookSecret                        String?
   workflowId                           String?
   telegramChannelUrl                   String?
+  telegramBotUrl                       String?
+  telegramMiniAppUrl                   String?
+  whatsappUrl                          String?
   diditExportTelegramChatId            String?
   referralSecondLevelEnabled           Boolean  @default(true)
   defaultReferralExchangeLevel1Percent Float    @default(0.4)
