@@ -30,6 +30,7 @@ import {
   ApiBadRequestResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiTags,
 } from "@nestjs/swagger";
 import { EXCHANGE_METHOD_TYPE, QR_BOT_STAFF_ROLE } from "@prisma/client";
 
@@ -78,6 +79,7 @@ import {
   UpdateExternalPaymentPartnerDto,
   UpdateExternalPaymentServiceDto,
 } from "src/external-payments/dto/external-payment-service.dto";
+import { PublicProjectConfigResponseDto } from "./dto/public-project-config.dto";
 
 @Controller("admin")
 export class AdminController {
@@ -1164,6 +1166,13 @@ export class AdminController {
 
   @Get("/public-config")
   @PublicRoute()
+  @ApiTags("public")
+  @ApiOperation({
+    summary: "Публичная конфигурация сайта",
+    description:
+      "Возвращает открытые ссылки, контакт поддержки, график и параметры отображения курсов. Авторизация не требуется. API-ключи, webhook-секреты и другие закрытые данные не возвращаются.",
+  })
+  @ApiOkResponse({ type: PublicProjectConfigResponseDto })
   async getPublicConfig() {
     return this.adminService.getPublicConfig();
   }
