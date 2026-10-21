@@ -17,6 +17,7 @@ export class CreateTelegramBotDto {
   @IsString() @MinLength(20) botToken!: string;
   @IsString() @MinLength(3) botUsername!: string;
   @IsOptional() @IsString() adminChatId?: string;
+  @IsOptional() @IsString() multiflowKycUserId?: string | null;
   @IsOptional() @IsUrl({ require_tld: false }) appUrl?: string;
   @IsOptional() @IsString() telegramChannelApp?: string;
   @IsOptional() @IsBoolean() isActive?: boolean;
@@ -60,6 +61,7 @@ export class UpdateTelegramBotDto {
   @IsOptional() @IsString() @MinLength(20) botToken?: string;
   @IsOptional() @IsString() @MinLength(3) botUsername?: string;
   @IsOptional() @IsString() adminChatId?: string;
+  @IsOptional() @IsString() multiflowKycUserId?: string | null;
   @IsOptional() @IsUrl({ require_tld: false }) appUrl?: string;
   @IsOptional() @IsString() telegramChannelApp?: string;
   @IsOptional() @IsBoolean() isActive?: boolean;

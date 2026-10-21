@@ -75,13 +75,13 @@ export class ExternalPaymentsService {
   async updateRubPaymentRateSource(source: ExternalRubPaymentRateSource) {
     const normalized = this.normalizeRubPaymentProvider(source);
     const rateSource =
-      normalized === "ARBIPAY" || normalized === "TWO_CAN"
+      normalized === "ARBIPAY" || normalized === "TWO_CAN" || normalized === "MULTIFLOW"
         ? "RAPIRA"
         : normalized;
 
     // Reject an unavailable ARBIPAY before changing the global setting or
     // active services. Existing providers retain their legacy configuration.
-    if (normalized === "ARBIPAY" || normalized === "TWO_CAN") {
+    if (normalized === "ARBIPAY" || normalized === "TWO_CAN" || normalized === "MULTIFLOW") {
       this.rubPaymentProvider.validateConfiguration(normalized);
     }
 
@@ -132,12 +132,13 @@ export class ExternalPaymentsService {
           ? this.secretCrypto.encrypt(dto.rubPaymentTerminalKey)
           : null,
         rubPaymentRateSource:
-          provider === "ARBIPAY" || provider === "TWO_CAN"
+          provider === "ARBIPAY" || provider === "TWO_CAN" || provider === "MULTIFLOW"
             ? "RAPIRA"
             : this.normalizeRubPaymentRateSource(dto.rubPaymentRateSource),
         rubPaymentProvider: provider,
         rubPaymentCostPercent: dto.rubPaymentCostPercent ?? 0,
         rubPaymentMarginPercent: dto.rubPaymentMarginPercent ?? 0,
+        multiflowKycUserId: dto.multiflowKycUserId || null,
         isActive: dto.isActive ?? true,
       },
     });
@@ -196,7 +197,7 @@ export class ExternalPaymentsService {
                 "ARBIPAY" ||
                 this.normalizeRubPaymentProvider(
                   dto.rubPaymentProvider || dto.rubPaymentRateSource,
-                ) === "TWO_CAN"
+                ) === "TWO_CAN" || this.normalizeRubPaymentProvider(dto.rubPaymentProvider || dto.rubPaymentRateSource) === "MULTIFLOW"
                   ? "RAPIRA"
                   : this.normalizeRubPaymentRateSource(
                       dto.rubPaymentRateSource,
@@ -216,6 +217,9 @@ export class ExternalPaymentsService {
           : {}),
         ...(dto.rubPaymentMarginPercent !== undefined
           ? { rubPaymentMarginPercent: dto.rubPaymentMarginPercent ?? 0 }
+          : {}),
+        ...(dto.multiflowKycUserId !== undefined
+          ? { multiflowKycUserId: dto.multiflowKycUserId || null }
           : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
@@ -490,7 +494,7 @@ export class ExternalPaymentsService {
         service.rubPaymentProvider || service.rubPaymentRateSource,
       );
       const rateSource =
-        provider === "ARBIPAY" || provider === "TWO_CAN"
+        provider === "ARBIPAY" || provider === "TWO_CAN" || provider === "MULTIFLOW"
           ? "RAPIRA"
           : this.normalizeRubPaymentRateSource(service.rubPaymentRateSource);
       const payment = await this.exchangeService.createExternalRubQrPayment({
@@ -504,6 +508,7 @@ export class ExternalPaymentsService {
         rubPaymentProvider: provider,
         externalPaymentServiceId: service.id,
         externalPaymentCostPercent: service.rubPaymentCostPercent,
+        multiflowKycUserId: service.multiflowKycUserId,
         externalPaymentMarginPercent: service.rubPaymentMarginPercent,
       });
       const paymentData = payment.data as any;
@@ -1193,6 +1198,7 @@ export class ExternalPaymentsService {
       id: string;
       rubPaymentRateSource: string;
       rubPaymentProvider?: string;
+      multiflowKycUserId?: string | null;
       rubPaymentCostPercent: number;
       rubPaymentMarginPercent: number;
     },
@@ -1214,7 +1220,7 @@ export class ExternalPaymentsService {
       service.rubPaymentProvider || service.rubPaymentRateSource,
     );
     const rateSource =
-      provider === "ARBIPAY" || provider === "TWO_CAN"
+      provider === "ARBIPAY" || provider === "TWO_CAN" || provider === "MULTIFLOW"
         ? "RAPIRA"
         : this.normalizeRubPaymentRateSource(service.rubPaymentRateSource);
     const payment = await this.exchangeService.createExternalRubQrPayment(
@@ -1231,6 +1237,7 @@ export class ExternalPaymentsService {
         externalPaymentServiceId: service.id,
         externalPaymentCostPercent: service.rubPaymentCostPercent,
         externalPaymentMarginPercent: service.rubPaymentMarginPercent,
+        multiflowKycUserId: service.multiflowKycUserId,
       },
     );
     const data = payment.data as Record<string, any>;
@@ -1848,7 +1855,7 @@ export class ExternalPaymentsService {
     const normalized = String(value || "").toUpperCase();
     return normalized === "RAPIRA" ||
       normalized === "ARBIPAY" ||
-      normalized === "TWO_CAN"
+      normalized === "TWO_CAN" || normalized === "MULTIFLOW"
       ? "RAPIRA"
       : "CBR";
   }
@@ -1858,6 +1865,7 @@ export class ExternalPaymentsService {
 
     if (normalized === "ARBIPAY") return "ARBIPAY";
     if (normalized === "TWO_CAN" || normalized === "2CAN") return "TWO_CAN";
+    if (normalized === "MULTIFLOW") return "MULTIFLOW";
     if (normalized === "RAPIRA") return "RAPIRA";
     return "CBR";
   }

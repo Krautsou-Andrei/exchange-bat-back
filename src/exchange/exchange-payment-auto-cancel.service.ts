@@ -18,11 +18,13 @@ import { ExchangeService } from "./exchange.service";
 
 const NSPK_AUTO_CANCEL_AFTER_MS = 12 * 60 * 1000;
 const ARBIPAY_AUTO_CANCEL_AFTER_MS = 30 * 60 * 1000;
+const MULTIFLOW_AUTO_CANCEL_AFTER_MS = 15 * 60 * 1000;
 const PROVIDER_RECONCILE_AFTER_MS = 12 * 60 * 1000;
 // ARBIPAY webhooks are the fast path, but a missed webhook must not leave a
 // paid exchange waiting for the 12-minute legacy reconciliation window.
 const ARBIPAY_RECONCILE_AFTER_MS = 2 * 60 * 1000;
 const TWO_CAN_RECONCILE_AFTER_MS = 2 * 60 * 1000;
+const MULTIFLOW_RECONCILE_AFTER_MS = 2 * 60 * 1000;
 const NSPK_AUTO_CANCEL_TICK_MS = 2 * 60 * 1000;
 
 type PaymentWithExchange = Prisma.PaymentGetPayload<{
@@ -69,6 +71,7 @@ export class ExchangePaymentAutoCancelService
       const nspkCutoff = new Date(now - PROVIDER_RECONCILE_AFTER_MS);
       const arbipayCutoff = new Date(now - ARBIPAY_RECONCILE_AFTER_MS);
       const twoCanCutoff = new Date(now - TWO_CAN_RECONCILE_AFTER_MS);
+      const multiflowCutoff = new Date(now - MULTIFLOW_RECONCILE_AFTER_MS);
       const payments = await this.prisma.payment.findMany({
         where: {
           statusPayment: {
@@ -82,6 +85,10 @@ export class ExchangePaymentAutoCancelService
             {
               provider: PAYMENT_PROVIDERS.RUB_2CAN,
               updatedAt: { lte: twoCanCutoff },
+            },
+            {
+              provider: PAYMENT_PROVIDERS.RUB_MULTIFLOW,
+              updatedAt: { lte: multiflowCutoff },
             },
             {
               provider: PAYMENT_PROVIDERS.RUB_NSPK,
@@ -128,6 +135,7 @@ export class ExchangePaymentAutoCancelService
 
     const isArbipay = currentPayment.provider === PAYMENT_PROVIDERS.RUB_ARBIPAY;
     const isTwoCan = currentPayment.provider === PAYMENT_PROVIDERS.RUB_2CAN;
+    const isMultiflow = currentPayment.provider === PAYMENT_PROVIDERS.RUB_MULTIFLOW;
     const providerStatus = isArbipay
       ? await this.rubPaymentProvider.getArbipayPaymentStatus(
           currentPayment.providerPaymentId || currentPayment.paymentId || "",
@@ -136,6 +144,10 @@ export class ExchangePaymentAutoCancelService
         ? await this.rubPaymentProvider.getTwoCanPaymentStatus(
             currentPayment.providerPaymentId || currentPayment.paymentId || "",
           )
+        : isMultiflow
+          ? await this.rubPaymentProvider.getMultiflowPaymentStatus(
+              currentPayment.providerPaymentId || currentPayment.paymentId || "",
+            )
         : await this.rubPaymentProvider.getNspkPaymentStatus(
             currentPayment.externalId,
           );
@@ -163,21 +175,25 @@ export class ExchangePaymentAutoCancelService
     // ARBIPAY has a 30-minute payment lifetime and no cancel endpoint in the
     // documented API. Keep reconciling until that timeout instead of marking
     // a still-pending QR as canceled after NSPK's 12-minute cutoff.
+    const pendingLifetimeMs = isMultiflow
+      ? MULTIFLOW_AUTO_CANCEL_AFTER_MS
+      : ARBIPAY_AUTO_CANCEL_AFTER_MS;
     if (
-      (isArbipay || isTwoCan) &&
-      Date.now() - currentPayment.updatedAt.getTime() <
-        ARBIPAY_AUTO_CANCEL_AFTER_MS
+      (isArbipay || isTwoCan || isMultiflow) &&
+      Date.now() - currentPayment.updatedAt.getTime() < pendingLifetimeMs
     ) {
       return;
     }
 
-    if (isArbipay || isTwoCan) {
+    if (isArbipay || isTwoCan || isMultiflow) {
       await this.applyPaymentStatus(
         currentPayment,
         STATUS_EXCHANGE.TIMEOUT,
         {
           status: providerStatus?.raw || null,
-          reason: isTwoCan
+          reason: isMultiflow
+            ? "multiflow_timeout_after_15_minutes"
+            : isTwoCan
             ? "2can_timeout_after_30_minutes"
             : "arbipay_timeout_after_30_minutes",
         },

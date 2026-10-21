@@ -19,6 +19,7 @@ describe("ExchangeService external payment status reconciliation", () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     const refresh = jest
       .spyOn(service, "refreshExternalPaymentStatus")
@@ -91,6 +92,7 @@ describe("ExchangeService external payment status reconciliation", () => {
       notification as never,
       {} as never,
       {} as never,
+      {} as never,
     );
 
     await service.handlePaymentCallback({
@@ -140,6 +142,7 @@ describe("ExchangeService external payment status reconciliation", () => {
     };
     const service = new ExchangeService(
       prisma as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,

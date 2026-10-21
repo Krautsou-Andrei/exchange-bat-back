@@ -7,6 +7,8 @@ import {
 } from "@nestjs/common";
 import axios, { AxiosError } from "axios";
 import { Buffer } from "buffer";
+import FormData from "form-data";
+import { randomUUID } from "crypto";
 import {
   createHash,
   createHmac,
@@ -33,13 +35,20 @@ type CreateRubPaymentParams = {
     address?: string | null;
     idNumber?: string | null;
   };
+  multiflowKyc?: {
+    externalId: string;
+    fullName?: string | null;
+    phone?: string;
+    document: { buffer: Buffer; filename: string };
+    selfie: { buffer: Buffer; filename: string };
+  };
   rateSource?: RubPaymentRateSource;
   provider?: RubPaymentProvider;
   rubPaymentEnv?: RubPaymentEnv;
 };
 
 export type RubPaymentRateSource = "CBR" | "RAPIRA";
-export type RubPaymentProvider = "CBR" | "RAPIRA" | "ARBIPAY" | "TWO_CAN";
+export type RubPaymentProvider = "CBR" | "RAPIRA" | "ARBIPAY" | "TWO_CAN" | "MULTIFLOW";
 
 export type RubPaymentEnv = {
   apiUrl: string;
@@ -63,6 +72,7 @@ type TwoCanPaymentEnv = {
   returnUrl: string;
   test: boolean;
 };
+type MultiflowPaymentEnv = { apiUrl: string; apiKey: string; pointId: number };
 
 type RubPaymentProviderResponse = {
   provider: string;
@@ -106,6 +116,7 @@ export type TwoCanPaymentStatusItem = {
   paymentUrl?: string;
   raw: Record<string, unknown>;
 };
+export type MultiflowPaymentStatusItem = TwoCanPaymentStatusItem;
 
 export type ArbipayWebhookSignatureInspection = {
   accepted: boolean;
@@ -140,6 +151,8 @@ export class RubPaymentProviderService {
         ? this.getArbipayCallbackUrl()
         : selectedProvider === "TWO_CAN"
           ? this.getTwoCanCallbackUrl()
+          : selectedProvider === "MULTIFLOW"
+            ? this.getSbpBusinessCallbackUrl()
           : selectedProvider === "RAPIRA"
             ? this.getNspkCallbackUrl()
             : this.getSbpBusinessCallbackUrl();
@@ -171,6 +184,7 @@ export class RubPaymentProviderService {
     if (provider === "TWO_CAN") {
       return this.createTwoCanPayment(params);
     }
+    if (provider === "MULTIFLOW") return this.createMultiflowPayment(params);
 
     if (provider === "RAPIRA") {
       return this.createNspkPayment(params);
@@ -205,6 +219,7 @@ export class RubPaymentProviderService {
     if (provider === "TWO_CAN") {
       this.getTwoCanEnv();
     }
+    if (provider === "MULTIFLOW") this.getMultiflowEnv();
   }
 
   async resolveRubPaymentProvider(
@@ -222,6 +237,7 @@ export class RubPaymentProviderService {
 
     if (configured === "ARBIPAY") return "ARBIPAY";
     if (configured === "TWO_CAN" || configured === "2CAN") return "TWO_CAN";
+    if (configured === "MULTIFLOW") return "MULTIFLOW";
     if (configured === "RAPIRA") return "RAPIRA";
 
     // Keep compatibility with installations created before the separate
@@ -554,7 +570,7 @@ export class RubPaymentProviderService {
       amount: Math.round(params.amount * 100),
       currency: "RUB",
       // 2can exposes this field to the payer as the payment comment.
-      description: `UID:${customer?.id ?? ""}`,
+      description: `${params.description?.trim() || "Pay comment"}; UID:${customer?.id ?? ""}`,
       test: env.test,
       ip: "127.0.0.1",
       tracking_id: params.externalId,
@@ -562,8 +578,8 @@ export class RubPaymentProviderService {
       notification_url: callbackUrl,
       return_url: env.returnUrl,
       customer: {
-        id: customer?.externalId || "",
-        external_id: customer?.id || "",
+        id: customer?.id || "",
+        external_id: customer?.externalId || "",
         ...(customer?.firstName?.trim()
           ? { first_name: customer.firstName.trim() }
           : {}),
@@ -626,6 +642,97 @@ export class RubPaymentProviderService {
     }
   }
 
+  private async createMultiflowPayment(
+    params: CreateRubPaymentParams,
+  ): Promise<RubPaymentProviderResponse> {
+    const env = this.getMultiflowEnv();
+    const kyc = params.multiflowKyc;
+    if (!kyc) {
+      throw new BadRequestException("A verified MultiFlow KYC user must be assigned");
+    }
+    const clientExists = await this.getMultiflowClient(env, kyc.externalId);
+    const form = new FormData();
+    form.append("point_id", String(env.pointId));
+    form.append("amount_rub", this.formatAmount(params.amount));
+    form.append("kyc_type", "verified");
+    form.append("client_external_id", kyc.externalId);
+    form.append("external_id", params.externalId.slice(0, 64));
+    if (kyc.fullName?.trim()) form.append("client_name", kyc.fullName.trim());
+    // Files are uploaded only for a client absent from the merchant's KYC base.
+    if (!clientExists) {
+      form.append("file_document", kyc.document.buffer, { filename: kyc.document.filename });
+      form.append("file_selfie", kyc.selfie.buffer, { filename: kyc.selfie.filename });
+    }
+    const url = `${env.apiUrl.replace(/\/$/, "")}/v1/orders`;
+    try {
+      const response = await axios.post<Record<string, unknown>>(url, form, {
+        headers: {
+          ...form.getHeaders(),
+          Authorization: `Bearer ${env.apiKey}`,
+          "Idempotency-Key": randomUUID(),
+        },
+        timeout: this.getPaymentTimeoutMs(),
+      });
+      const order = this.getObject(response.data, "order") || response.data;
+      const providerPaymentId = this.firstString(order, ["id", "global_id", "order_number"]);
+      const paymentUrl = this.firstString(response.data, ["payment_url"]);
+      if (!providerPaymentId || !paymentUrl) {
+        throw new BadRequestException("MultiFlow returned no order identifier or payment URL");
+      }
+      // Direct QR requisites are an optional MultiFlow capability. The hosted
+      // payment URL remains the compatible QR value when it is not enabled.
+      let qrUrl = paymentUrl;
+      try {
+        const requisites = await axios.post<Record<string, unknown>>(
+          `${url}/${encodeURIComponent(providerPaymentId)}/requisites`,
+          {},
+          { headers: { Authorization: `Bearer ${env.apiKey}` }, timeout: this.getPaymentTimeoutMs() },
+        );
+        qrUrl = this.firstString(requisites.data, ["qr_link", "qr"]) || paymentUrl;
+      } catch (error) {
+        console.info("[rub-payment:multiflow] requisites are pending or unavailable", {
+          providerPaymentId,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+      return {
+        provider: PAYMENT_PROVIDERS.RUB_MULTIFLOW,
+        providerPaymentId,
+        paymentUrl,
+        qrUrl,
+        status: this.firstString(order, ["status"]),
+        raw: { create: response.data, clientExternalId: kyc.externalId, uploadedDocuments: !clientExists },
+      };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      const details = this.getProviderErrorDetails(error);
+      throw new ServiceUnavailableException({
+        message: "Failed to create MultiFlow RUB payment",
+        error: details.message,
+        code: details.code,
+        status: details.status,
+        response: details.response,
+      });
+    }
+  }
+
+  private async getMultiflowClient(env: MultiflowPaymentEnv, externalId: string) {
+    try {
+      const response = await axios.get<Record<string, unknown>>(
+        `${env.apiUrl.replace(/\/$/, "")}/v1/clients/${encodeURIComponent(externalId)}`,
+        { headers: { Authorization: `Bearer ${env.apiKey}` }, timeout: this.getPaymentTimeoutMs() },
+      );
+      const client = this.getObject(response.data, "client") || response.data;
+      // MultiFlow creates the reusable client record with the first order.
+      // Its KYC decision may still be submitted/pending, but re-uploading the
+      // same Didit files is neither required nor desired on later QR codes.
+      return Boolean(this.firstString(client, ["id", "external_id"]));
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 404) return false;
+      throw error;
+    }
+  }
+
   async getArbipayPaymentStatus(
     paymentId: string,
   ): Promise<ArbipayPaymentStatusItem | null> {
@@ -678,6 +785,23 @@ export class RubPaymentProviderService {
         status: details.status,
         response: details.response,
       });
+      throw error;
+    }
+  }
+
+  async getMultiflowPaymentStatus(paymentId: string): Promise<MultiflowPaymentStatusItem | null> {
+    if (!paymentId) return null;
+    const env = this.getMultiflowEnv();
+    try {
+      const response = await axios.get<Record<string, unknown>>(
+        `${env.apiUrl.replace(/\/$/, "")}/v1/orders/${encodeURIComponent(paymentId)}`,
+        { headers: { Authorization: `Bearer ${env.apiKey}` }, timeout: this.getPaymentTimeoutMs() },
+      );
+      const order = this.getObject(response.data, "order") || response.data;
+      const id = this.firstString(order, ["id", "global_id", "order_number"]);
+      return { id, providerPaymentId: id, status: this.firstString(order, ["status"]), paymentUrl: this.firstString(response.data, ["payment_url"]), raw: response.data };
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 404) return null;
       throw error;
     }
   }
@@ -1122,6 +1246,19 @@ export class RubPaymentProviderService {
     }
 
     return { apiUrl, shopId, secretKey, callbackUrl, returnUrl, test };
+  }
+
+  private getMultiflowEnv(): MultiflowPaymentEnv {
+    const apiUrl = process.env[ENV_KEYS.MULTIFLOW_API_URL]?.trim() || "https://multiflow.cc/api";
+    const test = ["1", "true", "yes", "on"].includes(String(process.env[ENV_KEYS.MULTIFLOW_TEST_MODE] || "").trim().toLowerCase());
+    const apiKey = (test
+      ? process.env[ENV_KEYS.MULTIFLOW_TEST_API_KEY]
+      : process.env[ENV_KEYS.MULTIFLOW_API_KEY])?.trim();
+    const pointId = Number(process.env[ENV_KEYS.MULTIFLOW_POINT_ID]?.trim());
+    if (!apiKey || !Number.isInteger(pointId) || pointId <= 0) {
+      throw new BadRequestException("MultiFlow payment env is not configured: API key and MULTIFLOW_POINT_ID are required");
+    }
+    return { apiUrl, apiKey, pointId };
   }
 
   private getTwoCanCallbackUrl() {

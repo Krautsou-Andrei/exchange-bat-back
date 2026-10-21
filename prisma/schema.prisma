@@ -33,6 +33,7 @@ model TelegramBot {
   p2pPollingEnabled         Boolean                    @default(false)
   p2pPollingIntervalMinutes Int                        @default(10)
   p2pOrderTtlMinutes        Int                        @default(15)
+  multiflowKycUserId        String?
   isActive                  Boolean                    @default(true)
   createdAt                 DateTime                   @default(now())
   updatedAt                 DateTime                   @updatedAt
@@ -133,6 +134,7 @@ model ExternalPaymentService {
   rubPaymentProvider      String                        @default("CBR")
   rubPaymentCostPercent   Float                         @default(0)
   rubPaymentMarginPercent Float                         @default(0)
+  multiflowKycUserId     String?
   isActive                Boolean                       @default(true)
   createdAt               DateTime                      @default(now())
   updatedAt               DateTime                      @updatedAt

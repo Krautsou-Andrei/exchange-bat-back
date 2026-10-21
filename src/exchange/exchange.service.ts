@@ -22,6 +22,7 @@ import { CURRENCIES, PAYMENT_PROVIDERS } from "src/shared/constants/currencies";
 import { mapCallbackStatus } from "src/shared/lib/map-callback-status";
 import { signDigisellerPayload } from "src/external-payments/lib/digiseller-signature";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import { DiditVerificationService } from "src/user/didit-verification.service";
 import {
   CalculateExchangeDto,
   CreateExchangeDto,
@@ -50,6 +51,7 @@ type ExchangeDeliveryOptions = {
   externalPaymentServiceId?: string;
   externalPaymentCostPercent?: number;
   externalPaymentMarginPercent?: number;
+  multiflowKycUserId?: string | null;
 };
 
 type ExternalRubQrPaymentInput = {
@@ -80,6 +82,7 @@ export class ExchangeService {
     private readonly notification: NotificationService,
     private readonly referralService: ReferralService,
     private readonly secretCrypto: SecretCryptoService,
+    private readonly diditVerification: DiditVerificationService,
   ) {}
 
   async calculate(dto: CalculateExchangeDto) {
@@ -788,7 +791,8 @@ export class ExchangeService {
       !payment ||
       (payment.provider !== PAYMENT_PROVIDERS.RUB_NSPK &&
         payment.provider !== PAYMENT_PROVIDERS.RUB_ARBIPAY &&
-        payment.provider !== PAYMENT_PROVIDERS.RUB_2CAN)
+        payment.provider !== PAYMENT_PROVIDERS.RUB_2CAN &&
+        payment.provider !== PAYMENT_PROVIDERS.RUB_MULTIFLOW)
     ) {
       return payment?.statusPayment || null;
     }
@@ -809,12 +813,17 @@ export class ExchangeService {
           ? await this.rubPaymentProvider.getTwoCanPaymentStatus(
               payment.providerPaymentId || payment.paymentId || "",
             )
+          : payment.provider === PAYMENT_PROVIDERS.RUB_MULTIFLOW
+            ? await this.rubPaymentProvider.getMultiflowPaymentStatus(
+                payment.providerPaymentId || payment.paymentId || "",
+              )
           : await this.rubPaymentProvider.getNspkPaymentStatus(
               payment.externalId,
             );
     const status =
       payment.provider === PAYMENT_PROVIDERS.RUB_ARBIPAY ||
-      payment.provider === PAYMENT_PROVIDERS.RUB_2CAN
+      payment.provider === PAYMENT_PROVIDERS.RUB_2CAN ||
+      payment.provider === PAYMENT_PROVIDERS.RUB_MULTIFLOW
         ? this.mapArbipayPaymentStatus(providerStatus)
         : this.mapNspkPaymentStatus(providerStatus);
     const providerPaymentId =
@@ -1403,7 +1412,7 @@ export class ExchangeService {
         configuredRateSource,
       ));
     const rateSource =
-      provider === "ARBIPAY" || provider === "TWO_CAN"
+      provider === "ARBIPAY" || provider === "TWO_CAN" || provider === "MULTIFLOW"
         ? "RAPIRA"
         : configuredRateSource;
     const useCustomRubPaymentEnv =
@@ -1422,6 +1431,8 @@ export class ExchangeService {
           ? PAYMENT_PROVIDERS.RUB_ARBIPAY
           : provider === "TWO_CAN"
             ? PAYMENT_PROVIDERS.RUB_2CAN
+            : provider === "MULTIFLOW"
+              ? PAYMENT_PROVIDERS.RUB_MULTIFLOW
             : PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
 
     let providerPayment: Awaited<
@@ -1444,6 +1455,12 @@ export class ExchangeService {
           address: exchange.user.address,
           idNumber: exchange.user.passport,
         },
+        multiflowKyc:
+          provider === "MULTIFLOW"
+            ? await this.diditVerification.getVerifiedKycForPayment(
+                deliveryOptions?.multiflowKycUserId || exchange.user.id,
+              )
+            : undefined,
         rateSource,
         provider,
         rubPaymentEnv: useExternalSbpPaymentEnv

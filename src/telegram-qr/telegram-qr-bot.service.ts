@@ -1037,7 +1037,7 @@ export class TelegramQrBotService {
       const creatorStaff = state.creatorStaffId
         ? await this.prisma.qrBotStaff.findUnique({
             where: { id: state.creatorStaffId },
-            select: { notificationChatId: true },
+            select: { notificationChatId: true, createdByAdminId: true, parent: { select: { createdByAdminId: true } } },
           })
         : null;
       const managerNotificationChatId =
@@ -1048,6 +1048,8 @@ export class TelegramQrBotService {
         qrBotStaffId: state.creatorStaffId,
         notificationChatId:
           managerNotificationChatId || config.adminChatId || undefined,
+        multiflowKycUserId:
+          config.multiflowKycUserId || creatorStaff?.createdByAdminId || creatorStaff?.parent?.createdByAdminId,
       };
       const result = await this.exchange.create(
         state.userId!,

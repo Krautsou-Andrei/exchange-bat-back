@@ -106,7 +106,7 @@ export class PublicProjectConfigResponseDto {
   @ApiProperty({ example: "CBR", enum: ["CBR", "RAPIRA"] })
   rubUsdtPairRateSource!: string;
 
-  @ApiProperty({ example: "CBR", enum: ["CBR", "RAPIRA", "ARBIPAY"] })
+  @ApiProperty({ example: "CBR", enum: ["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW"] })
   rubPaymentProvider!: string;
 
   @ApiProperty({ example: 5 })

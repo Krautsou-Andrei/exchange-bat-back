@@ -172,6 +172,33 @@ export class DiditVerificationService {
     }
   }
 
+  /** Files and identity data for a provider that accepts merchant-verified KYC. */
+  async getVerifiedKycForPayment(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.startVerify !== START_VERIFY.SUCCESS) {
+      throw new BadRequestException("The assigned MultiFlow user must have completed Didit verification");
+    }
+    const payload = await this.retrieveUserSession(user);
+    const profile = this.extractKycExportProfile(user, payload);
+    const media = this.extractKycMedia(payload);
+    const document = media.find((item) => item.filename.includes("document-front"));
+    const selfie = media.find((item) => item.filename.includes("selfie"));
+    if (!document || !selfie) {
+      throw new BadRequestException("Didit verification does not contain a document and selfie required by MultiFlow");
+    }
+    const [documentFile, selfieFile] = await Promise.all([
+      this.downloadDiditMedia(document.url, document.filename),
+      this.downloadDiditMedia(selfie.url, selfie.filename),
+    ]);
+    return {
+      externalId: user.id,
+      fullName: profile.fullName || this.getUserDisplayName(user),
+      phone: profile.phone || user.phone || undefined,
+      document: documentFile,
+      selfie: selfieFile,
+    };
+  }
+
   async createTelegramVerificationSession(telegramId: string) {
     const normalizedTelegramId = String(telegramId || "").trim();
 
