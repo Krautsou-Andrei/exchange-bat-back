@@ -178,16 +178,18 @@ export class DiditVerificationService {
 
     try {
       const user = await this.prisma.user.findUnique({ where: { id: userId } });
-      if (!user || user.startVerify !== START_VERIFY.SUCCESS) {
+      if (!user) {
         console.warn("[multiflow:didit] KYC is not verified", {
           userId,
-          userFound: Boolean(user),
-          verificationStatus: user?.startVerify,
+          userFound: false,
         });
         throw new BadRequestException("The assigned MultiFlow user must have completed Didit verification");
       }
 
-      const payload = await this.retrieveUserSession(user);
+      // The hosted session can expire after verification. The decision
+      // endpoint remains the source of truth, so do not require a fresh KYC
+      // session URL for every payment.
+      const payload = await this.retrieveVerifiedKycPayload(user);
       const profile = this.extractKycExportProfile(user, payload);
       const media = this.extractKycMedia(payload);
       const document = media.find((item) => item.filename.includes("document-front"));
@@ -214,6 +216,13 @@ export class DiditVerificationService {
           hasUrl: Boolean(item.url),
         })),
       });
+
+      const currentStatus = this.mapStatus(this.getStatus(payload));
+      if (currentStatus.startVerify !== START_VERIFY.SUCCESS) {
+        throw new BadRequestException(
+          "Didit verification is not approved or has expired; complete verification again",
+        );
+      }
 
       if (!document || !selfie) {
         throw new BadRequestException("Didit verification does not contain a document and selfie required by MultiFlow");
@@ -1683,6 +1692,85 @@ export class DiditVerificationService {
     return payload;
   }
 
+  /**
+   * Reads the durable verification decision by session ID. A hosted Didit
+   * session may expire while its approved decision remains available.
+   */
+  private async retrieveVerifiedKycPayload(user: User) {
+    const sessionIds = new Set<string>();
+    if (user.diditSessionId) sessionIds.add(user.diditSessionId);
+
+    let fallback: Record<string, unknown> | undefined;
+
+    const inspectSession = async (sessionId: string) => {
+      const payloads: Record<string, unknown>[] = [];
+
+      try {
+        payloads.push(await this.retrieveDecision(sessionId));
+      } catch (error) {
+        if (!this.isDiditNotFoundError(error)) throw error;
+      }
+
+      try {
+        payloads.push(await this.retrieveSession(sessionId));
+      } catch (error) {
+        if (!this.isDiditNotFoundError(error)) throw error;
+      }
+
+      for (const payload of payloads) {
+        fallback ||= payload;
+        if (
+          this.mapStatus(this.getStatus(payload)).startVerify ===
+            START_VERIFY.SUCCESS &&
+          this.extractKycMedia(payload).some((item) =>
+            item.filename.includes("document-front"),
+          ) &&
+          this.extractKycMedia(payload).some((item) =>
+            item.filename.includes("selfie"),
+          )
+        ) {
+          return payload;
+        }
+      }
+
+      return undefined;
+    };
+
+    for (const sessionId of sessionIds) {
+      const approved = await inspectSession(sessionId);
+      if (approved) return approved;
+    }
+
+    // If the saved session is stale, look for another completed session for
+    // the same user instead of forcing a new verification immediately.
+    const sessions = await this.findSessionsByVendorData(user.id);
+    for (const session of this.pickSessionsByPriority(sessions)) {
+      const sessionId = this.firstString(session, [
+        "session_id",
+        "sessionId",
+        "id",
+        "uuid",
+      ]);
+      if (!sessionId || sessionIds.has(sessionId)) continue;
+      sessionIds.add(sessionId);
+
+      const approved = await inspectSession(sessionId);
+      if (approved) {
+        await this.prisma.user.update({
+          where: { id: user.id },
+          data: {
+            diditSessionId: sessionId,
+            diditStatus: this.getStatus(approved) || user.diditStatus,
+            diditPayload: this.toJson(this.sanitizePayload(approved)),
+          },
+        });
+        return approved;
+      }
+    }
+
+    return fallback || (await this.retrieveUserSession(user));
+  }
+
   private async findSessionsByVendorData(vendorData: string) {
     const options = {
       params: {
@@ -1733,6 +1821,10 @@ export class DiditVerificationService {
   }
 
   private pickBestUserSession(sessions: Array<Record<string, unknown>>) {
+    return this.pickSessionsByPriority(sessions)[0];
+  }
+
+  private pickSessionsByPriority(sessions: Array<Record<string, unknown>>) {
     const score = (session: Record<string, unknown>) => {
       const status = this.mapStatus(this.getStatus(session)).startVerify;
       if (status === START_VERIFY.SUCCESS) return 3;
@@ -1764,7 +1856,7 @@ export class DiditVerificationService {
           ]) || "",
         )
       );
-    })[0];
+    });
   }
 
   private isDiditNotFoundError(error: unknown) {
