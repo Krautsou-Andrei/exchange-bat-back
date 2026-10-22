@@ -1440,6 +1440,27 @@ export class ExchangeService {
     >;
 
     try {
+      const source = this.getRubQrCreationSource(deliveryOptions);
+      const multiflowKycUserId =
+        deliveryOptions?.multiflowKycUserId || exchange.user.id;
+      const multiflowKyc =
+        provider === "MULTIFLOW"
+          ? await this.loadMultiflowKycForQr({
+              exchangeId,
+              paymentId,
+              userId: multiflowKycUserId,
+              source,
+            })
+          : undefined;
+
+      console.info("[rub-payment] QR provider request", {
+        exchangeId,
+        paymentId,
+        provider,
+        amount,
+        source,
+        externalId: exchange.externalId,
+      });
       providerPayment = await this.rubPaymentProvider.createPayment({
         externalId: exchange.externalId,
         amount,
@@ -1455,21 +1476,32 @@ export class ExchangeService {
           address: exchange.user.address,
           idNumber: exchange.user.passport,
         },
-        multiflowKyc:
-          provider === "MULTIFLOW"
-            ? await this.diditVerification.getVerifiedKycForPayment(
-                deliveryOptions?.multiflowKycUserId || exchange.user.id,
-              )
-            : undefined,
+        multiflowKyc,
         rateSource,
         provider,
         rubPaymentEnv: useExternalSbpPaymentEnv
           ? this.rubPaymentProvider.getExternalSbpBusinessEnv()
           : useCustomRubPaymentEnv
             ? deliveryOptions?.rubPaymentEnv
-            : undefined,
+          : undefined,
+      });
+      console.info("[rub-payment] QR provider response", {
+        exchangeId,
+        paymentId,
+        provider,
+        providerPaymentId: providerPayment.providerPaymentId,
+        hasPaymentUrl: Boolean(providerPayment.paymentUrl),
+        hasQrUrl: Boolean(providerPayment.qrUrl),
+        status: providerPayment.status,
       });
     } catch (error) {
+      console.error("[rub-payment] QR provider request failed", {
+        exchangeId,
+        paymentId,
+        provider,
+        source: this.getRubQrCreationSource(deliveryOptions),
+        message: error instanceof Error ? error.message : String(error),
+      });
       await this.markPaymentInitErrorSafe(exchangeId, paymentId, error);
 
       if (error instanceof HttpException) {
@@ -1561,6 +1593,35 @@ export class ExchangeService {
         providerOrderId: providerPayment.providerPaymentId,
       },
     };
+  }
+
+  private async loadMultiflowKycForQr(input: {
+    exchangeId: string;
+    paymentId: string;
+    userId: string;
+    source: string;
+  }) {
+    console.info("[rub-payment:multiflow] Didit KYC requested for QR", input);
+    const kyc = await this.diditVerification.getVerifiedKycForPayment(
+      input.userId,
+    );
+    console.info("[rub-payment:multiflow] Didit KYC prepared for QR", {
+      ...input,
+      hasFullName: Boolean(kyc.fullName),
+      hasPhone: Boolean(kyc.phone),
+      document: {
+        filename: kyc.document.filename,
+        bytes: kyc.document.buffer.length,
+      },
+      selfie: { filename: kyc.selfie.filename, bytes: kyc.selfie.buffer.length },
+    });
+    return kyc;
+  }
+
+  private getRubQrCreationSource(deliveryOptions?: ExchangeDeliveryOptions) {
+    if (deliveryOptions?.telegramBotId) return "telegram-qr-bot";
+    if (deliveryOptions?.externalPaymentServiceId) return "external-payment";
+    return "mini-app";
   }
 
   private async markPaymentInitErrorSafe(

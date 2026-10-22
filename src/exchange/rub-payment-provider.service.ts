@@ -664,6 +664,25 @@ export class RubPaymentProviderService {
       form.append("file_selfie", kyc.selfie.buffer, { filename: kyc.selfie.filename });
     }
     const url = `${env.apiUrl.replace(/\/$/, "")}/v1/orders`;
+
+    console.info("[rub-payment:multiflow] create order request", {
+      url,
+      form: {
+        point_id: env.pointId,
+        amount_rub: this.formatAmount(params.amount),
+        kyc_type: "verified",
+        client_external_id: kyc.externalId,
+        external_id: params.externalId.slice(0, 64),
+        has_client_name: Boolean(kyc.fullName?.trim()),
+        documents: clientExists
+          ? []
+          : [
+              { field: "file_document", filename: kyc.document.filename, bytes: kyc.document.buffer.length },
+              { field: "file_selfie", filename: kyc.selfie.filename, bytes: kyc.selfie.buffer.length },
+            ],
+      },
+      clientAlreadyExists: clientExists,
+    });
     try {
       const response = await axios.post<Record<string, unknown>>(url, form, {
         headers: {
@@ -672,6 +691,10 @@ export class RubPaymentProviderService {
           "Idempotency-Key": randomUUID(),
         },
         timeout: this.getPaymentTimeoutMs(),
+      });
+      console.info("[rub-payment:multiflow] create order response", {
+        status: response.status,
+        data: this.sanitizeMultiflowLogValue(response.data),
       });
       const order = this.getObject(response.data, "order") || response.data;
       const providerPaymentId = this.firstString(order, ["id", "global_id", "order_number"]);
@@ -683,16 +706,25 @@ export class RubPaymentProviderService {
       // payment URL remains the compatible QR value when it is not enabled.
       let qrUrl = paymentUrl;
       try {
+        const requisitesUrl = `${url}/${encodeURIComponent(providerPaymentId)}/requisites`;
+        console.info("[rub-payment:multiflow] QR requisites request", {
+          url: requisitesUrl,
+          providerPaymentId,
+        });
         const requisites = await axios.post<Record<string, unknown>>(
-          `${url}/${encodeURIComponent(providerPaymentId)}/requisites`,
+          requisitesUrl,
           {},
           { headers: { Authorization: `Bearer ${env.apiKey}` }, timeout: this.getPaymentTimeoutMs() },
         );
+        console.info("[rub-payment:multiflow] QR requisites response", {
+          status: requisites.status,
+          data: this.sanitizeMultiflowLogValue(requisites.data),
+        });
         qrUrl = this.firstString(requisites.data, ["qr_link", "qr"]) || paymentUrl;
       } catch (error) {
-        console.info("[rub-payment:multiflow] requisites are pending or unavailable", {
+        console.error("[rub-payment:multiflow] QR requisites request failed", {
           providerPaymentId,
-          message: error instanceof Error ? error.message : String(error),
+          ...this.getMultiflowErrorDetails(error),
         });
       }
       return {
@@ -706,6 +738,10 @@ export class RubPaymentProviderService {
     } catch (error) {
       if (error instanceof HttpException) throw error;
       const details = this.getProviderErrorDetails(error);
+      console.error("[rub-payment:multiflow] create order request failed", {
+        url,
+        ...this.getMultiflowErrorDetails(error),
+      });
       throw new ServiceUnavailableException({
         message: "Failed to create MultiFlow RUB payment",
         error: details.message,
@@ -717,18 +753,38 @@ export class RubPaymentProviderService {
   }
 
   private async getMultiflowClient(env: MultiflowPaymentEnv, externalId: string) {
+    const url = `${env.apiUrl.replace(/\/$/, "")}/v1/clients/${encodeURIComponent(externalId)}`;
     try {
+      console.info("[rub-payment:multiflow] client lookup request", {
+        url,
+        clientExternalId: externalId,
+      });
       const response = await axios.get<Record<string, unknown>>(
-        `${env.apiUrl.replace(/\/$/, "")}/v1/clients/${encodeURIComponent(externalId)}`,
+        url,
         { headers: { Authorization: `Bearer ${env.apiKey}` }, timeout: this.getPaymentTimeoutMs() },
       );
+      console.info("[rub-payment:multiflow] client lookup response", {
+        status: response.status,
+        data: this.sanitizeMultiflowLogValue(response.data),
+      });
       const client = this.getObject(response.data, "client") || response.data;
       // MultiFlow creates the reusable client record with the first order.
       // Its KYC decision may still be submitted/pending, but re-uploading the
       // same Didit files is neither required nor desired on later QR codes.
       return Boolean(this.firstString(client, ["id", "external_id"]));
     } catch (error) {
-      if (axios.isAxiosError(error) && error.response?.status === 404) return false;
+      if (axios.isAxiosError(error) && error.response?.status === 404) {
+        console.info("[rub-payment:multiflow] client lookup response", {
+          status: 404,
+          clientExternalId: externalId,
+          found: false,
+        });
+        return false;
+      }
+      console.error("[rub-payment:multiflow] client lookup request failed", {
+        url,
+        ...this.getMultiflowErrorDetails(error),
+      });
       throw error;
     }
   }
@@ -957,6 +1013,58 @@ export class RubPaymentProviderService {
       message: String(error || "Provider request failed"),
       code: "",
       status: undefined,
+    };
+  }
+
+  private sanitizeMultiflowLogValue(value: unknown): unknown {
+    if (Array.isArray(value)) {
+      return value.map((item) => this.sanitizeMultiflowLogValue(item));
+    }
+
+    if (!value || typeof value !== "object") {
+      return value;
+    }
+
+    const sensitiveKeys = [
+      "authorization",
+      "api_key",
+      "token",
+      "secret",
+      "phone",
+      "email",
+      "client_name",
+      "client_external_id",
+      "external_id",
+      "payer_info",
+      "document",
+      "selfie",
+      "image",
+      "qr",
+      "payment_url",
+      "payment_reference",
+    ];
+
+    return Object.entries(value as Record<string, unknown>).reduce(
+      (result, [key, nestedValue]) => {
+        const normalizedKey = key.toLowerCase();
+        result[key] = sensitiveKeys.some((sensitiveKey) =>
+          normalizedKey.includes(sensitiveKey),
+        )
+          ? "[redacted]"
+          : this.sanitizeMultiflowLogValue(nestedValue);
+
+        return result;
+      },
+      {} as Record<string, unknown>,
+    );
+  }
+
+  private getMultiflowErrorDetails(error: unknown) {
+    const details = this.getProviderErrorDetails(error);
+
+    return {
+      ...details,
+      response: this.sanitizeMultiflowLogValue(details.response),
     };
   }
 

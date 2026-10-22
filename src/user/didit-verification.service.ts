@@ -174,29 +174,75 @@ export class DiditVerificationService {
 
   /** Files and identity data for a provider that accepts merchant-verified KYC. */
   async getVerifiedKycForPayment(userId: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user || user.startVerify !== START_VERIFY.SUCCESS) {
-      throw new BadRequestException("The assigned MultiFlow user must have completed Didit verification");
+    console.info("[multiflow:didit] KYC requested", { userId });
+
+    try {
+      const user = await this.prisma.user.findUnique({ where: { id: userId } });
+      if (!user || user.startVerify !== START_VERIFY.SUCCESS) {
+        console.warn("[multiflow:didit] KYC is not verified", {
+          userId,
+          userFound: Boolean(user),
+          verificationStatus: user?.startVerify,
+        });
+        throw new BadRequestException("The assigned MultiFlow user must have completed Didit verification");
+      }
+
+      const payload = await this.retrieveUserSession(user);
+      const profile = this.extractKycExportProfile(user, payload);
+      const media = this.extractKycMedia(payload);
+      const document = media.find((item) => item.filename.includes("document-front"));
+      const selfie = media.find((item) => item.filename.includes("selfie"));
+
+      // Do not write KYC data, document URLs or images to logs: those contain
+      // personal data. The field summary is sufficient to diagnose mapping.
+      console.info("[multiflow:didit] Didit response received", {
+        userId,
+        diditSessionId: user.diditSessionId,
+        status: this.getStatus(payload),
+        payloadKeys: Object.keys(payload).sort(),
+        idVerificationCount: Array.isArray(payload.id_verifications)
+          ? payload.id_verifications.length
+          : 0,
+        livenessCheckCount: Array.isArray(payload.liveness_checks)
+          ? payload.liveness_checks.length
+          : 0,
+        hasFullName: Boolean(profile.fullName),
+        hasPhone: Boolean(profile.phone || user.phone),
+        media: media.map((item) => ({
+          label: item.label,
+          filename: item.filename,
+          hasUrl: Boolean(item.url),
+        })),
+      });
+
+      if (!document || !selfie) {
+        throw new BadRequestException("Didit verification does not contain a document and selfie required by MultiFlow");
+      }
+
+      const [documentFile, selfieFile] = await Promise.all([
+        this.downloadDiditMedia(document.url, document.filename),
+        this.downloadDiditMedia(selfie.url, selfie.filename),
+      ]);
+      console.info("[multiflow:didit] KYC media downloaded", {
+        userId,
+        document: { filename: documentFile.filename, bytes: documentFile.buffer.length },
+        selfie: { filename: selfieFile.filename, bytes: selfieFile.buffer.length },
+      });
+
+      return {
+        externalId: user.id,
+        fullName: profile.fullName || this.getUserDisplayName(user),
+        phone: profile.phone || user.phone || undefined,
+        document: documentFile,
+        selfie: selfieFile,
+      };
+    } catch (error) {
+      console.error("[multiflow:didit] KYC preparation failed", {
+        userId,
+        ...this.getDiditRequestErrorDetails(error),
+      });
+      throw error;
     }
-    const payload = await this.retrieveUserSession(user);
-    const profile = this.extractKycExportProfile(user, payload);
-    const media = this.extractKycMedia(payload);
-    const document = media.find((item) => item.filename.includes("document-front"));
-    const selfie = media.find((item) => item.filename.includes("selfie"));
-    if (!document || !selfie) {
-      throw new BadRequestException("Didit verification does not contain a document and selfie required by MultiFlow");
-    }
-    const [documentFile, selfieFile] = await Promise.all([
-      this.downloadDiditMedia(document.url, document.filename),
-      this.downloadDiditMedia(selfie.url, selfie.filename),
-    ]);
-    return {
-      externalId: user.id,
-      fullName: profile.fullName || this.getUserDisplayName(user),
-      phone: profile.phone || user.phone || undefined,
-      document: documentFile,
-      selfie: selfieFile,
-    };
   }
 
   async createTelegramVerificationSession(telegramId: string) {
@@ -1957,5 +2003,36 @@ export class DiditVerificationService {
     }
 
     return fallback;
+  }
+
+  private getDiditRequestErrorDetails(error: unknown) {
+    if (axios.isAxiosError(error)) {
+      return {
+        message: this.getDiditErrorMessage(error, "Didit request failed"),
+        code: error.code,
+        status: error.response?.status,
+        response: this.summarizeDiditResponse(error.response?.data),
+      };
+    }
+
+    return {
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+
+  private summarizeDiditResponse(value: unknown): unknown {
+    if (Array.isArray(value)) {
+      return { type: "array", length: value.length };
+    }
+
+    if (!value || typeof value !== "object") {
+      return value;
+    }
+
+    return {
+      type: "object",
+      keys: Object.keys(value as Record<string, unknown>).sort(),
+      status: this.getStatus(value as Record<string, unknown>),
+    };
   }
 }
