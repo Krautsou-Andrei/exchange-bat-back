@@ -765,51 +765,62 @@ export class TelegramBotRegistryService
   }
 
   private clean<T extends Partial<CreateTelegramBotDto>>(dto: T) {
+    // p2pNotificationSettings is stored inside TelegramBot.channelConfigs,
+    // not as a standalone Prisma column.
+    const { p2pNotificationSettings, ...baseDto } =
+      dto;
+
     return {
-      ...dto,
-      ...(dto.botToken
-        ? { botToken: this.secretCrypto.encrypt(dto.botToken)! }
+      ...baseDto,
+      ...(baseDto.botToken
+        ? { botToken: this.secretCrypto.encrypt(baseDto.botToken)! }
         : {}),
-      appUrl: dto.appUrl ?? "",
-      ...(dto.botUsername
-        ? { botUsername: dto.botUsername.replace(/^@/, "") }
+      appUrl: baseDto.appUrl ?? "",
+      ...(baseDto.botUsername
+        ? { botUsername: baseDto.botUsername.replace(/^@/, "") }
         : {}),
-      ...(dto.appUrl ? { appUrl: dto.appUrl.replace(/\/$/, "") } : {}),
-      ...(dto.channelConfigs
-        ? { channelConfigs: this.normalizeChannelConfigs(dto.channelConfigs) }
+      ...(baseDto.appUrl
+        ? { appUrl: baseDto.appUrl.replace(/\/$/, "") }
         : {}),
-      ...(dto.p2pNotificationSettings !== undefined
+      ...(baseDto.channelConfigs
+        ? {
+            channelConfigs: this.normalizeChannelConfigs(
+              baseDto.channelConfigs,
+            ),
+          }
+        : {}),
+      ...(p2pNotificationSettings !== undefined
         ? {
             channelConfigs: {
               ...this.normalizeChannelConfigObject(
-                (dto as { channelConfigs?: unknown }).channelConfigs,
+                (baseDto as { channelConfigs?: unknown }).channelConfigs,
               ),
               p2pNotificationSettings: this.normalizeP2pNotificationSettings(
-                dto.p2pNotificationSettings,
+                p2pNotificationSettings,
               ),
             },
           }
         : {}),
-      ...(dto.p2pExchangeAccountIds
+      ...(baseDto.p2pExchangeAccountIds
         ? {
-            p2pExchangeAccountIds: dto.p2pExchangeAccountIds
+            p2pExchangeAccountIds: baseDto.p2pExchangeAccountIds
               .map((id) => String(id || "").trim())
               .filter(Boolean),
           }
         : {}),
-      ...(dto.p2pPollingIntervalMinutes !== undefined
+      ...(baseDto.p2pPollingIntervalMinutes !== undefined
         ? {
             p2pPollingIntervalMinutes: Math.max(
               1,
-              Math.floor(Number(dto.p2pPollingIntervalMinutes) || 10),
+              Math.floor(Number(baseDto.p2pPollingIntervalMinutes) || 10),
             ),
           }
         : {}),
-      ...(dto.p2pOrderTtlMinutes !== undefined
+      ...(baseDto.p2pOrderTtlMinutes !== undefined
         ? {
             p2pOrderTtlMinutes: Math.max(
               1,
-              Math.floor(Number(dto.p2pOrderTtlMinutes) || 15),
+              Math.floor(Number(baseDto.p2pOrderTtlMinutes) || 15),
             ),
           }
         : {}),
