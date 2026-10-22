@@ -1048,8 +1048,10 @@ export class TelegramQrBotService {
         qrBotStaffId: state.creatorStaffId,
         notificationChatId:
           managerNotificationChatId || config.adminChatId || undefined,
-        multiflowKycUserId:
-          config.multiflowKycUserId || creatorStaff?.createdByAdminId || creatorStaff?.parent?.createdByAdminId,
+        // MultiFlow KYC must always come from the dedicated User account
+        // configured on the QR bot, never from the staff member who created
+        // the order. `createdByAdminId` is an Admin id, not a User id.
+        multiflowKycUserId: config.multiflowKycUserId || undefined,
       };
       const result = await this.exchange.create(
         state.userId!,

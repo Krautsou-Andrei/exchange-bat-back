@@ -1442,13 +1442,21 @@ export class ExchangeService {
     try {
       const source = this.getRubQrCreationSource(deliveryOptions);
       const multiflowKycUserId =
-        deliveryOptions?.multiflowKycUserId || exchange.user.id;
+        deliveryOptions?.multiflowKycUserId ||
+        (source === "mini-app" ? exchange.user.id : undefined);
+      if (provider === "MULTIFLOW" && !multiflowKycUserId) {
+        throw new BadRequestException(
+          source === "telegram-qr-bot"
+            ? "Для QR-бота не задан специальный пользователь Didit для MultiFlow"
+            : "Для внешнего платежного сервиса не задан пользователь Didit для MultiFlow",
+        );
+      }
       const multiflowKyc =
         provider === "MULTIFLOW"
           ? await this.loadMultiflowKycForQr({
               exchangeId,
               paymentId,
-              userId: multiflowKycUserId,
+              userId: multiflowKycUserId!,
               source,
             })
           : undefined;
