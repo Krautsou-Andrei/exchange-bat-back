@@ -6,7 +6,8 @@ import { ConfigService } from "@nestjs/config";
 import { NestFactory, Reflector } from "@nestjs/core";
 import { JwtService } from "@nestjs/jwt";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
-import cors from "cors";
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+import cors = require("cors");
 import type { Request } from "express";
 import { session, Telegraf } from "telegraf";
 import { AppModule } from "./app.module";
@@ -108,9 +109,14 @@ async function bootstrap() {
   bot.use(session());
 
   const config = new DocumentBuilder()
-    .setTitle("title")
-    .setDescription("API docs for title")
+    .setTitle("EX-88 API")
+    .setDescription(
+      "Документация API для сайта и внешних интеграторов.\\n\\n" +
+        "Для /api/exchange нужен JWT пользователя в Authorization: Bearer <token>. Сначала вызовите POST /api/exchange/calculate, затем передайте значения расчёта в POST /api/exchange/create.\\n\\n" +
+        "Для /api/partner/payments JWT не нужен: каждый запрос подписывается API key, Unix timestamp и HMAC-SHA256. Создание возвращает paymentUrl и qrUrl, статус проверяется GET-запросом.",
+    )
     .setVersion("1.0")
+    .addServer("https://ex-88.pro", "Production")
     .addBearerAuth(
       { type: "http", scheme: "bearer", bearerFormat: "JWT" },
       "access-token",
@@ -118,6 +124,23 @@ async function bootstrap() {
 
     .build();
   const document = SwaggerModule.createDocument(app, config);
+  for (const path of Object.keys(document.paths)) {
+    // Depending on Nest/Swagger versions the global prefix may be included in
+    // the OpenAPI path key or applied by the server URL. Normalize both forms.
+    const normalizedPath = path.replace(/^\/api(?=\/|$)/, "");
+    const isAdminPath =
+      normalizedPath === "/admin" ||
+      (normalizedPath.startsWith("/admin/") &&
+        normalizedPath !== "/admin/public-config");
+    const isAdminAuthPath =
+      normalizedPath === "/auth/login-admin" ||
+      normalizedPath === "/auth/login-admin-telegram" ||
+      normalizedPath.startsWith("/auth/admin/");
+
+    if (isAdminPath || isAdminAuthPath) {
+      delete document.paths[path];
+    }
+  }
   SwaggerModule.setup("docs", app, document);
 
   await app.listen(port);

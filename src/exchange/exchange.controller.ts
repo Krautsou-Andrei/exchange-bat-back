@@ -16,12 +16,26 @@ import {
   GetExchangeHistoryDto,
 } from "./dto/exchange.dto";
 import { ExchangeService } from "./exchange.service";
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from "@nestjs/swagger";
 
 @Controller("exchange")
+@ApiTags("exchange")
 export class ExchangeController {
   constructor(private readonly exchangeService: ExchangeService) {}
 
   @Get()
+  @ApiBearerAuth("access-token")
+  @ApiOperation({ summary: "Получить историю своих обменов" })
+  @ApiQuery({ name: "page", required: false, example: 1 })
+  @ApiQuery({ name: "limit", required: false, example: 20 })
   findMyHistory(
     @Req() req: RequestWithCurrentUser,
     @Query() query: GetExchangeHistoryDto,
@@ -30,16 +44,56 @@ export class ExchangeController {
   }
 
   @Get("/:id")
+  @ApiBearerAuth("access-token")
+  @ApiOperation({ summary: "Получить один свой обмен" })
+  @ApiParam({ name: "id", description: "Идентификатор обмена." })
   findMyOne(@Req() req: RequestWithCurrentUser, @Param("id") id: string) {
     return this.exchangeService.findMyOne(req.currentUser.id, id);
   }
 
   @Post("/calculate")
+  @ApiBearerAuth("access-token")
+  @ApiOperation({
+    summary: "Рассчитать обмен до создания",
+    description:
+      "Передайте сумму и валюты. Используйте возвращённые fromAmount, toAmount, rate, rateId и receiveMethodId в POST /api/exchange/create.",
+  })
+  @ApiBody({ type: CalculateExchangeDto })
+  @ApiResponse({
+    status: 200,
+    description: "Результат расчёта.",
+    schema: {
+      example: {
+        fromCurrency: "RUB",
+        toCurrency: "THB",
+        fromAmount: 1000,
+        toAmount: 3900,
+        rate: "3.90/1",
+        reverseRate: "0.2564",
+        rateId: "rate-id",
+        receiveMethodId: "receive-method-id",
+        exchangeMinAmount: 500,
+        rounded: false,
+        roundingStep: 1,
+      },
+    },
+  })
   calculate(@Body() dto: CalculateExchangeDto) {
     return this.exchangeService.calculate(dto);
   }
 
   @Post("/create")
+  @ApiBearerAuth("access-token")
+  @ApiOperation({
+    summary: "Создать обмен и платёж",
+    description:
+      "Сначала вызовите calculate. Используйте его суммы, курс, rateId и receiveMethodId без изменений. Для RUB-платежей ответ содержит paymentUrl/qrUrl.",
+  })
+  @ApiBody({ type: CreateExchangeDto })
+  @ApiResponse({
+    status: 201,
+    description: "Обмен создан; ответ содержит exchange и payment.",
+  })
   create(@Req() req: RequestWithCurrentUser, @Body() dto: CreateExchangeDto) {
     return this.exchangeService.create(req.currentUser.id, dto);
   }
