@@ -183,7 +183,9 @@ export class DiditVerificationService {
           userId,
           userFound: false,
         });
-        throw new BadRequestException("The assigned MultiFlow user must have completed Didit verification");
+        throw new BadRequestException(
+          "The assigned MultiFlow user must have completed Didit verification",
+        );
       }
 
       // The hosted session can expire after verification. The decision
@@ -192,7 +194,9 @@ export class DiditVerificationService {
       const payload = await this.retrieveVerifiedKycPayload(user);
       const profile = this.extractKycExportProfile(user, payload);
       const media = this.extractKycMedia(payload);
-      const document = media.find((item) => item.filename.includes("document-front"));
+      const document = media.find((item) =>
+        item.filename.includes("document-front"),
+      );
       const selfie = media.find((item) => item.filename.includes("selfie"));
 
       // Do not write KYC data, document URLs or images to logs: those contain
@@ -208,8 +212,8 @@ export class DiditVerificationService {
         livenessCheckCount: Array.isArray(payload.liveness_checks)
           ? payload.liveness_checks.length
           : 0,
-        hasFullName: Boolean(profile.fullName),
-        hasPhone: Boolean(profile.phone || user.phone),
+        hasFullName: profile.fullName,
+        hasPhone: profile.phone || user.phone,
         media: media.map((item) => ({
           label: item.label,
           filename: item.filename,
@@ -225,7 +229,9 @@ export class DiditVerificationService {
       }
 
       if (!document || !selfie) {
-        throw new BadRequestException("Didit verification does not contain a document and selfie required by MultiFlow");
+        throw new BadRequestException(
+          "Didit verification does not contain a document and selfie required by MultiFlow",
+        );
       }
 
       const [documentFile, selfieFile] = await Promise.all([
@@ -234,8 +240,14 @@ export class DiditVerificationService {
       ]);
       console.info("[multiflow:didit] KYC media downloaded", {
         userId,
-        document: { filename: documentFile.filename, bytes: documentFile.buffer.length },
-        selfie: { filename: selfieFile.filename, bytes: selfieFile.buffer.length },
+        document: {
+          filename: documentFile.filename,
+          bytes: documentFile.buffer.length,
+        },
+        selfie: {
+          filename: selfieFile.filename,
+          bytes: selfieFile.buffer.length,
+        },
       });
 
       return {
@@ -1212,7 +1224,8 @@ export class DiditVerificationService {
   private formatKycExportCaption(
     profile: ReturnType<typeof this.extractKycExportProfile>,
   ) {
-    const escape = (value: unknown) => this.escapeTelegramHtml(String(value ?? "-"));
+    const escape = (value: unknown) =>
+      this.escapeTelegramHtml(String(value ?? "-"));
 
     return [
       `Пользователь: ${escape(profile.userId)}`,
@@ -1391,6 +1404,7 @@ export class DiditVerificationService {
   }
 
   private extractKycMedia(payload: Record<string, unknown>): DiditMediaFile[] {
+    console.log("payload didit",payload)
     const files: DiditMediaFile[] = [];
     const used = new Set<string>();
     const firstId = this.firstObjectFromArray(payload["id_verifications"]);
