@@ -6,6 +6,8 @@ import { ConfigService } from "@nestjs/config";
 import { NestFactory, Reflector } from "@nestjs/core";
 import { JwtService } from "@nestjs/jwt";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import cors from "cors";
+import type { Request } from "express";
 import { session, Telegraf } from "telegraf";
 import { AppModule } from "./app.module";
 import { AuthGuard } from "./auth/guards/auth.guard";
@@ -14,14 +16,56 @@ import { AllExceptionsFilter } from "./shared/filters/allExceptionFilter";
 import { UserService } from "./user/user.service";
 import { AdminService } from "./admin/admin.service";
 
+function getAllowedCorsOrigins() {
+  const configuredOrigins = [
+    ...(process.env.CORS_ALLOWED_ORIGINS || "").split(","),
+    process.env.FRONTEND_URL || "",
+    process.env.PUBLIC_SITE_URL || "",
+    process.env.ADMIN_APP_URL || "",
+  ];
+
+  if (process.env.NODE_ENV !== "production") {
+    configuredOrigins.push("http://localhost:3000", "http://localhost:5173");
+  }
+
+  return new Set(
+    configuredOrigins
+      .map((origin) => origin.trim().replace(/\/$/, ""))
+      .filter((origin) => /^https?:\/\//i.test(origin)),
+  );
+}
+
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { rawBody: true });
   app.setGlobalPrefix("api");
-  app.enableCors({
-    origin: "*",
-    // origin: ['https://127.0.0.1:5173', 'https://124f-178-185-45-73.ngrok-free.app', 'https://aa00-178-185-45-73.ngrok-free.app', 'https://meme-factory.site'],
-    methods: "GET,HEAD,PUT,PATCH,POST,DELETE",
-  });
+  const allowedCorsOrigins = getAllowedCorsOrigins();
+  app.use(
+    cors((request, callback) => {
+      const expressRequest = request as Request;
+      const origin = expressRequest.header("Origin");
+      const isExternalPaymentApi =
+        expressRequest.path.startsWith("/api/partner/payments") ||
+        expressRequest.path.startsWith("/api/external-payments");
+
+      // External payment requests are authenticated by API keys, gateway
+      // secrets or provider signatures; CORS must not block integrations.
+      if (isExternalPaymentApi) {
+        callback(null, {
+          origin: true,
+          methods: "GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS",
+          allowedHeaders:
+            "Content-Type, X-API-Key, X-Timestamp, X-Signature, X-Idempotency-Key, X-Ex88-Gateway-Secret",
+        });
+        return;
+      }
+
+      // Webhooks, reverse proxies and server-to-server requests do not send Origin.
+      callback(null, {
+        origin: !origin || allowedCorsOrigins.has(origin.replace(/\/$/, "")),
+        methods: "GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS",
+      });
+    }),
+  );
   app.use((req, res, next) => {
     const startedAt = Date.now();
 
