@@ -36,8 +36,13 @@ export const userFilters = (filters?: {
     ...(filters?.search
       ? {
           OR: [
+            { id: { contains: filters.search } },
             { telegramId: { contains: filters.search } },
             { username: { contains: filters.search, mode: "insensitive" as const } },
+            { firstName: { contains: filters.search, mode: "insensitive" as const } },
+            { lastName: { contains: filters.search, mode: "insensitive" as const } },
+            { email: { contains: filters.search, mode: "insensitive" as const } },
+            { phone: { contains: filters.search } },
           ],
         }
       : {}),

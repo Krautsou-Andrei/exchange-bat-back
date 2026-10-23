@@ -7,7 +7,8 @@ import {
 } from "@nestjs/common";
 import axios, { AxiosError } from "axios";
 import { Buffer } from "buffer";
-import FormData from "form-data";
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+import FormData = require("form-data");
 import { randomUUID } from "crypto";
 import {
   createHash,
