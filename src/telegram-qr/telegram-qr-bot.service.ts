@@ -343,7 +343,10 @@ export class TelegramQrBotService {
         adminId: admin?.id,
         isSuperAdmin,
         staff,
-        canPost: isSuperAdmin || role === ADMIN_ROLES.ADMIN,
+        // A configured QR-bot staff record takes precedence for posting:
+        // managers and sellers must not receive the post-management button,
+        // even when their Telegram account also has a global admin role.
+        canPost: isSuperAdmin || (role === ADMIN_ROLES.ADMIN && !staff),
         canCreateManager: isSuperAdmin || role === ADMIN_ROLES.ADMIN,
         canCreateSeller: Boolean(
           staff?.hasAccess && staff.role === QR_BOT_STAFF_ROLE.MANAGER,
