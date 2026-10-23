@@ -409,8 +409,14 @@ export class TelegramPostSchedulerService implements OnModuleInit, OnModuleDestr
   }
 
   private parseChannels(value: Prisma.JsonValue | null): ChannelConfig[] {
-    return Array.isArray(value)
+    const source = Array.isArray(value)
       ? value
+      : value && typeof value === "object" && !Array.isArray(value)
+        ? (value as Record<string, Prisma.JsonValue>).channels
+        : undefined;
+
+    return Array.isArray(source)
+      ? source
           .map((item) => ({
             title: String(
               item && typeof item === "object"

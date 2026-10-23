@@ -386,8 +386,17 @@ export class TelegramPostBotService {
   private getPostingChannels(
     config: Pick<TelegramBot, "channelConfigs">,
   ): PostingChannel[] {
-    return Array.isArray(config.channelConfigs)
+    const source = Array.isArray(config.channelConfigs)
       ? config.channelConfigs
+      : config.channelConfigs &&
+          typeof config.channelConfigs === "object" &&
+          Array.isArray(
+            (config.channelConfigs as Record<string, unknown>).channels,
+          )
+        ? ((config.channelConfigs as Record<string, unknown>).channels as unknown[])
+        : [];
+
+    return source
           .map((channel) => ({
             title: String(
               channel && typeof channel === "object"
@@ -400,8 +409,7 @@ export class TelegramPostBotService {
                 : "",
             ),
           }))
-          .filter((channel) => channel.title && channel.chatId)
-      : [];
+          .filter((channel) => channel.title && channel.chatId);
   }
 
   private normalizeTelegramChannelId(value: unknown) {

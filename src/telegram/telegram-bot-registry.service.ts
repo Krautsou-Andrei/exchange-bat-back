@@ -769,6 +769,9 @@ export class TelegramBotRegistryService
     // not as a standalone Prisma column.
     const { p2pNotificationSettings, ...baseDto } =
       dto;
+    const normalizedChannels = baseDto.channelConfigs
+      ? this.normalizeChannelConfigs(baseDto.channelConfigs)
+      : undefined;
 
     return {
       ...baseDto,
@@ -783,11 +786,7 @@ export class TelegramBotRegistryService
         ? { appUrl: baseDto.appUrl.replace(/\/$/, "") }
         : {}),
       ...(baseDto.channelConfigs
-        ? {
-            channelConfigs: this.normalizeChannelConfigs(
-              baseDto.channelConfigs,
-            ),
-          }
+        ? { channelConfigs: normalizedChannels }
         : {}),
       ...(p2pNotificationSettings !== undefined
         ? {
@@ -795,6 +794,7 @@ export class TelegramBotRegistryService
               ...this.normalizeChannelConfigObject(
                 (baseDto as { channelConfigs?: unknown }).channelConfigs,
               ),
+              ...(normalizedChannels ? { channels: normalizedChannels } : {}),
               p2pNotificationSettings: this.normalizeP2pNotificationSettings(
                 p2pNotificationSettings,
               ),
@@ -924,20 +924,27 @@ export class TelegramBotRegistryService
   }
 
   private safe(item: TelegramBot) {
-    const channelConfigs =
+    const rawChannelConfigs =
       item.channelConfigs &&
       typeof item.channelConfigs === "object" &&
       !Array.isArray(item.channelConfigs)
         ? (item.channelConfigs as Record<string, unknown>)
-        : {};
+        : undefined;
+    const channelConfigs = Array.isArray(item.channelConfigs)
+      ? item.channelConfigs
+      : Array.isArray(rawChannelConfigs?.channels)
+        ? rawChannelConfigs.channels
+        : [];
+    const p2pNotificationSettings = Array.isArray(
+      rawChannelConfigs?.p2pNotificationSettings,
+    )
+      ? rawChannelConfigs.p2pNotificationSettings
+      : [];
 
     return {
       ...item,
-      p2pNotificationSettings: Array.isArray(
-        channelConfigs.p2pNotificationSettings,
-      )
-        ? channelConfigs.p2pNotificationSettings
-        : [],
+      channelConfigs,
+      p2pNotificationSettings,
       botToken: "",
       hasBotToken: true,
     };
