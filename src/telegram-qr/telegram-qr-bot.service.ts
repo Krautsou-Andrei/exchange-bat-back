@@ -4,6 +4,7 @@ import {
   ADMIN_ROLES,
   CurrencyRate,
   QR_BOT_STAFF_ROLE,
+  START_VERIFY,
   TELEGRAM_BOT_FUNCTIONALITY,
   TelegramBot,
 } from "@prisma/client";
@@ -103,10 +104,14 @@ export class TelegramQrBotService {
       buttons.push("Продажи QR");
     }
 
-    if (
-      ctx?.from &&
-      (await this.rateControl.canEditByTelegramId(ctx.from.id.toString()))
-    ) {
+    const canEditRates =
+      access.level === "ADMIN" &&
+      (access.isSuperAdmin || !access.staff) &&
+      Boolean(
+        ctx?.from &&
+          (await this.rateControl.canEditByTelegramId(ctx.from.id.toString())),
+      );
+    if (canEditRates) {
       buttons.push("Обновить курсы", "Изменить курс");
     }
 
@@ -204,6 +209,10 @@ export class TelegramQrBotService {
     forceNewMessage = false,
   ) {
     if (!ctx.from) return;
+    if (!(await this.canEditQrRates(config, ctx))) {
+      await ctx.reply("Недостаточно прав для изменения курсов.");
+      return;
+    }
     if (forceNewMessage) {
       this.resetUserFlows(config, ctx);
     }
@@ -225,6 +234,10 @@ export class TelegramQrBotService {
     forceNewMessage = false,
   ) {
     if (!ctx.from) return;
+    if (!(await this.canEditQrRates(config, ctx))) {
+      await ctx.reply("Недостаточно прав для изменения курсов.");
+      return;
+    }
     if (forceNewMessage) {
       this.resetUserFlows(config, ctx);
     }
@@ -242,6 +255,10 @@ export class TelegramQrBotService {
 
   async handleRateAction(config: TelegramBot, ctx: Context) {
     if (!ctx.from) return;
+    if (!(await this.canEditQrRates(config, ctx))) {
+      await this.answerCallbackQuerySafe(ctx, "Недостаточно прав");
+      return;
+    }
     const data =
       (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
     const language = await this.getTelegramLanguage(ctx.from.id.toString());
@@ -324,7 +341,6 @@ export class TelegramQrBotService {
       Boolean(admin) &&
       (role === ADMIN_ROLES.ADMIN || role === ADMIN_ROLES.OPERATOR) &&
       config.allowedAdminIds.includes(admin!.id);
-    const canSendVerification = isSuperAdmin || isConfiguredAdmin;
     const staff = await this.prisma.qrBotStaff.findUnique({
       where: {
         botId_telegramId: {
@@ -333,6 +349,8 @@ export class TelegramQrBotService {
         },
       },
     });
+    const canSendVerification =
+      isSuperAdmin || isConfiguredAdmin || Boolean(staff?.hasAccess);
     const staffEffectivePercent = staff?.hasAccess
       ? await this.qrStaff.getEffectivePercent(staff.id)
       : 0;
@@ -374,6 +392,21 @@ export class TelegramQrBotService {
     return null;
   }
 
+  private async canEditQrRates(config: TelegramBot, ctx: Context) {
+    if (
+      !ctx.from ||
+      config.functionality !== TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      return false;
+    }
+    const access = await this.getQrAccess(config, ctx);
+    if (!access || access.level !== "ADMIN" || access.staff) return false;
+    return Boolean(
+      access.isSuperAdmin ||
+        (await this.rateControl.canEditByTelegramId(String(ctx.from.id))),
+    );
+  }
+
   async allowed(config: TelegramBot, ctx: Context) {
     const access = await this.getQrAccess(config, ctx);
     if (!access?.canCreateQr) await ctx.reply("Недостаточно прав");
@@ -400,16 +433,28 @@ export class TelegramQrBotService {
       return;
     }
 
-    this.states.set(this.stateKey(config, ctx.from.id), {
-      step: "verificationTelegramId",
-    });
-
-    await ctx.reply(
-      [
-        "Введите Telegram ID пользователя, которому нужно отправить ссылку на верификацию.",
-        "/cancel — отмена",
-      ].join("\n"),
-    );
+    try {
+      const result = await this.diditVerification.createQrVerificationSession();
+      await ctx.reply(
+        [
+          "Ссылка на прохождение Didit KYC создана.",
+          `ID пользователя в БД: ${result.data.userId}`,
+          "",
+          result.data.url,
+          "",
+          "После успешной верификации этот внутренний ID можно использовать для создания QR.",
+        ].join("\n"),
+        await this.createMainKeyboard(config, ctx),
+      );
+    } catch (error) {
+      await ctx.reply(
+        [
+          "Не удалось создать ссылку на верификацию.",
+          this.getSafeErrorMessage(error),
+        ].join("\n"),
+        await this.createMainKeyboard(config, ctx),
+      );
+    }
   }
 
   private async handleVerificationTelegramId(
@@ -481,6 +526,17 @@ export class TelegramQrBotService {
       await ctx.reply("Недостаточно прав");
       return;
     }
+    if (access.level !== "ADMIN" && access.staff) {
+      this.states.set(this.stateKey(config, ctx.from.id), {
+        step: "qrUserId",
+        creatorStaffId: access.staff.id,
+        creatorMinPercent: access.minPercent,
+      });
+      await ctx.reply(
+        "Введите полный внутренний ID пользователя из базы. QR будет создан от его имени.\n/cancel — отмена",
+      );
+      return;
+    }
     const user = await this.users.findOrCreateUser(
       String(ctx.from.id),
       ctx.from.username,
@@ -490,10 +546,45 @@ export class TelegramQrBotService {
       userId: user.id,
       userTelegramId: String(ctx.from.id),
       useCurrentUser: true,
-      creatorStaffId: access.staff?.id,
       creatorMinPercent: access.minPercent,
     };
     this.states.set(this.stateKey(config, ctx.from.id), state);
+    await this.showPairs(ctx, state);
+  }
+
+  private async handleQrUserId(
+    config: TelegramBot,
+    ctx: Context,
+    key: string,
+    state: TelegramBotWizardState,
+    value: string,
+  ) {
+    const userId = value.trim();
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      await ctx.reply("Пользователь с таким внутренним ID не найден.");
+      return;
+    }
+    if (user.startVerify !== START_VERIFY.SUCCESS) {
+      const result = await this.diditVerification.createSession(user);
+      this.states.delete(key);
+      await ctx.reply(
+        [
+          "Пользователь ещё не прошёл KYC.",
+          `ID пользователя в БД: ${user.id}`,
+          "Ссылка для прохождения Didit:",
+          result.data.url,
+          "После успешной верификации повторно создайте QR с этим ID.",
+        ].join("\n"),
+        await this.createMainKeyboard(config, ctx),
+      );
+      return;
+    }
+    state.userId = user.id;
+    state.userTelegramId = user.telegramId || undefined;
+    state.useCurrentUser = false;
+    state.step = "pair";
+    this.states.set(key, state);
     await this.showPairs(ctx, state);
   }
 
@@ -692,12 +783,13 @@ export class TelegramQrBotService {
     }
 
     if (
-      await this.rateControl.handleTextInput(
+      (await this.canEditQrRates(config, ctx)) &&
+      (await this.rateControl.handleTextInput(
         ctx,
         { text: value },
         await this.getTelegramLanguage(ctx.from.id.toString()),
         this.rateStateStore(config, ctx),
-      )
+      ))
     ) {
       return;
     }
@@ -752,6 +844,11 @@ export class TelegramQrBotService {
 
     if (state?.step === "verificationTelegramId") {
       await this.handleVerificationTelegramId(config, ctx, key, value);
+      return;
+    }
+
+    if (state?.step === "qrUserId") {
+      await this.handleQrUserId(config, ctx, key, state, value);
       return;
     }
 
@@ -1040,11 +1137,15 @@ export class TelegramQrBotService {
       const creatorStaff = state.creatorStaffId
         ? await this.prisma.qrBotStaff.findUnique({
             where: { id: state.creatorStaffId },
-            select: { notificationChatId: true, createdByAdminId: true, parent: { select: { createdByAdminId: true } } },
+            select: {
+              notificationChatId: true,
+              parent: { select: { notificationChatId: true } },
+            },
           })
         : null;
       const managerNotificationChatId =
-        creatorStaff?.notificationChatId?.trim();
+        creatorStaff?.notificationChatId?.trim() ||
+        creatorStaff?.parent?.notificationChatId?.trim();
       const deliveryOptions = {
         suppressNotifications: true,
         telegramBotId: config.id,
@@ -1054,7 +1155,9 @@ export class TelegramQrBotService {
         // MultiFlow KYC must always come from the dedicated User account
         // configured on the QR bot, never from the staff member who created
         // the order. `createdByAdminId` is an Admin id, not a User id.
-        multiflowKycUserId: config.multiflowKycUserId || undefined,
+        multiflowKycUserId: state.creatorStaffId
+          ? state.userId
+          : config.multiflowKycUserId || undefined,
       };
       const result = await this.exchange.create(
         state.userId!,
@@ -1083,7 +1186,9 @@ export class TelegramQrBotService {
       });
       if (!saved?.payment?.qrUrl)
         throw new BadRequestException("Провайдер не вернул QR");
-      const qrFile = await this.qrImages.resolveImageBuffer(saved.payment.qrUrl);
+      const qrFile = await this.qrImages.resolveImageBuffer(
+        saved.payment.qrUrl,
+      );
       console.log("[qr] resolved", {
         url: saved.payment.qrUrl,
         size: qrFile.length,
@@ -1833,6 +1938,7 @@ export class TelegramQrBotService {
         chatId,
         [
           `<b>Создан обмен #${shortId(exchangeId)}</b>`,
+          `ID пользователя в БД: <code>${state.userId}</code>`,
           `Telegram ID: <code>${state.userTelegramId}</code>`,
           `${state.fromAmount} ${state.fromCurrency} → ${toAmount} ${state.toCurrency}`,
           `Метод выплаты: ${payoutMethod || "не указан"}`,
@@ -1866,6 +1972,7 @@ export class TelegramQrBotService {
       chatId,
       [
         `<b>Создан обмен #${shortId(exchangeId)}</b>`,
+        `ID пользователя в БД: <code>${state.userId}</code>`,
         `Telegram ID: <code>${state.userTelegramId}</code>`,
         `${state.fromAmount} ${state.fromCurrency} → ${toAmount} ${state.toCurrency}`,
         `Метод выплаты: ${payoutMethod || "не указан"}`,

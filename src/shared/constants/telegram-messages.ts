@@ -199,21 +199,25 @@ Choose the section you need in the menu below.`,
     text: `<b>Платеж {{statusText}}</b>
 Сумма: {{amount}}
 Пользователь: {{userName}}
+Внутренний ID пользователя: <code>{{userId}}</code>
 Telegram ID: {{telegramId}}
 ФИО: {{fullName}}`,
     textEn: `<b>Payment {{statusText}}</b>
 Amount: {{amount}}
 User: {{userName}}
+Internal user ID: <code>{{userId}}</code>
 Telegram ID: {{telegramId}}
 Full name: {{fullName}}`,
     textTh: `<b>การชำระเงิน {{statusText}}</b>
 จำนวน: {{amount}}
 ผู้ใช้: {{userName}}
+รหัสผู้ใช้ภายใน: <code>{{userId}}</code>
 Telegram ID: {{telegramId}}
 ชื่อเต็ม: {{fullName}}`,
     textZh: `<b>付款{{statusText}}</b>
 金额: {{amount}}
 用户: {{userName}}
+用户内部 ID: <code>{{userId}}</code>
 Telegram ID: {{telegramId}}
 姓名: {{fullName}}`,
   },
@@ -223,6 +227,7 @@ Telegram ID: {{telegramId}}
 ID: <code>{{exchangeId}}</code>
 External ID: <code>{{externalId}}</code>
 Пользователь: {{userName}}
+Внутренний ID пользователя: <code>{{userId}}</code>
 Telegram ID: {{telegramId}}
 ФИО: {{fullName}}{{verificationNotice}}
 Отдает: {{fromAmount}} {{fromCurrency}}
@@ -237,6 +242,7 @@ Telegram ID: {{telegramId}}
 ID: <code>{{exchangeId}}</code>
 External ID: <code>{{externalId}}</code>
 User: {{userName}}
+Internal user ID: <code>{{userId}}</code>
 Telegram ID: {{telegramId}}
 Full name: {{fullName}}{{verificationNotice}}
 From: {{fromAmount}} {{fromCurrency}}
@@ -251,6 +257,7 @@ Status: {{status}}`,
 ID: <code>{{exchangeId}}</code>
 External ID: <code>{{externalId}}</code>
 ผู้ใช้: {{userName}}
+รหัสผู้ใช้ภายใน: <code>{{userId}}</code>
 Telegram ID: {{telegramId}}
 ชื่อเต็ม: {{fullName}}{{verificationNotice}}
 จ่าย: {{fromAmount}} {{fromCurrency}}
@@ -265,6 +272,7 @@ Telegram ID: {{telegramId}}
 ID: <code>{{exchangeId}}</code>
 External ID: <code>{{externalId}}</code>
 用户: {{userName}}
+用户内部 ID: <code>{{userId}}</code>
 Telegram ID: {{telegramId}}
 姓名: {{fullName}}{{verificationNotice}}
 支付: {{fromAmount}} {{fromCurrency}}

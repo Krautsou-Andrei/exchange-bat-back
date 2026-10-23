@@ -328,6 +328,31 @@ export class DiditVerificationService {
     };
   }
 
+  async createQrVerificationSession() {
+    const referralDefaults = await this.getReferralDefaultRates();
+    const user = await this.prisma.user.create({
+      data: {
+        referralCode: generateReferralCode(),
+        refLevel1: referralDefaults.refLevel1,
+        refLevel2: referralDefaults.refLevel2,
+        refTransaction: referralDefaults.refTransaction,
+      },
+    });
+
+    try {
+      const result = await this.createSession(user);
+      return {
+        ...result,
+        data: { ...result.data, userId: user.id },
+      };
+    } catch (error) {
+      await this.prisma.user
+        .delete({ where: { id: user.id } })
+        .catch(() => undefined);
+      throw error;
+    }
+  }
+
   private async createFreshSession(user: User) {
     return this.createDiditSession({
       vendorData: user.id,
@@ -1404,7 +1429,7 @@ export class DiditVerificationService {
   }
 
   private extractKycMedia(payload: Record<string, unknown>): DiditMediaFile[] {
-    console.log("payload didit",payload)
+    console.log("payload didit", payload);
     const files: DiditMediaFile[] = [];
     const used = new Set<string>();
     const firstId = this.firstObjectFromArray(payload["id_verifications"]);

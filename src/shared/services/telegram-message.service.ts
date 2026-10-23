@@ -45,7 +45,7 @@ export class TelegramMessageService {
     const exchangeRatesTemplateVersionKey =
       "__EXCHANGE_RATES_TEMPLATE_VERSION_20260716_1__";
     const exchangeCreatedAdminTemplateVersionKey =
-      "__EXCHANGE_CREATED_ADMIN_TEMPLATE_VERSION_20260823_1__";
+      "__EXCHANGE_CREATED_ADMIN_TEMPLATE_VERSION_20261023_1__";
 
     await this.prisma.telegramMessage.createMany({
       data: defaults.map((value) => ({
@@ -317,7 +317,7 @@ export class TelegramMessageService {
     const current = await this.prisma.telegramMessage.findUnique({
       where: { key: template.key },
     });
-    const addPayoutLine = (
+    const addLine = (
       text: string | null | undefined,
       fallback: string | undefined,
       line: string,
@@ -325,7 +325,14 @@ export class TelegramMessageService {
     ) => {
       const value = text || fallback || "";
 
-      if (value.includes("{{payoutMethod}}")) {
+      if (value.includes(line)) {
+        return value;
+      }
+
+      if (
+        line.includes("{{payoutMethod}}") &&
+        value.includes("{{payoutMethod}}")
+      ) {
         return value;
       }
 
@@ -341,26 +348,46 @@ export class TelegramMessageService {
         where: { key: template.key },
         data: {
           label: current?.label || template.label,
-          text: addPayoutLine(
-            current?.text,
+          text: addLine(
+            addLine(
+              current?.text,
+              template.text,
+              "Внутренний ID пользователя: <code>{{userId}}</code>",
+              "Пользователь: {{userName}}",
+            ),
             template.text,
             "Метод выплаты: {{payoutMethod}}",
             "Метод оплаты: {{paymentMethod}}",
           ),
-          textEn: addPayoutLine(
-            current?.textEn,
+          textEn: addLine(
+            addLine(
+              current?.textEn,
+              template.textEn,
+              "Internal user ID: <code>{{userId}}</code>",
+              "User: {{userName}}",
+            ),
             template.textEn,
             "Payout method: {{payoutMethod}}",
             "Payment method: {{paymentMethod}}",
           ),
-          textTh: addPayoutLine(
-            current?.textTh,
+          textTh: addLine(
+            addLine(
+              current?.textTh,
+              template.textTh,
+              "รหัสผู้ใช้ภายใน: <code>{{userId}}</code>",
+              "ผู้ใช้: {{userName}}",
+            ),
             template.textTh,
             "วิธีรับเงิน: {{payoutMethod}}",
             "วิธีชำระเงิน: {{paymentMethod}}",
           ),
-          textZh: addPayoutLine(
-            current?.textZh,
+          textZh: addLine(
+            addLine(
+              current?.textZh,
+              template.textZh,
+              "用户内部 ID: <code>{{userId}}</code>",
+              "用户: {{userName}}",
+            ),
             template.textZh,
             "收款方式: {{payoutMethod}}",
             "付款方式: {{paymentMethod}}",
@@ -596,6 +623,7 @@ export class TelegramMessageService {
         amount,
         statusText: await this.getPaymentStatusText(status, language),
         userName: this.getUserName(user),
+        userId: user?.id || "не указан",
         telegramId: user?.telegramId || "не привязан",
         fullName: this.getFullName(user),
         verificationNotice: await this.getVerificationNotice(user, language),
@@ -673,6 +701,7 @@ export class TelegramMessageService {
         payoutMethod: params.payoutMethod || "не указан",
         wallet: params.wallet || "не указан",
         userName: this.getUserName(user),
+        userId: user?.id || "не указан",
         telegramId: user?.telegramId || "не привязан",
         fullName: this.getFullName(user),
         verificationNotice: await this.getVerificationNotice(user, language),
