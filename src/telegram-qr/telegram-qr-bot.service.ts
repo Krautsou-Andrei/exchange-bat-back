@@ -435,16 +435,17 @@ export class TelegramQrBotService {
 
     try {
       const result = await this.diditVerification.createQrVerificationSession();
+      const keyboard = await this.createMainKeyboard(config, ctx);
       await ctx.reply(
         [
           "Ссылка на прохождение Didit KYC создана.",
-          `ID пользователя в БД: ${result.data.userId}`,
+          `ID пользователя в БД: <code>${result.data.userId}</code>`,
           "",
           result.data.url,
           "",
           "После успешной верификации этот внутренний ID можно использовать для создания QR.",
         ].join("\n"),
-        await this.createMainKeyboard(config, ctx),
+        { parse_mode: "HTML", ...(keyboard || {}) },
       );
     } catch (error) {
       await ctx.reply(
