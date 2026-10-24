@@ -1,5 +1,6 @@
 import {
   Body,
+  BadRequestException,
   Controller,
   Get,
   Headers,
@@ -100,7 +101,11 @@ export class ExchangeController {
 
   @PublicRoute()
   @Post("/payment/callback")
-  async paymentCallback(@Body() body: Record<string, unknown>) {
+  async paymentCallback(
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Req() req: RequestWithCurrentUser & { rawBody?: Buffer },
+  ) {
     const isTwoCan = Boolean(
       body.transaction &&
         typeof body.transaction === "object" &&
@@ -112,6 +117,47 @@ export class ExchangeController {
     }
 
     try {
+      const order = body.order;
+      const looksLikeMultiflow =
+        Boolean(order && typeof order === "object" && !Array.isArray(order)) ||
+        (typeof body.event === "string" && body.event.startsWith("order."));
+      if (looksLikeMultiflow) {
+        const signatureV2 = headers["x-webhook-signature-v2"];
+        const legacySignature = headers["x-webhook-signature"];
+        const timestamp = headers["x-webhook-timestamp"];
+        const signatureCheck =
+          this.exchangeService.inspectMultiflowWebhookSignature(
+            req.rawBody?.toString("utf8"),
+            Array.isArray(timestamp) ? timestamp[0] : timestamp,
+            Array.isArray(signatureV2) ? signatureV2[0] : signatureV2,
+            Array.isArray(legacySignature)
+              ? legacySignature[0]
+              : legacySignature,
+          );
+        console.info("[multiflow:webhook] received", {
+          event: typeof body.event === "string" ? body.event : undefined,
+          orderId:
+            order && typeof order === "object" && !Array.isArray(order)
+              ? typeof (order as Record<string, unknown>).id === "number" ||
+                typeof (order as Record<string, unknown>).id === "string"
+                ? String((order as Record<string, unknown>).id)
+                : undefined
+              : undefined,
+          accepted: signatureCheck.accepted,
+          hasTimestamp: Boolean(timestamp),
+          hasSignature: Boolean(signatureV2 || legacySignature),
+        });
+        console.info("[multiflow:webhook] signature", {
+          configured: signatureCheck.configured,
+          accepted: signatureCheck.accepted,
+          algorithm: signatureCheck.algorithm,
+          hasTimestamp: Boolean(timestamp),
+          hasSignature: Boolean(signatureV2 || legacySignature),
+        });
+        if (!signatureCheck.accepted) {
+          throw new BadRequestException("Invalid MultiFlow webhook signature");
+        }
+      }
       const result = await this.exchangeService.handlePaymentCallback(body);
 
       if (isTwoCan) {
@@ -127,9 +173,8 @@ export class ExchangeController {
         });
 
         try {
-          const recovery = await this.exchangeService.recoverTwoCanWebhook(
-            body,
-          );
+          const recovery =
+            await this.exchangeService.recoverTwoCanWebhook(body);
           console.info("[rub-payment:2can] webhook recovered from status", {
             recovery,
           });

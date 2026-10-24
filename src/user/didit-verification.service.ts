@@ -266,6 +266,34 @@ export class DiditVerificationService {
     }
   }
 
+  /** Returns the verified identity without downloading document media. */
+  async getVerifiedKycIdentity(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) return null;
+
+    try {
+      const payload = await this.retrieveVerifiedKycPayload(user);
+      const profile = this.extractKycExportProfile(user, payload);
+      const status = this.mapStatus(this.getStatus(payload));
+
+      if (status.startVerify !== START_VERIFY.SUCCESS || !profile.fullName) {
+        return null;
+      }
+
+      return {
+        userId: user.id,
+        telegramId: user.telegramId,
+        fullName: profile.fullName,
+      };
+    } catch (error) {
+      console.warn("[multiflow:didit] identity lookup failed", {
+        userId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  }
+
   async createTelegramVerificationSession(telegramId: string) {
     const normalizedTelegramId = String(telegramId || "").trim();
 

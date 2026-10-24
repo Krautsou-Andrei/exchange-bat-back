@@ -365,39 +365,58 @@ export class ExchangeService {
 
   async handlePaymentCallback(body: PaymentCallbackBody) {
     const payload = this.getPaymentCallbackPayload(body);
-    const lookupId = this.firstString(payload, [
-      "id_order",
-      "idOrder",
-      "external_id",
-      "externalId",
-      "order_id",
-      "orderId",
-      "payment_id",
-      "paymentId",
-      "externalPaymentId",
-      "external_payment_id",
-      "transaction_id",
-      "transactionId",
-      "uid",
-      "tracking_id",
-      "trackingId",
-      "id",
-    ]);
+    const order =
+      this.getObject(body, "order") || this.getObject(payload, "order");
+    const lookupId = this.firstStringFromSources(
+      [payload, order],
+      [
+        "id_order",
+        "idOrder",
+        "external_id",
+        "externalId",
+        "order_id",
+        "orderId",
+        "payment_id",
+        "paymentId",
+        "externalPaymentId",
+        "external_payment_id",
+        "transaction_id",
+        "transactionId",
+        "uid",
+        "tracking_id",
+        "trackingId",
+        "global_id",
+        "order_number",
+        "payment_reference",
+        "id",
+      ],
+    );
 
     if (!lookupId) {
       throw new BadRequestException("Payment callback id is required");
     }
 
-    const status = mapCallbackStatus(
-      this.firstString(payload, [
-        "Status",
-        "status",
-        "state",
-        "payment_status",
-        "providerStatus",
-        "result",
-      ]),
-    );
+    const event = this.firstString(body, ["event"]);
+    const rawStatus =
+      this.firstStringFromSources(
+        [order, payload],
+        [
+          "Status",
+          "status",
+          "state",
+          "payment_status",
+          "providerStatus",
+          "result",
+        ],
+      ) ||
+      (event === "order.paid"
+        ? "PAID"
+        : event === "order.cancelled"
+          ? "CANCELED"
+          : event === "order.refunded"
+            ? "REFUNDED"
+            : undefined);
+    const status = mapCallbackStatus(rawStatus);
     const payment = await this.prisma.payment.findFirst({
       where: {
         OR: [
@@ -413,16 +432,39 @@ export class ExchangeService {
       throw new BadRequestException("Payment was not found");
     }
 
-    const providerPaymentId = this.firstString(payload, [
-      "id_order_glob",
-      "providerPaymentId",
-      "payment_id",
-      "paymentId",
-      "transaction_id",
-      "transactionId",
-      "uid",
-      "id",
-    ]);
+    const isMultiflow = payment.provider === PAYMENT_PROVIDERS.RUB_MULTIFLOW;
+    const payerName = isMultiflow
+      ? this.firstStringFromSources(
+          [order, payload],
+          ["payer_info.name", "payerName", "payer_name"],
+        )
+      : undefined;
+    if (isMultiflow) {
+      console.info("[multiflow:webhook] received", {
+        event,
+        timestamp: this.firstString(body, ["timestamp"]),
+        orderId: lookupId,
+        status: rawStatus,
+        payloadKeys: Object.keys(body).sort(),
+        orderKeys: order ? Object.keys(order).sort() : [],
+        payerInfoPresent: Boolean(order && this.getObject(order, "payer_info")),
+        payerNamePresent: Boolean(payerName),
+      });
+    }
+
+    const providerPaymentId = this.firstStringFromSources(
+      [order, payload],
+      [
+        "id_order_glob",
+        "providerPaymentId",
+        "payment_id",
+        "paymentId",
+        "transaction_id",
+        "transactionId",
+        "uid",
+        "id",
+      ],
+    );
     const paymentUpdateData = {
       statusPayment: status,
       callbackPayload: this.toJsonInput(body),
@@ -475,13 +517,35 @@ export class ExchangeService {
         })
       : null;
 
+    const multiflowIdentity =
+      isMultiflow && status === STATUS_EXCHANGE.OK
+        ? await this.getMultiflowIdentityForPayment(updatedPayment, payerName)
+        : undefined;
+
     await this.notification.updatePaymentByStatus(
       { ...updatedPayment, exchange: updatedExchange || payment.exchange },
       status,
       {
         userIds: [updatedPayment.userId],
+        multiflowPayerName: payerName,
+        multiflowKycName: multiflowIdentity?.fullName,
+        multiflowKycUserId: multiflowIdentity?.userId,
+        multiflowKycTelegramId: multiflowIdentity?.telegramId || undefined,
+        multiflowNamesMatch: multiflowIdentity
+          ? this.multiflowNamesMatch(multiflowIdentity.fullName, payerName)
+          : undefined,
       },
     );
+
+    if (isMultiflow) {
+      console.info("[multiflow:webhook] processed", {
+        paymentId: updatedPayment.id,
+        exchangeId: updatedPayment.exchangeId,
+        status,
+        payerNamePresent: Boolean(payerName),
+        kycIdentityPresent: Boolean(multiflowIdentity),
+      });
+    }
 
     await this.syncExternalPaymentStatus(updatedPayment.id, status);
 
@@ -506,7 +570,9 @@ export class ExchangeService {
     ].filter((value): value is string => Boolean(value));
 
     if (identifiers.length === 0) {
-      throw new BadRequestException("2can webhook contains no payment identifier");
+      throw new BadRequestException(
+        "2can webhook contains no payment identifier",
+      );
     }
 
     const payment = await this.prisma.payment.findFirst({
@@ -565,6 +631,20 @@ export class ExchangeService {
       status: result.status,
     });
     return result;
+  }
+
+  inspectMultiflowWebhookSignature(
+    rawBody: string | undefined,
+    timestamp: string | undefined,
+    signatureV2: string | undefined,
+    legacySignature: string | undefined,
+  ) {
+    return this.rubPaymentProvider.inspectMultiflowWebhookSignature(
+      rawBody,
+      timestamp,
+      signatureV2,
+      legacySignature,
+    );
   }
 
   async cancelLatestExchangeForUser(userId: string) {
@@ -817,9 +897,9 @@ export class ExchangeService {
             ? await this.rubPaymentProvider.getMultiflowPaymentStatus(
                 payment.providerPaymentId || payment.paymentId || "",
               )
-          : await this.rubPaymentProvider.getNspkPaymentStatus(
-              payment.externalId,
-            );
+            : await this.rubPaymentProvider.getNspkPaymentStatus(
+                payment.externalId,
+              );
     const status =
       payment.provider === PAYMENT_PROVIDERS.RUB_ARBIPAY ||
       payment.provider === PAYMENT_PROVIDERS.RUB_2CAN ||
@@ -1412,7 +1492,9 @@ export class ExchangeService {
         configuredRateSource,
       ));
     const rateSource =
-      provider === "ARBIPAY" || provider === "TWO_CAN" || provider === "MULTIFLOW"
+      provider === "ARBIPAY" ||
+      provider === "TWO_CAN" ||
+      provider === "MULTIFLOW"
         ? "RAPIRA"
         : configuredRateSource;
     const useCustomRubPaymentEnv =
@@ -1433,7 +1515,7 @@ export class ExchangeService {
             ? PAYMENT_PROVIDERS.RUB_2CAN
             : provider === "MULTIFLOW"
               ? PAYMENT_PROVIDERS.RUB_MULTIFLOW
-            : PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
+              : PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
 
     let providerPayment: Awaited<
       ReturnType<RubPaymentProviderService["createPayment"]>
@@ -1491,7 +1573,7 @@ export class ExchangeService {
           ? this.rubPaymentProvider.getExternalSbpBusinessEnv()
           : useCustomRubPaymentEnv
             ? deliveryOptions?.rubPaymentEnv
-          : undefined,
+            : undefined,
       });
       console.info("[rub-payment] QR provider response", {
         exchangeId,
@@ -1621,7 +1703,10 @@ export class ExchangeService {
         filename: kyc.document.filename,
         bytes: kyc.document.buffer.length,
       },
-      selfie: { filename: kyc.selfie.filename, bytes: kyc.selfie.buffer.length },
+      selfie: {
+        filename: kyc.selfie.filename,
+        bytes: kyc.selfie.buffer.length,
+      },
     });
     return kyc;
   }
@@ -1790,6 +1875,103 @@ export class ExchangeService {
     }
 
     return undefined;
+  }
+
+  private firstStringFromSources(
+    sources: Array<PaymentCallbackBody | null | undefined>,
+    keys: string[],
+  ) {
+    for (const key of keys) {
+      const [parent, child] = key.split(".");
+      for (const source of sources) {
+        if (!source) continue;
+        const value = child
+          ? this.getObject(source, parent)?.[child]
+          : source[parent];
+        if (typeof value === "string" && value.trim()) return value;
+        if (typeof value === "number") return String(value);
+      }
+    }
+    return undefined;
+  }
+
+  private async getMultiflowIdentityForPayment(
+    payment: {
+      id: string;
+      providerPayload: Prisma.JsonValue | null;
+      userId: string;
+    },
+    payerName?: string,
+  ) {
+    const payload = payment.providerPayload;
+    const providerPayload =
+      payload && typeof payload === "object" && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>)
+        : {};
+    const userId = this.findClientExternalId(providerPayload);
+
+    if (!userId) {
+      console.warn(
+        "[multiflow:webhook] payment has no persisted KYC reference",
+        {
+          payerNamePresent: Boolean(payerName),
+        },
+      );
+      return undefined;
+    }
+    const identity =
+      await this.diditVerification.getVerifiedKycIdentity(userId);
+    if (!identity) {
+      console.warn("[multiflow:webhook] KYC identity unavailable", {
+        paymentId: payment.id,
+        payerNamePresent: Boolean(payerName),
+      });
+    }
+    return identity || undefined;
+  }
+
+  private findClientExternalId(value: unknown): string | undefined {
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      return undefined;
+    const object = value as Record<string, unknown>;
+    for (const key of ["clientExternalId", "client_external_id"]) {
+      if (typeof object[key] === "string" && object[key].trim())
+        return object[key];
+    }
+    for (const child of Object.values(object)) {
+      const found = this.findClientExternalId(child);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  private multiflowNamesMatch(kycName?: string, payerName?: string) {
+    if (!kycName || !payerName) return false;
+    const normalize = (value: string) =>
+      value
+        .toLocaleLowerCase("ru-RU")
+        .replace(/ё/g, "е")
+        .replace(/[^\p{L}\p{N}]+/gu, " ")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+    const left = normalize(kycName);
+    const right = normalize(payerName);
+    if (left.join(" ") === right.join(" ")) return true;
+    if (left.length !== right.length) return false;
+    const used = new Set<number>();
+    return right.every((token) => {
+      const index = left.findIndex(
+        (candidate, i) =>
+          !used.has(i) &&
+          (candidate === token ||
+            candidate.startsWith(token) ||
+            token.startsWith(candidate)),
+      );
+      if (index < 0) return false;
+      used.add(index);
+      return true;
+    });
   }
 
   private getPaymentCallbackPayload(body: PaymentCallbackBody) {

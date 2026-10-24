@@ -67,7 +67,15 @@ export class NotificationService {
   async updatePaymentByStatus(
     payment: Payment & { exchange: Exchange | null },
     status: STATUS_EXCHANGE,
-    options?: { telegramIds?: string[]; userIds?: string[] },
+    options?: {
+      telegramIds?: string[];
+      userIds?: string[];
+      multiflowPayerName?: string;
+      multiflowKycName?: string;
+      multiflowKycUserId?: string;
+      multiflowKycTelegramId?: string | null;
+      multiflowNamesMatch?: boolean;
+    },
   ) {
     const amount =
       String(payment.exchange?.fromAmount || payment.fromAmount) +
@@ -93,6 +101,23 @@ export class NotificationService {
         { orderNumber },
       );
       messageAdmin += "\n" + orderLine;
+    }
+
+    const isMultiflow = payment.provider === "multiflow";
+    if (isMultiflow && status === STATUS_EXCHANGE.OK) {
+      messageAdmin +=
+        "\n" +
+        (await this.telegramMessageService.renderTemplate(
+          "MULTIFLOW_PAYMENT_IDENTITY",
+          {
+            kycFullName: this.escapeTelegramHtml(
+              options?.multiflowKycName || "не получено",
+            ),
+            payerFullName: this.escapeTelegramHtml(
+              options?.multiflowPayerName || "не передано MultiFlow",
+            ),
+          },
+        ));
     }
 
     const exchangeRoute = payment.exchange
@@ -135,6 +160,111 @@ export class NotificationService {
             );
       await this.createUserSupportTopic(user, messageAdmin, keyboard);
     }
+
+    if (
+      isMultiflow &&
+      status === STATUS_EXCHANGE.OK &&
+      options?.multiflowNamesMatch === false
+    ) {
+      await this.sendMultiflowMismatchNotice({
+        payment,
+        user,
+        exchangeRoute,
+        kycName: options.multiflowKycName,
+        payerName: options.multiflowPayerName,
+        kycUserId: options.multiflowKycUserId,
+        kycTelegramId: options.multiflowKycTelegramId,
+      });
+    }
+  }
+
+  private async sendMultiflowMismatchNotice(input: {
+    payment: Payment & { exchange: Exchange | null };
+    user: User | null;
+    exchangeRoute: Awaited<
+      ReturnType<NotificationService["getBotExchangeRoute"]>
+    >;
+    kycName?: string;
+    payerName?: string;
+    kycUserId?: string;
+    kycTelegramId?: string | null;
+  }) {
+    const mismatch = await this.telegramMessageService.renderTemplate(
+      "MULTIFLOW_PAYER_MISMATCH",
+      {
+        kycFullName: this.escapeTelegramHtml(input.kycName || "не получено"),
+        payerFullName: this.escapeTelegramHtml(
+          input.payerName || "не передано MultiFlow",
+        ),
+      },
+    );
+    const verificationUrl = `${(
+      process.env.APP_URL ||
+      process.env.FRONTEND_URL ||
+      ""
+    ).replace(/\/$/, "")}/verification`;
+    const support = await this.prisma.diditConfig
+      .findUnique({
+        where: { id: "default" },
+        select: { supportContactUsername: true },
+      })
+      .catch(() => null);
+    const supportName = (support?.supportContactUsername || "usdbkk")
+      .replace(/^@/, "")
+      .replace(/^https?:\/\/t\.me\//i, "");
+    const keyboard = [
+      ...(verificationUrl.startsWith("http")
+        ? [[{ text: "Пройти верификацию", url: verificationUrl }]]
+        : []),
+      [
+        {
+          text: "Связаться с плательщиком",
+          url: input.kycTelegramId
+            ? `tg://user?id=${encodeURIComponent(input.kycTelegramId)}`
+            : `https://t.me/${supportName}`,
+        },
+      ],
+    ];
+
+    if (input.exchangeRoute) {
+      await this.sendBotExchangeTopic(input.exchangeRoute, mismatch, keyboard);
+    } else {
+      if (input.user) {
+        await this.createUserSupportTopic(input.user, mismatch, keyboard);
+      }
+      if (input.user?.telegramId) {
+        const userMessage = await this.telegramMessageService.renderTemplate(
+          "MULTIFLOW_PAYER_MISMATCH_USER",
+          {
+            kycFullName: this.escapeTelegramHtml(
+              input.kycName || "не получено",
+            ),
+            payerFullName: this.escapeTelegramHtml(
+              input.payerName || "не передано MultiFlow",
+            ),
+          },
+        );
+        await this.telegram.sendMessageUser(
+          input.user.telegramId,
+          userMessage,
+          [
+            [
+              {
+                text: "Связаться с оператором",
+                url: `https://t.me/${supportName}`,
+              },
+            ],
+          ],
+        );
+      }
+    }
+  }
+
+  private escapeTelegramHtml(value: string) {
+    return value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
   }
 
   /**

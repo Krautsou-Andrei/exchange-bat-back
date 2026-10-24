@@ -49,7 +49,12 @@ type CreateRubPaymentParams = {
 };
 
 export type RubPaymentRateSource = "CBR" | "RAPIRA";
-export type RubPaymentProvider = "CBR" | "RAPIRA" | "ARBIPAY" | "TWO_CAN" | "MULTIFLOW";
+export type RubPaymentProvider =
+  | "CBR"
+  | "RAPIRA"
+  | "ARBIPAY"
+  | "TWO_CAN"
+  | "MULTIFLOW";
 
 export type RubPaymentEnv = {
   apiUrl: string;
@@ -154,9 +159,9 @@ export class RubPaymentProviderService {
           ? this.getTwoCanCallbackUrl()
           : selectedProvider === "MULTIFLOW"
             ? this.getSbpBusinessCallbackUrl()
-          : selectedProvider === "RAPIRA"
-            ? this.getNspkCallbackUrl()
-            : this.getSbpBusinessCallbackUrl();
+            : selectedProvider === "RAPIRA"
+              ? this.getNspkCallbackUrl()
+              : this.getSbpBusinessCallbackUrl();
 
     if (!/^https?:\/\//i.test(callbackUrl)) {
       throw new BadRequestException(
@@ -165,6 +170,75 @@ export class RubPaymentProviderService {
     }
 
     return callbackUrl;
+  }
+
+  inspectMultiflowWebhookSignature(
+    rawBody: string | undefined,
+    timestamp: string | undefined,
+    signatureV2: string | undefined,
+    legacySignature: string | undefined,
+  ) {
+    const secret = process.env[ENV_KEYS.MULTIFLOW_WEBHOOK_SECRET]?.trim();
+    if (!secret)
+      return {
+        configured: false,
+        accepted: true,
+        algorithm: null as string | null,
+      };
+    if (!rawBody)
+      return {
+        configured: true,
+        accepted: false,
+        algorithm: null as string | null,
+      };
+    if (timestamp) {
+      const timestampNumber = Number(timestamp);
+      const timestampMs = Number.isFinite(timestampNumber)
+        ? timestampNumber > 1e12
+          ? timestampNumber
+          : timestampNumber * 1000
+        : Date.parse(timestamp);
+      if (
+        Number.isFinite(timestampMs) &&
+        Math.abs(Date.now() - timestampMs) > 5 * 60 * 1000
+      ) {
+        return {
+          configured: true,
+          accepted: false,
+          algorithm: null as string | null,
+        };
+      }
+    }
+    const candidates: Array<{ value: string; algorithm: string }> = [];
+    if (signatureV2 && timestamp) {
+      candidates.push({
+        value: createHmac("sha256", secret)
+          .update(`${timestamp}.${rawBody}`)
+          .digest("hex"),
+        algorithm: "timestamp.raw-body",
+      });
+    }
+    if (legacySignature) {
+      candidates.push({
+        value: createHmac("sha256", secret).update(rawBody).digest("hex"),
+        algorithm: "raw-body",
+      });
+    }
+    const match = candidates.find(({ value, algorithm }) => {
+      const signature =
+        algorithm === "timestamp.raw-body" ? signatureV2 : legacySignature;
+      const provided = (signature || "").trim().replace(/^sha256=/i, "");
+      const expected = Buffer.from(value, "utf8");
+      const actual = Buffer.from(provided, "utf8");
+      return (
+        expected.length === actual.length && timingSafeEqual(expected, actual)
+      );
+    });
+    return {
+      configured: true,
+      accepted: Boolean(match),
+      algorithm: match?.algorithm || null,
+    };
   }
 
   async createPayment(
@@ -649,7 +723,9 @@ export class RubPaymentProviderService {
     const env = this.getMultiflowEnv();
     const kyc = params.multiflowKyc;
     if (!kyc) {
-      throw new BadRequestException("A verified MultiFlow KYC user must be assigned");
+      throw new BadRequestException(
+        "A verified MultiFlow KYC user must be assigned",
+      );
     }
     const clientExists = await this.getMultiflowClient(env, kyc.externalId);
     const form = new FormData();
@@ -661,8 +737,12 @@ export class RubPaymentProviderService {
     if (kyc.fullName?.trim()) form.append("client_name", kyc.fullName.trim());
     // Files are uploaded only for a client absent from the merchant's KYC base.
     if (!clientExists) {
-      form.append("file_document", kyc.document.buffer, { filename: kyc.document.filename });
-      form.append("file_selfie", kyc.selfie.buffer, { filename: kyc.selfie.filename });
+      form.append("file_document", kyc.document.buffer, {
+        filename: kyc.document.filename,
+      });
+      form.append("file_selfie", kyc.selfie.buffer, {
+        filename: kyc.selfie.filename,
+      });
     }
     const url = `${env.apiUrl.replace(/\/$/, "")}/v1/orders`;
 
@@ -678,8 +758,16 @@ export class RubPaymentProviderService {
         documents: clientExists
           ? []
           : [
-              { field: "file_document", filename: kyc.document.filename, bytes: kyc.document.buffer.length },
-              { field: "file_selfie", filename: kyc.selfie.filename, bytes: kyc.selfie.buffer.length },
+              {
+                field: "file_document",
+                filename: kyc.document.filename,
+                bytes: kyc.document.buffer.length,
+              },
+              {
+                field: "file_selfie",
+                filename: kyc.selfie.filename,
+                bytes: kyc.selfie.buffer.length,
+              },
             ],
       },
       clientAlreadyExists: clientExists,
@@ -698,10 +786,16 @@ export class RubPaymentProviderService {
         data: this.sanitizeMultiflowLogValue(response.data),
       });
       const order = this.getObject(response.data, "order") || response.data;
-      const providerPaymentId = this.firstString(order, ["id", "global_id", "order_number"]);
+      const providerPaymentId = this.firstString(order, [
+        "id",
+        "global_id",
+        "order_number",
+      ]);
       const paymentUrl = this.firstString(response.data, ["payment_url"]);
       if (!providerPaymentId || !paymentUrl) {
-        throw new BadRequestException("MultiFlow returned no order identifier or payment URL");
+        throw new BadRequestException(
+          "MultiFlow returned no order identifier or payment URL",
+        );
       }
       // Direct QR requisites are an optional MultiFlow capability. The hosted
       // payment URL remains the compatible QR value when it is not enabled.
@@ -715,13 +809,17 @@ export class RubPaymentProviderService {
         const requisites = await axios.post<Record<string, unknown>>(
           requisitesUrl,
           {},
-          { headers: { Authorization: `Bearer ${env.apiKey}` }, timeout: this.getPaymentTimeoutMs() },
+          {
+            headers: { Authorization: `Bearer ${env.apiKey}` },
+            timeout: this.getPaymentTimeoutMs(),
+          },
         );
         console.info("[rub-payment:multiflow] QR requisites response", {
           status: requisites.status,
           data: this.sanitizeMultiflowLogValue(requisites.data),
         });
-        qrUrl = this.firstString(requisites.data, ["qr_link", "qr"]) || paymentUrl;
+        qrUrl =
+          this.firstString(requisites.data, ["qr_link", "qr"]) || paymentUrl;
       } catch (error) {
         console.error("[rub-payment:multiflow] QR requisites request failed", {
           providerPaymentId,
@@ -734,7 +832,11 @@ export class RubPaymentProviderService {
         paymentUrl,
         qrUrl,
         status: this.firstString(order, ["status"]),
-        raw: { create: response.data, clientExternalId: kyc.externalId, uploadedDocuments: !clientExists },
+        raw: {
+          create: response.data,
+          clientExternalId: kyc.externalId,
+          uploadedDocuments: !clientExists,
+        },
       };
     } catch (error) {
       if (error instanceof HttpException) throw error;
@@ -753,17 +855,20 @@ export class RubPaymentProviderService {
     }
   }
 
-  private async getMultiflowClient(env: MultiflowPaymentEnv, externalId: string) {
+  private async getMultiflowClient(
+    env: MultiflowPaymentEnv,
+    externalId: string,
+  ) {
     const url = `${env.apiUrl.replace(/\/$/, "")}/v1/clients/${encodeURIComponent(externalId)}`;
     try {
       console.info("[rub-payment:multiflow] client lookup request", {
         url,
         clientExternalId: externalId,
       });
-      const response = await axios.get<Record<string, unknown>>(
-        url,
-        { headers: { Authorization: `Bearer ${env.apiKey}` }, timeout: this.getPaymentTimeoutMs() },
-      );
+      const response = await axios.get<Record<string, unknown>>(url, {
+        headers: { Authorization: `Bearer ${env.apiKey}` },
+        timeout: this.getPaymentTimeoutMs(),
+      });
       console.info("[rub-payment:multiflow] client lookup response", {
         status: response.status,
         data: this.sanitizeMultiflowLogValue(response.data),
@@ -846,19 +951,31 @@ export class RubPaymentProviderService {
     }
   }
 
-  async getMultiflowPaymentStatus(paymentId: string): Promise<MultiflowPaymentStatusItem | null> {
+  async getMultiflowPaymentStatus(
+    paymentId: string,
+  ): Promise<MultiflowPaymentStatusItem | null> {
     if (!paymentId) return null;
     const env = this.getMultiflowEnv();
     try {
       const response = await axios.get<Record<string, unknown>>(
         `${env.apiUrl.replace(/\/$/, "")}/v1/orders/${encodeURIComponent(paymentId)}`,
-        { headers: { Authorization: `Bearer ${env.apiKey}` }, timeout: this.getPaymentTimeoutMs() },
+        {
+          headers: { Authorization: `Bearer ${env.apiKey}` },
+          timeout: this.getPaymentTimeoutMs(),
+        },
       );
       const order = this.getObject(response.data, "order") || response.data;
       const id = this.firstString(order, ["id", "global_id", "order_number"]);
-      return { id, providerPaymentId: id, status: this.firstString(order, ["status"]), paymentUrl: this.firstString(response.data, ["payment_url"]), raw: response.data };
+      return {
+        id,
+        providerPaymentId: id,
+        status: this.firstString(order, ["status"]),
+        paymentUrl: this.firstString(response.data, ["payment_url"]),
+        raw: response.data,
+      };
     } catch (error) {
-      if (axios.isAxiosError(error) && error.response?.status === 404) return null;
+      if (axios.isAxiosError(error) && error.response?.status === 404)
+        return null;
       throw error;
     }
   }
@@ -1358,14 +1475,24 @@ export class RubPaymentProviderService {
   }
 
   private getMultiflowEnv(): MultiflowPaymentEnv {
-    const apiUrl = process.env[ENV_KEYS.MULTIFLOW_API_URL]?.trim() || "https://multiflow.cc/api";
-    const test = ["1", "true", "yes", "on"].includes(String(process.env[ENV_KEYS.MULTIFLOW_TEST_MODE] || "").trim().toLowerCase());
-    const apiKey = (test
-      ? process.env[ENV_KEYS.MULTIFLOW_TEST_API_KEY]
-      : process.env[ENV_KEYS.MULTIFLOW_API_KEY])?.trim();
+    const apiUrl =
+      process.env[ENV_KEYS.MULTIFLOW_API_URL]?.trim() ||
+      "https://multiflow.cc/api";
+    const test = ["1", "true", "yes", "on"].includes(
+      String(process.env[ENV_KEYS.MULTIFLOW_TEST_MODE] || "")
+        .trim()
+        .toLowerCase(),
+    );
+    const apiKey = (
+      test
+        ? process.env[ENV_KEYS.MULTIFLOW_TEST_API_KEY]
+        : process.env[ENV_KEYS.MULTIFLOW_API_KEY]
+    )?.trim();
     const pointId = Number(process.env[ENV_KEYS.MULTIFLOW_POINT_ID]?.trim());
     if (!apiKey || !Number.isInteger(pointId) || pointId <= 0) {
-      throw new BadRequestException("MultiFlow payment env is not configured: API key and MULTIFLOW_POINT_ID are required");
+      throw new BadRequestException(
+        "MultiFlow payment env is not configured: API key and MULTIFLOW_POINT_ID are required",
+      );
     }
     return { apiUrl, apiKey, pointId };
   }
