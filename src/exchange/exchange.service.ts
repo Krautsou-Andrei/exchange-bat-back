@@ -517,8 +517,11 @@ export class ExchangeService {
         })
       : null;
 
+    const multiflowKycUserId = isMultiflow
+      ? this.findClientExternalId(updatedPayment.providerPayload)
+      : undefined;
     const multiflowIdentity =
-      isMultiflow && status === STATUS_EXCHANGE.OK
+      isMultiflow && status === STATUS_EXCHANGE.OK && multiflowKycUserId
         ? await this.getMultiflowIdentityForPayment(updatedPayment, payerName)
         : undefined;
 
@@ -529,7 +532,7 @@ export class ExchangeService {
         userIds: [updatedPayment.userId],
         multiflowPayerName: payerName,
         multiflowKycName: multiflowIdentity?.fullName,
-        multiflowKycUserId: multiflowIdentity?.userId,
+        multiflowKycUserId,
         multiflowKycTelegramId: multiflowIdentity?.telegramId || undefined,
         multiflowNamesMatch: multiflowIdentity
           ? this.multiflowNamesMatch(multiflowIdentity.fullName, payerName)

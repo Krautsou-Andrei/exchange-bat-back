@@ -81,20 +81,31 @@ export class NotificationService {
       String(payment.exchange?.fromAmount || payment.fromAmount) +
       " " +
       (payment.exchange?.fromCurrency || payment.fromCurrency);
-    const user = await this.prisma.user.findUnique({
+    const paymentUser = await this.prisma.user.findUnique({
       where: { id: payment.userId },
     });
+    const isMultiflow = payment.provider === "multiflow";
+    const kycUser =
+      isMultiflow && options?.multiflowKycUserId
+        ? await this.prisma.user.findUnique({
+            where: { id: options.multiflowKycUserId },
+          })
+        : null;
+    // A MultiFlow order is created on behalf of the saved KYC client. For a
+    // QR created by an administrator this is intentionally not the admin who
+    // initiated the exchange.
+    const statusUser = kycUser || paymentUser;
     let messageAdmin =
       await this.telegramMessageService.updateAdminMessagePayment(
         amount,
         status,
-        user,
+        statusUser,
       );
 
-    if (status === STATUS_EXCHANGE.OK && payment.exchange && user) {
+    if (status === STATUS_EXCHANGE.OK && payment.exchange && statusUser) {
       const orderNumber = await this.buildShortOrderNumber(
         payment.exchange,
-        user,
+        statusUser,
       );
       const orderLine = await this.telegramMessageService.renderTemplate(
         "PAYMENT_RECEIVED_ADMIN_ORDER",
@@ -103,7 +114,6 @@ export class NotificationService {
       messageAdmin += "\n" + orderLine;
     }
 
-    const isMultiflow = payment.provider === "multiflow";
     if (isMultiflow && status === STATUS_EXCHANGE.OK) {
       messageAdmin +=
         "\n" +
@@ -140,25 +150,19 @@ export class NotificationService {
     }
 
     if (exchangeRoute) {
+      // QR channel messages are status-only. The sole exception is the
+      // dedicated MultiFlow name-mismatch notification below.
+      await this.sendBotExchangeTopic(exchangeRoute, messageAdmin);
+    } else if (statusUser) {
       const keyboard =
         status === STATUS_EXCHANGE.OK || status === STATUS_EXCHANGE.CANCELED
           ? undefined
           : await this.telegramButtonService.adminExchangeActions(
               undefined,
-              payment.userId,
+              statusUser.id,
               "exchange",
             );
-      await this.sendBotExchangeTopic(exchangeRoute, messageAdmin, keyboard);
-    } else if (user) {
-      const keyboard =
-        status === STATUS_EXCHANGE.OK || status === STATUS_EXCHANGE.CANCELED
-          ? undefined
-          : await this.telegramButtonService.adminExchangeActions(
-              undefined,
-              user.id,
-              "exchange",
-            );
-      await this.createUserSupportTopic(user, messageAdmin, keyboard);
+      await this.createUserSupportTopic(statusUser, messageAdmin, keyboard);
     }
 
     if (
@@ -168,7 +172,7 @@ export class NotificationService {
     ) {
       await this.sendMultiflowMismatchNotice({
         payment,
-        user,
+        user: paymentUser,
         exchangeRoute,
         kycName: options.multiflowKycName,
         payerName: options.multiflowPayerName,

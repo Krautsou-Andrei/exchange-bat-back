@@ -10,6 +10,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { PublicRoute } from "src/auth/decorators/public-route.decorator";
+import { ENV_KEYS } from "src/shared/constants/currencies";
 import { RequestWithCurrentUser } from "src/shared/types/requestWithUser";
 import {
   CalculateExchangeDto,
@@ -147,6 +148,16 @@ export class ExchangeController {
           hasTimestamp: Boolean(timestamp),
           hasSignature: Boolean(signatureV2 || legacySignature),
         });
+        if (
+          ["1", "true", "yes", "on"].includes(
+            String(process.env[ENV_KEYS.MULTIFLOW_WEBHOOK_LOG_PAYLOAD] || "")
+              .trim()
+              .toLowerCase(),
+          )
+        ) {
+          // Deliberately excludes headers, which can carry webhook credentials.
+          console.info("[multiflow:webhook] full payload", { body });
+        }
         console.info("[multiflow:webhook] signature", {
           configured: signatureCheck.configured,
           accepted: signatureCheck.accepted,
