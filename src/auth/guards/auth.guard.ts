@@ -75,7 +75,12 @@ export class AuthGuard implements CanActivate {
     }
 
     request["currentUser"] = user;
-    request["role"] = payload.role;
+    request["role"] =
+      "hasSuperAdminAccess" in user &&
+      user.role === ADMIN_ROLES.ADMIN &&
+      user.hasSuperAdminAccess
+        ? ADMIN_ROLES.SUPER_ADMIN
+        : user.role;
 
     return true;
   }

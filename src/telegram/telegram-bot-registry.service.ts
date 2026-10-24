@@ -316,9 +316,7 @@ export class TelegramBotRegistryService
     }
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.P2P_OPEN_ORDERS) {
       bot.command("check", (ctx) => this.checkP2pOpenOrders(config, ctx));
-      bot.hears("Проверить P2P", (ctx) =>
-        this.checkP2pOpenOrders(config, ctx),
-      );
+      bot.hears("Проверить P2P", (ctx) => this.checkP2pOpenOrders(config, ctx));
       bot.hears("Включить/отключить проверку", (ctx) =>
         this.toggleP2pOpenOrders(config, ctx, bot),
       );
@@ -391,25 +389,25 @@ export class TelegramBotRegistryService
                 },
                 { command: "check", description: "Проверить P2P-ордера" },
               ]
-          : config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES
-            ? [
-                {
-                  command: "start",
-                  description: "Регистрация или авторизация",
-                },
-                {
-                  command: "generate",
-                  description: "Сгенерировать список имен",
-                },
-                { command: "cancel", description: "Отменить генерацию" },
-              ]
-            : [
-                {
-                  command: "start",
-                  description: "Регистрация или авторизация",
-                },
-                { command: "posts", description: "Отправить посты" },
-              ],
+            : config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES
+              ? [
+                  {
+                    command: "start",
+                    description: "Регистрация или авторизация",
+                  },
+                  {
+                    command: "generate",
+                    description: "Сгенерировать список имен",
+                  },
+                  { command: "cancel", description: "Отменить генерацию" },
+                ]
+              : [
+                  {
+                    command: "start",
+                    description: "Регистрация или авторизация",
+                  },
+                  { command: "posts", description: "Отправить посты" },
+                ],
     );
     await this.p2pOrdersBot.start(config, bot);
     void bot.launch().catch((error) => {
@@ -454,17 +452,20 @@ export class TelegramBotRegistryService
   private async getConfiguredBotAccess(config: TelegramBot, ctx: Context) {
     if (!ctx.from) return null;
     const telegramId = String(ctx.from.id);
+    const admin = await this.prisma.admin.findUnique({
+      where: { telegramId },
+      select: { id: true, role: true, hasSuperAdminAccess: true },
+    });
     const role = await this.auth.getAdminRoleByTelegramId(telegramId);
-    if (role === ADMIN_ROLES.SUPER_ADMIN) {
-      return { role, isSuperAdmin: true };
+    const isSuperAdmin =
+      role === ADMIN_ROLES.SUPER_ADMIN ||
+      Boolean(admin?.hasSuperAdminAccess && admin.role === ADMIN_ROLES.ADMIN);
+    if (isSuperAdmin) {
+      return { role: ADMIN_ROLES.SUPER_ADMIN, isSuperAdmin: true };
     }
     if (role !== ADMIN_ROLES.ADMIN && role !== ADMIN_ROLES.OPERATOR) {
       return null;
     }
-    const admin = await this.prisma.admin.findUnique({
-      where: { telegramId },
-      select: { id: true, role: true },
-    });
     if (!admin || !config.allowedAdminIds.includes(admin.id)) {
       return null;
     }
@@ -588,10 +589,7 @@ export class TelegramBotRegistryService
     }
 
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.P2P_OPEN_ORDERS) {
-      rows.push([
-        "Проверить P2P",
-        "Включить/отключить проверку",
-      ]);
+      rows.push(["Проверить P2P", "Включить/отключить проверку"]);
       rows.push(["Интервал P2P", "Таймер P2P-ордера"]);
     }
 
@@ -767,8 +765,7 @@ export class TelegramBotRegistryService
   private clean<T extends Partial<CreateTelegramBotDto>>(dto: T) {
     // p2pNotificationSettings is stored inside TelegramBot.channelConfigs,
     // not as a standalone Prisma column.
-    const { p2pNotificationSettings, ...baseDto } =
-      dto;
+    const { p2pNotificationSettings, ...baseDto } = dto;
     const normalizedChannels = baseDto.channelConfigs
       ? this.normalizeChannelConfigs(baseDto.channelConfigs)
       : undefined;
@@ -782,12 +779,8 @@ export class TelegramBotRegistryService
       ...(baseDto.botUsername
         ? { botUsername: baseDto.botUsername.replace(/^@/, "") }
         : {}),
-      ...(baseDto.appUrl
-        ? { appUrl: baseDto.appUrl.replace(/\/$/, "") }
-        : {}),
-      ...(baseDto.channelConfigs
-        ? { channelConfigs: normalizedChannels }
-        : {}),
+      ...(baseDto.appUrl ? { appUrl: baseDto.appUrl.replace(/\/$/, "") } : {}),
+      ...(baseDto.channelConfigs ? { channelConfigs: normalizedChannels } : {}),
       ...(p2pNotificationSettings !== undefined
         ? {
             channelConfigs: {

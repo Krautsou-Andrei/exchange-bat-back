@@ -92,7 +92,7 @@ export class AuthService {
 
     const admin = await this.findAdminByTelegramId(telegramId);
 
-    return admin?.role || null;
+    return admin ? this.getEffectiveAdminRole(admin) : null;
   }
 
   async canAccessAdminByTelegramId(telegramId?: string) {
@@ -422,7 +422,7 @@ export class AuthService {
     const { password, ...adminWithoutPassword } = admin;
     return this.buildAuthResponse(adminWithoutPassword, {
       id: admin.id,
-      role: admin.role,
+      role: this.getEffectiveAdminRole(admin),
     });
   }
 
@@ -456,7 +456,7 @@ export class AuthService {
 
     return this.buildAuthResponse(adminWithoutPassword, {
       id: admin.id,
-      role: admin.role,
+      role: this.getEffectiveAdminRole(admin),
     });
   }
 
@@ -752,11 +752,14 @@ export class AuthService {
 
     return this.buildAuthResponse(adminWithoutPassword, {
       id: admin.id,
-      role: admin.role,
+      role: this.getEffectiveAdminRole(admin),
     });
   }
 
-  async getUserById(id: string, role: ROLE): Promise<User> {
+  async getUserById(
+    id: string,
+    role: ROLE,
+  ): Promise<User | Omit<Admin, "password">> {
     let user;
     if (role === ROLE.USER) {
       user = await this.userService.getUserById(id);
@@ -769,7 +772,22 @@ export class AuthService {
       throw new NotFoundException("Пользователь не найден");
     }
 
+    if (role !== ROLE.USER) {
+      return {
+        ...user,
+        role: this.getEffectiveAdminRole(user),
+      };
+    }
+
     return user;
+  }
+
+  private getEffectiveAdminRole(
+    admin: Pick<Admin, "role" | "hasSuperAdminAccess">,
+  ) {
+    return admin.role === ADMIN_ROLES.ADMIN && admin.hasSuperAdminAccess
+      ? ADMIN_ROLES.SUPER_ADMIN
+      : admin.role;
   }
 
   private optionalString(value: unknown) {

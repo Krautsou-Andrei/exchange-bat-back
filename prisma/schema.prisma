@@ -7,12 +7,13 @@ datasource db {
 }
 
 model Admin {
-  id         String      @id @default(uuid())
-  username   String      @unique
-  password   String
-  telegramId String?     @unique
-  phone      String?
-  role       ADMIN_ROLES @default(ADMIN)
+  id                  String      @id @default(uuid())
+  username            String      @unique
+  password            String
+  telegramId          String?     @unique
+  phone               String?
+  role                ADMIN_ROLES @default(ADMIN)
+  hasSuperAdminAccess Boolean     @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -42,19 +43,19 @@ model TelegramBot {
 }
 
 model QrBotStaff {
-  id               String            @id @default(cuid())
-  botId            String
-  role             QR_BOT_STAFF_ROLE
-  telegramId       String
+  id                 String            @id @default(cuid())
+  botId              String
+  role               QR_BOT_STAFF_ROLE
+  telegramId         String
   notificationChatId String?
-  username         String?
-  name             String?
-  minRatePercent   Float             @default(0)
-  hasAccess        Boolean           @default(true)
-  createdByAdminId String?
-  parentStaffId    String?
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
+  username           String?
+  name               String?
+  minRatePercent     Float             @default(0)
+  hasAccess          Boolean           @default(true)
+  createdByAdminId   String?
+  parentStaffId      String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
 
   bot       TelegramBot  @relation(fields: [botId], references: [id], onDelete: Cascade)
   parent    QrBotStaff?  @relation("QrBotStaffTree", fields: [parentStaffId], references: [id], onDelete: Cascade)
@@ -134,7 +135,7 @@ model ExternalPaymentService {
   rubPaymentProvider      String                        @default("CBR")
   rubPaymentCostPercent   Float                         @default(0)
   rubPaymentMarginPercent Float                         @default(0)
-  multiflowKycUserId     String?
+  multiflowKycUserId      String?
   isActive                Boolean                       @default(true)
   createdAt               DateTime                      @default(now())
   updatedAt               DateTime                      @updatedAt

@@ -333,10 +333,12 @@ export class TelegramQrBotService {
     const admin = role
       ? await this.prisma.admin.findUnique({
           where: { telegramId },
-          select: { id: true, role: true },
+          select: { id: true, role: true, hasSuperAdminAccess: true },
         })
       : null;
-    const isSuperAdmin = role === ADMIN_ROLES.SUPER_ADMIN;
+    const isSuperAdmin =
+      role === ADMIN_ROLES.SUPER_ADMIN ||
+      Boolean(admin?.hasSuperAdminAccess && admin.role === ADMIN_ROLES.ADMIN);
     const isConfiguredAdmin =
       Boolean(admin) &&
       (role === ADMIN_ROLES.ADMIN || role === ADMIN_ROLES.OPERATOR) &&

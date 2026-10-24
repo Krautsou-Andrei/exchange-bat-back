@@ -1,0 +1,2 @@
+ALTER TABLE "Admin"
+ADD COLUMN "hasSuperAdminAccess" BOOLEAN NOT NULL DEFAULT false;

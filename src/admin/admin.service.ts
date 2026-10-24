@@ -143,13 +143,16 @@ export class AdminService {
     }
 
     const password = await argon2.hash(dto.password);
+    const role = dto.role || ADMIN_ROLES.ADMIN;
+    this.assertSuperAdminAccessCanBeAssigned(role, dto.hasSuperAdminAccess);
     const admin = await this.prisma.admin.create({
       data: {
         username: dto.username,
         password,
         telegramId: dto.telegramId,
         phone: dto.phone || undefined,
-        role: dto.role || ADMIN_ROLES.ADMIN,
+        role,
+        hasSuperAdminAccess: dto.hasSuperAdminAccess === true,
       },
     });
 
@@ -165,6 +168,11 @@ export class AdminService {
       throw new NotFoundException("Admin not found");
     }
 
+    const role = dto.role || admin.role;
+    const hasSuperAdminAccess =
+      dto.hasSuperAdminAccess ?? admin.hasSuperAdminAccess;
+    this.assertSuperAdminAccessCanBeAssigned(role, hasSuperAdminAccess);
+
     const updatedAdmin = await this.prisma.admin.update({
       where: { id: adminId },
       data: {
@@ -175,6 +183,9 @@ export class AdminService {
           : {}),
         ...(dto.phone !== undefined ? { phone: dto.phone || null } : {}),
         ...(dto.role ? { role: dto.role } : {}),
+        ...(dto.hasSuperAdminAccess !== undefined
+          ? { hasSuperAdminAccess }
+          : {}),
       },
     });
 
@@ -1629,7 +1640,9 @@ export class AdminService {
   }
 
   private normalizeRubPaymentProvider(value: string | null | undefined) {
-    const normalized = String(value || "").trim().toUpperCase();
+    const normalized = String(value || "")
+      .trim()
+      .toUpperCase();
 
     if (normalized === "ARBIPAY") return "ARBIPAY";
     if (normalized === "TWO_CAN" || normalized === "2CAN") return "TWO_CAN";
@@ -1785,5 +1798,16 @@ export class AdminService {
     const { password, ...adminWithoutPassword } = admin;
 
     return adminWithoutPassword;
+  }
+
+  private assertSuperAdminAccessCanBeAssigned(
+    role: ADMIN_ROLES,
+    hasSuperAdminAccess?: boolean,
+  ) {
+    if (hasSuperAdminAccess && role !== ADMIN_ROLES.ADMIN) {
+      throw new BadRequestException(
+        "Полные права супер-админа можно назначить только администратору",
+      );
+    }
   }
 }

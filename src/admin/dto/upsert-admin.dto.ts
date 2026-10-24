@@ -1,5 +1,11 @@
 import { ADMIN_ROLES } from "@prisma/client";
-import { IsEnum, IsOptional, IsString, MinLength } from "class-validator";
+import {
+  IsBoolean,
+  IsEnum,
+  IsOptional,
+  IsString,
+  MinLength,
+} from "class-validator";
 
 export class CreateAdminDto {
   @IsString()
@@ -23,6 +29,10 @@ export class CreateAdminDto {
   @IsOptional()
   @IsEnum(ADMIN_ROLES)
   role?: ADMIN_ROLES;
+
+  @IsOptional()
+  @IsBoolean()
+  hasSuperAdminAccess?: boolean;
 }
 
 export class UpdateAdminDto {
@@ -46,4 +56,8 @@ export class UpdateAdminDto {
   @IsOptional()
   @IsEnum(ADMIN_ROLES)
   role?: ADMIN_ROLES;
+
+  @IsOptional()
+  @IsBoolean()
+  hasSuperAdminAccess?: boolean;
 }

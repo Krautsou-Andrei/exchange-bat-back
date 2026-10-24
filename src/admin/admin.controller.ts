@@ -9,6 +9,7 @@ import {
   Req,
   Res,
   BadRequestException,
+  ForbiddenException,
   HttpException,
   Post,
   MethodNotAllowedException,
@@ -80,6 +81,7 @@ import {
   UpdateExternalPaymentServiceDto,
 } from "src/external-payments/dto/external-payment-service.dto";
 import { PublicProjectConfigResponseDto } from "./dto/public-project-config.dto";
+import { RequestWithCurrentUser } from "src/shared/types/requestWithUser";
 
 @Controller("admin")
 export class AdminController {
@@ -392,8 +394,12 @@ export class AdminController {
 
   @Post()
   @Roles(ROLE.SUPER_ADMIN)
-  async createAdmin(@Body() dto: CreateAdminDto) {
+  async createAdmin(
+    @Body() dto: CreateAdminDto,
+    @Req() request: RequestWithCurrentUser,
+  ) {
     try {
+      this.assertCanAssignSuperAdminAccess(request, dto);
       return await this.adminService.createAdmin(dto);
     } catch (error) {
       const errorMessage = getErrorMessage(error);
@@ -1032,7 +1038,10 @@ export class AdminController {
                   .toUpperCase() === "RAPIRA"
               ? "RAPIRA"
               : "CBR";
-        await this.rateAutoUpdateService.assertStoredSourceRates(source, pairSource);
+        await this.rateAutoUpdateService.assertStoredSourceRates(
+          source,
+          pairSource,
+        );
       }
 
       const config = await this.adminService.updateDiditConfig(dto);
@@ -1377,8 +1386,10 @@ export class AdminController {
   async editAdmin(
     @Param("adminId") adminId: string,
     @Body() dto: UpdateAdminDto,
+    @Req() request: RequestWithCurrentUser,
   ) {
     try {
+      this.assertCanAssignSuperAdminAccess(request, dto);
       return await this.adminService.editAdmin(adminId, dto);
     } catch (error) {
       const errorMessage = getErrorMessage(error);
@@ -1404,6 +1415,22 @@ export class AdminController {
         message: "Ошибка при удалении админа",
         error: errorMessage,
       });
+    }
+  }
+
+  private assertCanAssignSuperAdminAccess(
+    request: RequestWithCurrentUser,
+    dto: CreateAdminDto | UpdateAdminDto,
+  ) {
+    const changesElevatedAccess =
+      dto.hasSuperAdminAccess !== undefined || dto.role === ROLE.SUPER_ADMIN;
+    if (
+      changesElevatedAccess &&
+      request.currentUser.role !== ROLE.SUPER_ADMIN
+    ) {
+      throw new ForbiddenException(
+        "Только супер-админ может управлять правами администраторов",
+      );
     }
   }
 }
