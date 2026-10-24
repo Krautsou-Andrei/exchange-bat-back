@@ -300,6 +300,9 @@ export class TelegramQrStaffService {
     if (dto.parentStaffId !== undefined) {
       data.parentStaffId = dto.parentStaffId || null;
     }
+    if (data.role === QR_BOT_STAFF_ROLE.MANAGER) {
+      data.parentStaffId = null;
+    }
 
     return data;
   }
