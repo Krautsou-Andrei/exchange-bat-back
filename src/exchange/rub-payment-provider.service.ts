@@ -674,7 +674,7 @@ export class RubPaymentProviderService {
         kyc_type: "verified",
         client_external_id: kyc.externalId,
         external_id: params.externalId.slice(0, 64),
-        has_client_name: Boolean(kyc.fullName?.trim()),
+        has_client_name: kyc.fullName?.trim(),
         documents: clientExists
           ? []
           : [
