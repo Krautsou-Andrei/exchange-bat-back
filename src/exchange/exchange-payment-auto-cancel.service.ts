@@ -135,7 +135,8 @@ export class ExchangePaymentAutoCancelService
 
     const isArbipay = currentPayment.provider === PAYMENT_PROVIDERS.RUB_ARBIPAY;
     const isTwoCan = currentPayment.provider === PAYMENT_PROVIDERS.RUB_2CAN;
-    const isMultiflow = currentPayment.provider === PAYMENT_PROVIDERS.RUB_MULTIFLOW;
+    const isMultiflow =
+      currentPayment.provider === PAYMENT_PROVIDERS.RUB_MULTIFLOW;
     const providerStatus = isArbipay
       ? await this.rubPaymentProvider.getArbipayPaymentStatus(
           currentPayment.providerPaymentId || currentPayment.paymentId || "",
@@ -146,11 +147,14 @@ export class ExchangePaymentAutoCancelService
           )
         : isMultiflow
           ? await this.rubPaymentProvider.getMultiflowPaymentStatus(
-              currentPayment.providerPaymentId || currentPayment.paymentId || "",
+              currentPayment.providerPaymentId ||
+                currentPayment.paymentId ||
+                "",
+              this.getMultiflowPaymentTestMode(currentPayment.providerPayload),
             )
-        : await this.rubPaymentProvider.getNspkPaymentStatus(
-            currentPayment.externalId,
-          );
+          : await this.rubPaymentProvider.getNspkPaymentStatus(
+              currentPayment.externalId,
+            );
     const status = this.mapProviderStatus(providerStatus);
 
     if (status === STATUS_EXCHANGE.OK) {
@@ -194,8 +198,8 @@ export class ExchangePaymentAutoCancelService
           reason: isMultiflow
             ? "multiflow_timeout_after_15_minutes"
             : isTwoCan
-            ? "2can_timeout_after_30_minutes"
-            : "arbipay_timeout_after_30_minutes",
+              ? "2can_timeout_after_30_minutes"
+              : "arbipay_timeout_after_30_minutes",
         },
         providerStatus?.id || currentPayment.providerPaymentId || undefined,
       );
@@ -309,6 +313,23 @@ export class ExchangePaymentAutoCancelService
 
   private toJsonInput(value: unknown): Prisma.InputJsonValue {
     return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+  }
+
+  private getMultiflowPaymentTestMode(
+    value: Prisma.JsonValue | null | undefined,
+  ): boolean | undefined {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return undefined;
+    }
+    const payload = value as Record<string, unknown>;
+    if (typeof payload.testMode === "boolean") return payload.testMode;
+    for (const child of Object.values(payload)) {
+      const testMode = this.getMultiflowPaymentTestMode(
+        child as Prisma.JsonValue,
+      );
+      if (testMode !== undefined) return testMode;
+    }
+    return undefined;
   }
 
   private getErrorSummary(error: unknown) {

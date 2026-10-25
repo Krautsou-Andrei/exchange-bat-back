@@ -433,12 +433,43 @@ export class ExchangeService {
     }
 
     const isMultiflow = payment.provider === PAYMENT_PROVIDERS.RUB_MULTIFLOW;
-    const payerName = isMultiflow
+    let payerName = isMultiflow
       ? this.firstStringFromSources(
           [order, payload],
           ["payer_info.name", "payerName", "payer_name"],
         )
       : undefined;
+    let multiflowOrderPayload: Record<string, unknown> | undefined;
+
+    if (isMultiflow && status === STATUS_EXCHANGE.OK) {
+      try {
+        const orderStatus =
+          await this.rubPaymentProvider.getMultiflowPaymentStatus(
+            payment.providerPaymentId || payment.paymentId || lookupId,
+            this.getMultiflowPaymentTestMode(payment.providerPayload),
+          );
+        multiflowOrderPayload = orderStatus?.raw;
+        const fetchedOrder = multiflowOrderPayload
+          ? this.getObject(multiflowOrderPayload, "order") ||
+            multiflowOrderPayload
+          : undefined;
+        payerName =
+          this.firstStringFromSources(
+            [fetchedOrder],
+            ["payer_info.name", "payerName", "payer_name"],
+          ) || payerName;
+        console.info("[multiflow:webhook] order fetched after paid webhook", {
+          paymentId: payment.id,
+          orderFound: Boolean(multiflowOrderPayload),
+          payerNamePresent: Boolean(payerName),
+        });
+      } catch (error) {
+        console.error("[multiflow:webhook] order lookup failed", {
+          paymentId: payment.id,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
     if (isMultiflow) {
       console.info("[multiflow:webhook] received", {
         event,
@@ -467,7 +498,11 @@ export class ExchangeService {
     );
     const paymentUpdateData = {
       statusPayment: status,
-      callbackPayload: this.toJsonInput(body),
+      callbackPayload: this.toJsonInput(
+        multiflowOrderPayload
+          ? { webhook: body, orderLookup: multiflowOrderPayload }
+          : body,
+      ),
       ...(providerPaymentId
         ? { paymentId: providerPaymentId, providerPaymentId }
         : {}),
@@ -484,7 +519,11 @@ export class ExchangeService {
       const updatedPayment = await this.prisma.payment.update({
         where: { id: payment.id },
         data: {
-          callbackPayload: this.toJsonInput(body),
+          callbackPayload: this.toJsonInput(
+            multiflowOrderPayload
+              ? { webhook: body, orderLookup: multiflowOrderPayload }
+              : body,
+          ),
           ...(providerPaymentId
             ? { paymentId: providerPaymentId, providerPaymentId }
             : {}),
@@ -899,6 +938,7 @@ export class ExchangeService {
           : payment.provider === PAYMENT_PROVIDERS.RUB_MULTIFLOW
             ? await this.rubPaymentProvider.getMultiflowPaymentStatus(
                 payment.providerPaymentId || payment.paymentId || "",
+                this.getMultiflowPaymentTestMode(payment.providerPayload),
               )
             : await this.rubPaymentProvider.getNspkPaymentStatus(
                 payment.externalId,
@@ -1080,6 +1120,21 @@ export class ExchangeService {
     const cookie = (payload as Record<string, unknown>).__setCookie;
 
     return typeof cookie === "string" && cookie.trim() ? cookie : undefined;
+  }
+
+  private getMultiflowPaymentTestMode(
+    value: Prisma.JsonValue | null | undefined,
+  ): boolean | undefined {
+    const payload = this.asObject(value);
+    if (!payload) return undefined;
+    if (typeof payload.testMode === "boolean") return payload.testMode;
+    for (const child of Object.values(payload)) {
+      const testMode = this.getMultiflowPaymentTestMode(
+        child as Prisma.JsonValue,
+      );
+      if (testMode !== undefined) return testMode;
+    }
+    return undefined;
   }
 
   private async assertExchangeMinAmount(dto: CreateExchangeDto) {
@@ -1946,6 +2001,12 @@ export class ExchangeService {
       if (found) return found;
     }
     return undefined;
+  }
+
+  private asObject(value: unknown): Record<string, unknown> | undefined {
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
   }
 
   private multiflowNamesMatch(kycName?: string, payerName?: string) {

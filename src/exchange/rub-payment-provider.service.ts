@@ -78,7 +78,12 @@ type TwoCanPaymentEnv = {
   returnUrl: string;
   test: boolean;
 };
-type MultiflowPaymentEnv = { apiUrl: string; apiKey: string; pointId: number };
+type MultiflowPaymentEnv = {
+  apiUrl: string;
+  apiKey: string;
+  pointId: number;
+  test: boolean;
+};
 
 type RubPaymentProviderResponse = {
   provider: string;
@@ -272,7 +277,7 @@ export class RubPaymentProviderService {
    * Checks only local credentials and configuration. It never makes a
    * payment-provider request, so it is safe to call before a provider switch.
    */
-  validateConfiguration(provider: RubPaymentProvider) {
+  async validateConfiguration(provider: RubPaymentProvider) {
     if (provider === "ARBIPAY") {
       const env = this.getArbipayEnv();
 
@@ -294,7 +299,7 @@ export class RubPaymentProviderService {
     if (provider === "TWO_CAN") {
       this.getTwoCanEnv();
     }
-    if (provider === "MULTIFLOW") this.getMultiflowEnv();
+    if (provider === "MULTIFLOW") await this.getMultiflowEnv();
   }
 
   async resolveRubPaymentProvider(
@@ -720,7 +725,7 @@ export class RubPaymentProviderService {
   private async createMultiflowPayment(
     params: CreateRubPaymentParams,
   ): Promise<RubPaymentProviderResponse> {
-    const env = this.getMultiflowEnv();
+    const env = await this.getMultiflowEnv();
     const kyc = params.multiflowKyc;
     if (!kyc) {
       throw new BadRequestException(
@@ -836,6 +841,7 @@ export class RubPaymentProviderService {
           create: response.data,
           clientExternalId: kyc.externalId,
           uploadedDocuments: !clientExists,
+          testMode: env.test,
         },
       };
     } catch (error) {
@@ -953,9 +959,10 @@ export class RubPaymentProviderService {
 
   async getMultiflowPaymentStatus(
     paymentId: string,
+    testMode?: boolean,
   ): Promise<MultiflowPaymentStatusItem | null> {
     if (!paymentId) return null;
-    const env = this.getMultiflowEnv();
+    const env = await this.getMultiflowEnv(testMode);
     try {
       const response = await axios.get<Record<string, unknown>>(
         `${env.apiUrl.replace(/\/$/, "")}/v1/orders/${encodeURIComponent(paymentId)}`,
@@ -965,6 +972,11 @@ export class RubPaymentProviderService {
         },
       );
       const order = this.getObject(response.data, "order") || response.data;
+      console.info("[rub-payment:multiflow] get order response", {
+        paymentId,
+        status: response.status,
+        data: response.data,
+      });
       const id = this.firstString(order, ["id", "global_id", "order_number"]);
       return {
         id,
@@ -1474,27 +1486,40 @@ export class RubPaymentProviderService {
     return { apiUrl, shopId, secretKey, callbackUrl, returnUrl, test };
   }
 
-  private getMultiflowEnv(): MultiflowPaymentEnv {
+  private async getMultiflowEnv(
+    testMode?: boolean,
+  ): Promise<MultiflowPaymentEnv> {
     const apiUrl =
       process.env[ENV_KEYS.MULTIFLOW_API_URL]?.trim() ||
       "https://multiflow.cc/api";
-    const test = ["1", "true", "yes", "on"].includes(
+    const envTestMode = ["1", "true", "yes", "on"].includes(
       String(process.env[ENV_KEYS.MULTIFLOW_TEST_MODE] || "")
         .trim()
         .toLowerCase(),
     );
+    const config = await this.prisma.diditConfig
+      .findUnique({
+        where: { id: "default" },
+        select: { multiflowTestMode: true },
+      })
+      .catch(() => null);
+    const test = testMode ?? config?.multiflowTestMode ?? envTestMode;
     const apiKey = (
       test
         ? process.env[ENV_KEYS.MULTIFLOW_TEST_API_KEY]
         : process.env[ENV_KEYS.MULTIFLOW_API_KEY]
     )?.trim();
-    const pointId = Number(process.env[ENV_KEYS.MULTIFLOW_POINT_ID]?.trim());
+    const pointIdKey =
+      test && process.env[ENV_KEYS.MULTIFLOW_TEST_POINT_ID]?.trim()
+        ? ENV_KEYS.MULTIFLOW_TEST_POINT_ID
+        : ENV_KEYS.MULTIFLOW_POINT_ID;
+    const pointId = Number(process.env[pointIdKey]?.trim());
     if (!apiKey || !Number.isInteger(pointId) || pointId <= 0) {
       throw new BadRequestException(
-        "MultiFlow payment env is not configured: API key and MULTIFLOW_POINT_ID are required",
+        `MultiFlow payment env is not configured: API key and ${pointIdKey} are required`,
       );
     }
-    return { apiUrl, apiKey, pointId };
+    return { apiUrl, apiKey, pointId, test };
   }
 
   private getTwoCanCallbackUrl() {

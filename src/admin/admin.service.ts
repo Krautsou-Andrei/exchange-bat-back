@@ -933,6 +933,7 @@ export class AdminService {
     rubUsdtRateSource?: string | null;
     rubUsdtPairRateSource?: string | null;
     rubPaymentProvider?: string | null;
+    multiflowTestMode?: boolean | string | null;
     cbrCostMarkupPercent?: number | string | null;
     rapiraCostMarkupPercent?: number | string | null;
     cbrMarginPercent?: number | string | null;
@@ -1060,6 +1061,10 @@ export class AdminService {
     const rubPaymentProvider = hasRubPaymentProvider
       ? this.normalizeRubPaymentProvider(dto.rubPaymentProvider)
       : "CBR";
+    const hasMultiflowTestMode = dto.multiflowTestMode !== undefined;
+    const multiflowTestMode = hasMultiflowTestMode
+      ? this.normalizeBoolean(dto.multiflowTestMode, false)
+      : false;
     const hasCbrCostMarkupPercent = dto.cbrCostMarkupPercent !== undefined;
     const cbrCostMarkupPercent = hasCbrCostMarkupPercent
       ? this.normalizePercent(dto.cbrCostMarkupPercent, 5)
@@ -1167,6 +1172,7 @@ export class AdminService {
         rubUsdtRateSource,
         rubUsdtPairRateSource,
         rubPaymentProvider,
+        multiflowTestMode,
         cbrCostMarkupPercent,
         rapiraCostMarkupPercent,
         cbrMarginPercent,
@@ -1259,6 +1265,7 @@ export class AdminService {
         ...(hasRubUsdtRateSource ? { rubUsdtRateSource } : {}),
         ...(hasRubUsdtPairRateSource ? { rubUsdtPairRateSource } : {}),
         ...(hasRubPaymentProvider ? { rubPaymentProvider } : {}),
+        ...(hasMultiflowTestMode ? { multiflowTestMode } : {}),
         ...(hasCbrCostMarkupPercent ? { cbrCostMarkupPercent } : {}),
         ...(hasRapiraCostMarkupPercent ? { rapiraCostMarkupPercent } : {}),
         ...(hasCbrMarginPercent ? { cbrMarginPercent } : {}),
@@ -1411,6 +1418,7 @@ export class AdminService {
       rubUsdtRateSource: config?.rubUsdtRateSource || "CBR",
       rubUsdtPairRateSource: config?.rubUsdtPairRateSource || "CBR",
       rubPaymentProvider: config?.rubPaymentProvider || "CBR",
+      multiflowTestMode: config?.multiflowTestMode ?? false,
       cbrCostMarkupPercent: config?.cbrCostMarkupPercent ?? 5,
       rapiraCostMarkupPercent: config?.rapiraCostMarkupPercent ?? 3,
       cbrMarginPercent: config?.cbrMarginPercent ?? 2,

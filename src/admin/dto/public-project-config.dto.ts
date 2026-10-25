@@ -106,8 +106,18 @@ export class PublicProjectConfigResponseDto {
   @ApiProperty({ example: "CBR", enum: ["CBR", "RAPIRA"] })
   rubUsdtPairRateSource!: string;
 
-  @ApiProperty({ example: "CBR", enum: ["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW"] })
+  @ApiProperty({
+    example: "CBR",
+    enum: ["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW"],
+  })
   rubPaymentProvider!: string;
+
+  @ApiProperty({
+    example: false,
+    description:
+      "Использовать тестовый API-ключ MultiFlow для новых QR-платежей.",
+  })
+  multiflowTestMode!: boolean;
 
   @ApiProperty({ example: 5 })
   cbrCostMarkupPercent!: number;

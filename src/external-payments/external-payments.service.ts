@@ -82,7 +82,7 @@ export class ExternalPaymentsService {
     // Reject an unavailable ARBIPAY before changing the global setting or
     // active services. Existing providers retain their legacy configuration.
     if (normalized === "ARBIPAY" || normalized === "TWO_CAN" || normalized === "MULTIFLOW") {
-      this.rubPaymentProvider.validateConfiguration(normalized);
+      await this.rubPaymentProvider.validateConfiguration(normalized);
     }
 
     await this.prisma.diditConfig.upsert({

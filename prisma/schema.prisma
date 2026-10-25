@@ -336,6 +336,7 @@ model DiditConfig {
   rubUsdtRateSource                    String   @default("CBR")
   rubUsdtPairRateSource                String   @default("CBR")
   rubPaymentProvider                   String   @default("CBR")
+  multiflowTestMode                    Boolean  @default(false)
   cbrCostMarkupPercent                 Float    @default(5)
   rapiraCostMarkupPercent              Float    @default(3)
   cbrMarginPercent                     Float    @default(2)
