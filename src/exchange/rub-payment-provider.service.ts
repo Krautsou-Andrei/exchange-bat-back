@@ -972,11 +972,12 @@ export class RubPaymentProviderService {
         },
       );
       const order = this.getObject(response.data, "order") || response.data;
-      console.info("[rub-payment:multiflow] get order response", {
-        paymentId,
-        status: response.status,
-        data: response.data,
-      });
+      console.group("[rub-payment:multiflow] GET /v1/orders/{id} response");
+      console.dir(
+        { paymentId, status: response.status, data: response.data },
+        { depth: null, colors: true },
+      );
+      console.groupEnd();
       const id = this.firstString(order, ["id", "global_id", "order_number"]);
       return {
         id,

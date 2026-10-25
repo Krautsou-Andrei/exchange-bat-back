@@ -212,8 +212,8 @@ export class DiditVerificationService {
         livenessCheckCount: Array.isArray(payload.liveness_checks)
           ? payload.liveness_checks.length
           : 0,
-        hasFullName: profile.fullName,
-        hasPhone: profile.phone || user.phone,
+        hasFullName: Boolean(profile.fullName),
+        hasPhone: Boolean(profile.phone || user.phone),
         media: media.map((item) => ({
           label: item.label,
           filename: item.filename,
@@ -1457,7 +1457,6 @@ export class DiditVerificationService {
   }
 
   private extractKycMedia(payload: Record<string, unknown>): DiditMediaFile[] {
-    console.log("payload didit", payload);
     const files: DiditMediaFile[] = [];
     const used = new Set<string>();
     const firstId = this.firstObjectFromArray(payload["id_verifications"]);
