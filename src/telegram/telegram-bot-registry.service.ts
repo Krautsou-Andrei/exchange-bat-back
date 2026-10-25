@@ -194,10 +194,6 @@ export class TelegramBotRegistryService
       bot.hears("Верификация", (ctx) =>
         this.qrBot.beginVerification(config, ctx),
       );
-      bot.action("multiflow:verification", async (ctx) => {
-        await this.qrBot.answerCallbackQuerySafe(ctx);
-        await this.qrBot.beginVerification(config, ctx);
-      });
       bot.command("manager", (ctx) =>
         this.qrBot.beginCreateManager(config, ctx),
       );

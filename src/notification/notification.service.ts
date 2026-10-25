@@ -73,8 +73,6 @@ export class NotificationService {
       multiflowPayerName?: string;
       multiflowKycName?: string;
       multiflowKycUserId?: string;
-      multiflowKycTelegramId?: string | null;
-      multiflowNamesMatch?: boolean;
     },
   ) {
     const amount =
@@ -150,8 +148,7 @@ export class NotificationService {
     }
 
     if (exchangeRoute) {
-      // QR channel messages are status-only. The sole exception is the
-      // dedicated MultiFlow name-mismatch notification below.
+      // QR channel messages contain only the payment status.
       await this.sendBotExchangeTopic(exchangeRoute, messageAdmin);
     } else if (statusUser) {
       const keyboard =
@@ -163,87 +160,6 @@ export class NotificationService {
               "exchange",
             );
       await this.createUserSupportTopic(statusUser, messageAdmin, keyboard);
-    }
-
-    if (
-      isMultiflow &&
-      status === STATUS_EXCHANGE.OK &&
-      options?.multiflowNamesMatch === false
-    ) {
-      await this.sendMultiflowMismatchNotice({
-        payment,
-        user: paymentUser,
-        exchangeRoute,
-        kycName: options.multiflowKycName,
-        payerName: options.multiflowPayerName,
-        kycUserId: options.multiflowKycUserId,
-        kycTelegramId: options.multiflowKycTelegramId,
-      });
-    }
-  }
-
-  private async sendMultiflowMismatchNotice(input: {
-    payment: Payment & { exchange: Exchange | null };
-    user: User | null;
-    exchangeRoute: Awaited<
-      ReturnType<NotificationService["getBotExchangeRoute"]>
-    >;
-    kycName?: string;
-    payerName?: string;
-    kycUserId?: string;
-    kycTelegramId?: string | null;
-  }) {
-    const mismatch = await this.telegramMessageService.renderTemplate(
-      "MULTIFLOW_PAYER_MISMATCH",
-      {
-        kycFullName: this.escapeTelegramHtml(input.kycName || "не получено"),
-        payerFullName: this.escapeTelegramHtml(
-          input.payerName || "не передано MultiFlow",
-        ),
-      },
-    );
-    const support = await this.prisma.diditConfig
-      .findUnique({
-        where: { id: "default" },
-        select: { supportContactUsername: true },
-      })
-      .catch(() => null);
-    const supportName = (support?.supportContactUsername || "usdbkk")
-      .replace(/^@/, "")
-      .replace(/^https?:\/\/t\.me\//i, "");
-    if (input.exchangeRoute) {
-      await this.sendBotExchangeTopic(input.exchangeRoute, mismatch, [
-        [{ text: "Верификация", callback_data: "multiflow:verification" }],
-      ]);
-    } else {
-      if (input.user) {
-        await this.createUserSupportTopic(input.user, mismatch);
-      }
-      if (input.user?.telegramId) {
-        const userMessage = await this.telegramMessageService.renderTemplate(
-          "MULTIFLOW_PAYER_MISMATCH_USER",
-          {
-            kycFullName: this.escapeTelegramHtml(
-              input.kycName || "не получено",
-            ),
-            payerFullName: this.escapeTelegramHtml(
-              input.payerName || "не передано MultiFlow",
-            ),
-          },
-        );
-        await this.telegram.sendMessageUser(
-          input.user.telegramId,
-          userMessage,
-          [
-            [
-              {
-                text: "Связаться с оператором",
-                url: `https://t.me/${supportName}`,
-              },
-            ],
-          ],
-        );
-      }
     }
   }
 

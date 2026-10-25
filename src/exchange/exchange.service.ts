@@ -572,10 +572,6 @@ export class ExchangeService {
         multiflowPayerName: payerName,
         multiflowKycName: multiflowIdentity?.fullName,
         multiflowKycUserId,
-        multiflowKycTelegramId: multiflowIdentity?.telegramId || undefined,
-        multiflowNamesMatch: multiflowIdentity
-          ? this.multiflowNamesMatch(multiflowIdentity.fullName, payerName)
-          : undefined,
       },
     );
 
@@ -2007,35 +2003,6 @@ export class ExchangeService {
     return value && typeof value === "object" && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : undefined;
-  }
-
-  private multiflowNamesMatch(kycName?: string, payerName?: string) {
-    if (!kycName || !payerName) return false;
-    const normalize = (value: string) =>
-      value
-        .toLocaleLowerCase("ru-RU")
-        .replace(/ё/g, "е")
-        .replace(/[^\p{L}\p{N}]+/gu, " ")
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
-    const left = normalize(kycName);
-    const right = normalize(payerName);
-    if (left.join(" ") === right.join(" ")) return true;
-    if (left.length !== right.length) return false;
-    const used = new Set<number>();
-    return right.every((token) => {
-      const index = left.findIndex(
-        (candidate, i) =>
-          !used.has(i) &&
-          (candidate === token ||
-            candidate.startsWith(token) ||
-            token.startsWith(candidate)),
-      );
-      if (index < 0) return false;
-      used.add(index);
-      return true;
-    });
   }
 
   private getPaymentCallbackPayload(body: PaymentCallbackBody) {

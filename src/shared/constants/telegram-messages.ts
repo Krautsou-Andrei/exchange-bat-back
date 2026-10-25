@@ -227,18 +227,6 @@ Telegram ID: {{telegramId}}
     textEn:
       "KYC full name: {{kycFullName}}\nPayer full name from MultiFlow: {{payerFullName}}",
   },
-  MULTIFLOW_PAYER_MISMATCH: {
-    label: "MultiFlow: несовпадение ФИО для администратора",
-    text: "⚠️ ФИО плательщика не совпадает с KYC.\nВ KYC: {{kycFullName}}\nПлательщик: {{payerFullName}}\n\nПроверьте данные и выберите действие.",
-    textEn:
-      "⚠️ Payer name does not match KYC.\nKYC: {{kycFullName}}\nPayer: {{payerFullName}}\n\nCheck the details and choose an action.",
-  },
-  MULTIFLOW_PAYER_MISMATCH_USER: {
-    label: "MultiFlow: несовпадение ФИО пользователю",
-    text: "⚠️ ФИО плательщика не совпало с данными KYC.\nВ KYC: {{kycFullName}}\nПлательщик: {{payerFullName}}\n\nСвяжитесь с оператором для проверки.",
-    textEn:
-      "⚠️ The payer name does not match your KYC data.\nKYC: {{kycFullName}}\nPayer: {{payerFullName}}\n\nContact the operator for a review.",
-  },
   EXCHANGE_CREATED_ADMIN: {
     label: "Админу: новая заявка на обмен",
     text: `<b>Новый обмен</b>
