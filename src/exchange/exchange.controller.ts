@@ -112,17 +112,17 @@ export class ExchangeController {
         typeof body.transaction === "object" &&
         !Array.isArray(body.transaction),
     );
+    const order = body.order;
+    const isMultiflowWebhook =
+      Boolean(order && typeof order === "object" && !Array.isArray(order)) ||
+      (typeof body.event === "string" && body.event.startsWith("order."));
 
     if (isTwoCan) {
       console.info("[rub-payment:2can] webhook received", { body });
     }
 
     try {
-      const order = body.order;
-      const looksLikeMultiflow =
-        Boolean(order && typeof order === "object" && !Array.isArray(order)) ||
-        (typeof body.event === "string" && body.event.startsWith("order."));
-      if (looksLikeMultiflow) {
+      if (isMultiflowWebhook) {
         const signatureV2 = headers["x-webhook-signature-v2"];
         const legacySignature = headers["x-webhook-signature"];
         const timestamp = headers["x-webhook-timestamp"];
@@ -148,16 +148,10 @@ export class ExchangeController {
           hasTimestamp: Boolean(timestamp),
           hasSignature: Boolean(signatureV2 || legacySignature),
         });
-        if (
-          ["1", "true", "yes", "on"].includes(
-            String(process.env[ENV_KEYS.MULTIFLOW_WEBHOOK_LOG_PAYLOAD] || "")
-              .trim()
-              .toLowerCase(),
-          )
-        ) {
-          // Deliberately excludes headers, which can carry webhook credentials.
-          console.info("[multiflow:webhook] full payload", { body });
-        }
+        // Headers are deliberately omitted because they can carry webhook
+        // credentials. The provider payload is logged verbatim for payment
+        // status diagnostics.
+        console.info("[multiflow:webhook] full payload", { body });
         console.info("[multiflow:webhook] signature", {
           configured: signatureCheck.configured,
           accepted: signatureCheck.accepted,
@@ -171,12 +165,22 @@ export class ExchangeController {
       }
       const result = await this.exchangeService.handlePaymentCallback(body);
 
+      if (isMultiflowWebhook) {
+        console.info("[multiflow:webhook] response", { result });
+      }
+
       if (isTwoCan) {
         console.info("[rub-payment:2can] webhook processed", { result });
       }
 
       return result;
     } catch (error) {
+      if (isMultiflowWebhook) {
+        console.error("[multiflow:webhook] processing failed", {
+          body,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
       if (isTwoCan) {
         console.error("[rub-payment:2can] webhook processing failed", {
           body,

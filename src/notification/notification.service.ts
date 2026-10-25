@@ -202,11 +202,6 @@ export class NotificationService {
         ),
       },
     );
-    const verificationUrl = `${(
-      process.env.APP_URL ||
-      process.env.FRONTEND_URL ||
-      ""
-    ).replace(/\/$/, "")}/verification`;
     const support = await this.prisma.diditConfig
       .findUnique({
         where: { id: "default" },
@@ -216,25 +211,13 @@ export class NotificationService {
     const supportName = (support?.supportContactUsername || "usdbkk")
       .replace(/^@/, "")
       .replace(/^https?:\/\/t\.me\//i, "");
-    const keyboard = [
-      ...(verificationUrl.startsWith("http")
-        ? [[{ text: "Пройти верификацию", url: verificationUrl }]]
-        : []),
-      [
-        {
-          text: "Связаться с плательщиком",
-          url: input.kycTelegramId
-            ? `tg://user?id=${encodeURIComponent(input.kycTelegramId)}`
-            : `https://t.me/${supportName}`,
-        },
-      ],
-    ];
-
     if (input.exchangeRoute) {
-      await this.sendBotExchangeTopic(input.exchangeRoute, mismatch, keyboard);
+      await this.sendBotExchangeTopic(input.exchangeRoute, mismatch, [
+        [{ text: "Верификация", callback_data: "multiflow:verification" }],
+      ]);
     } else {
       if (input.user) {
-        await this.createUserSupportTopic(input.user, mismatch, keyboard);
+        await this.createUserSupportTopic(input.user, mismatch);
       }
       if (input.user?.telegramId) {
         const userMessage = await this.telegramMessageService.renderTemplate(
