@@ -54,11 +54,11 @@ export class ExchangeController {
   }
 
   @Post("/calculate")
-  @ApiBearerAuth("access-token")
+  @PublicRoute()
   @ApiOperation({
     summary: "Рассчитать обмен до создания",
     description:
-      "Передайте сумму и валюты. Используйте возвращённые fromAmount, toAmount, rate, rateId и receiveMethodId в POST /api/exchange/create.",
+      "Авторизация не требуется. Передайте сумму и валюты; расчёт применяет серверные комиссии и правила округления. Используйте возвращённые fromAmount, toAmount, rate, rateId и receiveMethodId в POST /api/exchange/create. Браузерный доступ ограничен разрешёнными CORS-origin.",
   })
   @ApiBody({ type: CalculateExchangeDto })
   @ApiResponse({

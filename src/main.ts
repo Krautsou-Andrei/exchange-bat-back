@@ -112,7 +112,7 @@ async function bootstrap() {
     .setTitle("EX-88 API")
     .setDescription(
       "Документация API для сайта и внешних интеграторов.\\n\\n" +
-        "Для /api/exchange нужен JWT пользователя в Authorization: Bearer <token>. Сначала вызовите POST /api/exchange/calculate, затем передайте значения расчёта в POST /api/exchange/create.\\n\\n" +
+        "POST /api/exchange/calculate доступен без JWT и применяет серверные комиссии и округления. Для POST /api/exchange/create нужен JWT пользователя в Authorization: Bearer <token>; передайте значения, полученные из calculate.\\n\\n" +
         "Для /api/partner/payments JWT не нужен: каждый запрос подписывается API key, Unix timestamp и HMAC-SHA256. Создание возвращает paymentUrl и qrUrl, статус проверяется GET-запросом.",
     )
     .setVersion("1.0")
