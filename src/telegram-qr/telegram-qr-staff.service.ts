@@ -250,12 +250,16 @@ export class TelegramQrStaffService {
       (exchange.fromAmount > 0
         ? exchange.toAmount / exchange.fromAmount
         : undefined);
+    const displaySystemRate = this.toDisplayRate(systemRate);
+    const displaySoldRate = this.toDisplayRate(soldRate);
     const rateDifference =
-      systemRate && soldRate ? soldRate - systemRate : undefined;
+      displaySystemRate !== undefined && displaySoldRate !== undefined
+        ? displaySoldRate - displaySystemRate
+        : undefined;
     const amountDifference =
-      rateDifference === undefined
+      systemRate === null || systemRate === undefined || soldRate === undefined
         ? undefined
-        : rateDifference * exchange.fromAmount;
+        : (soldRate - systemRate) * exchange.fromAmount;
     const formatRate = (value?: number | null) =>
       value && Number.isFinite(value) && value > 0
         ? Number(value.toFixed(8))
@@ -269,8 +273,8 @@ export class TelegramQrStaffService {
         exchange.fromCurrency.toUpperCase() === "RUB"
           ? exchange.fromAmount
           : "",
-      "Курс системы при создании QR": formatRate(systemRate),
-      "Курс продажи менеджера/продавца": formatRate(soldRate),
+      "Курс системы при создании QR": formatRate(displaySystemRate),
+      "Курс продажи менеджера/продавца": formatRate(displaySoldRate),
       "Разница курса (продажа − система)": formatNumber(rateDifference),
       "Разница суммы по курсу":
         amountDifference === undefined
@@ -284,6 +288,11 @@ export class TelegramQrStaffService {
         exchange.qrBotStaff?.username || exchange.qrBotStaff?.telegramId || "",
       Статус: exchange.statusExchange,
     };
+  }
+
+  private toDisplayRate(value?: number | null) {
+    if (!value || !Number.isFinite(value) || value <= 0) return undefined;
+    return value < 1 ? 1 / value : value;
   }
 
   private cleanPayload(dto: QrStaffUpdatePayload, partial = false) {
