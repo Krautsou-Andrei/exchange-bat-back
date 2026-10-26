@@ -11,9 +11,12 @@ import {
 } from "src/telegram-qr/types/telegram-bot-registry.types";
 import {
   formatAmount,
-  formatDisplayRateText,
   formatQrStaffButtonName,
 } from "src/telegram-qr/utils/qr-bot.helpers";
+
+type QrSalesExchange = Prisma.ExchangeGetPayload<{
+  include: { qrBotStaff: true };
+}>;
 
 @Injectable()
 export class TelegramQrStaffService {
@@ -62,7 +65,10 @@ export class TelegramQrStaffService {
   async update(id: string, dto: QrStaffUpdatePayload) {
     const staff = await this.prisma.qrBotStaff.update({
       where: { id },
-      data: this.cleanPayload(dto, true) as Prisma.QrBotStaffUncheckedUpdateInput,
+      data: this.cleanPayload(
+        dto,
+        true,
+      ) as Prisma.QrBotStaffUncheckedUpdateInput,
     });
     await this.notifyChanged(staff, "Ваши настройки в QR-боте изменены.");
     return staff;
@@ -91,24 +97,7 @@ export class TelegramQrStaffService {
       orderBy: { createdAt: "desc" },
       take: 10000,
     });
-    const rows = exchanges.map((exchange) => ({
-      "Дата/время": exchange.createdAt.toISOString(),
-      "Сумма оплаченная в рублях":
-        exchange.fromCurrency.toUpperCase() === "RUB" ? exchange.fromAmount : "",
-      Курс: formatDisplayRateText(
-        exchange.fromAmount,
-        exchange.toAmount,
-        exchange.fromCurrency,
-        exchange.toCurrency,
-      ),
-      "Сконвертированная в баты сумма":
-        exchange.toCurrency.toUpperCase() === "THB" ? exchange.toAmount : "",
-      "Сконвертированная сумма": exchange.toAmount,
-      Валюта: exchange.toCurrency,
-      Продавец:
-        exchange.qrBotStaff?.username || exchange.qrBotStaff?.telegramId || "",
-      Статус: exchange.statusExchange,
-    }));
+    const rows = exchanges.map((exchange) => this.buildSalesRow(exchange));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
       workbook,
@@ -144,22 +133,7 @@ export class TelegramQrStaffService {
       );
     }, 0);
     const totalTo = paid.reduce((sum, exchange) => sum + exchange.toAmount, 0);
-    const rows = exchanges.map((exchange) => ({
-      "Дата/время": exchange.createdAt.toISOString(),
-      "Сумма оплаченная в рублях":
-        exchange.fromCurrency.toUpperCase() === "RUB" ? exchange.fromAmount : "",
-      Курс: formatDisplayRateText(
-        exchange.fromAmount,
-        exchange.toAmount,
-        exchange.fromCurrency,
-        exchange.toCurrency,
-      ),
-      "Сконвертированная сумма": exchange.toAmount,
-      Валюта: exchange.toCurrency,
-      Продавец:
-        exchange.qrBotStaff?.username || exchange.qrBotStaff?.telegramId || "",
-      Статус: exchange.statusExchange,
-    }));
+    const rows = exchanges.map((exchange) => this.buildSalesRow(exchange));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
       workbook,
@@ -196,7 +170,12 @@ export class TelegramQrStaffService {
   }
 
   async buildVisibilityWhere(botId: string, access: QrStaffAccess | null) {
-    if (!access || access.level !== "ADMIN" || access.isSuperAdmin || !access.adminId) {
+    if (
+      !access ||
+      access.level !== "ADMIN" ||
+      access.isSuperAdmin ||
+      !access.adminId
+    ) {
       return { botId };
     }
 
@@ -210,9 +189,7 @@ export class TelegramQrStaffService {
       botId,
       OR: [
         { createdByAdminId: access.adminId },
-        ...(managerIds.length
-          ? [{ parentStaffId: { in: managerIds } }]
-          : []),
+        ...(managerIds.length ? [{ parentStaffId: { in: managerIds } }] : []),
       ],
     };
   }
@@ -233,7 +210,9 @@ export class TelegramQrStaffService {
 
     if (!config) return;
 
-    const bot = new Telegraf<Context>(this.secretCrypto.decrypt(config.botToken)!);
+    const bot = new Telegraf<Context>(
+      this.secretCrypto.decrypt(config.botToken)!,
+    );
     const role =
       staff.role === QR_BOT_STAFF_ROLE.MANAGER ? "менеджер" : "продавец";
 
@@ -257,8 +236,54 @@ export class TelegramQrStaffService {
       );
   }
 
-  formatTransferTarget(staff: { telegramId: string; username?: string | null }) {
+  formatTransferTarget(staff: {
+    telegramId: string;
+    username?: string | null;
+  }) {
     return formatQrStaffButtonName(staff);
+  }
+
+  private buildSalesRow(exchange: QrSalesExchange) {
+    const systemRate = exchange.qrSystemRate;
+    const soldRate =
+      exchange.qrSoldRate ||
+      (exchange.fromAmount > 0
+        ? exchange.toAmount / exchange.fromAmount
+        : undefined);
+    const rateDifference =
+      systemRate && soldRate ? soldRate - systemRate : undefined;
+    const amountDifference =
+      rateDifference === undefined
+        ? undefined
+        : rateDifference * exchange.fromAmount;
+    const formatRate = (value?: number | null) =>
+      value && Number.isFinite(value) && value > 0
+        ? Number(value.toFixed(8))
+        : "";
+    const formatNumber = (value?: number) =>
+      value === undefined || !Number.isFinite(value) ? "" : formatAmount(value);
+
+    return {
+      "Дата/время": exchange.createdAt.toISOString(),
+      "Сумма оплаченная в рублях":
+        exchange.fromCurrency.toUpperCase() === "RUB"
+          ? exchange.fromAmount
+          : "",
+      "Курс системы при создании QR": formatRate(systemRate),
+      "Курс продажи менеджера/продавца": formatRate(soldRate),
+      "Разница курса (продажа − система)": formatNumber(rateDifference),
+      "Разница суммы по курсу":
+        amountDifference === undefined
+          ? ""
+          : `${formatNumber(amountDifference)} ${exchange.toCurrency}`,
+      "Сконвертированная в баты сумма":
+        exchange.toCurrency.toUpperCase() === "THB" ? exchange.toAmount : "",
+      "Сконвертированная сумма": exchange.toAmount,
+      Валюта: exchange.toCurrency,
+      Продавец:
+        exchange.qrBotStaff?.username || exchange.qrBotStaff?.telegramId || "",
+      Статус: exchange.statusExchange,
+    };
   }
 
   private cleanPayload(dto: QrStaffUpdatePayload, partial = false) {

@@ -938,6 +938,7 @@ export class TelegramQrBotService {
       );
       state.fromAmount = calculation.fromAmount;
       state.toAmount = calculatedToAmount;
+      state.systemRate = calculation.toAmount / calculation.fromAmount;
       state.rate = buildManualRate(state.fromAmount, calculatedToAmount);
       state.rateId = calculation.rateId;
       state.step = "confirm";
@@ -1011,6 +1012,7 @@ export class TelegramQrBotService {
 
       state.fromAmount = fromAmount;
       state.toAmount = toAmount;
+      state.systemRate = getExchangeRate(range);
       state.rate = buildManualRate(fromAmount, toAmount);
       state.rateId = range.id;
       state.step = "confirm";
@@ -1171,11 +1173,22 @@ export class TelegramQrBotService {
       const managerNotificationChatId =
         creatorStaff?.notificationChatId?.trim() ||
         creatorStaff?.parent?.notificationChatId?.trim();
+      const currentRange = await this.findQrRangeForState(state);
+      const systemRate = currentRange
+        ? getExchangeRate(currentRange)
+        : state.systemRate;
+      const soldRate = state.toAmount / state.fromAmount;
       const deliveryOptions: Parameters<ExchangeService["create"]>[2] = {
         suppressNotifications: true,
         telegramBotId: config.id,
         qrBotStaffId: state.creatorStaffId,
         qrPaymentProviderScope: state.creatorStaffId ? "staff" : "admin",
+        qrSystemRate:
+          Number.isFinite(systemRate) && Number(systemRate) > 0
+            ? systemRate
+            : undefined,
+        qrSoldRate:
+          Number.isFinite(soldRate) && soldRate > 0 ? soldRate : undefined,
         notificationChatId:
           managerNotificationChatId || config.adminChatId || undefined,
         // MultiFlow KYC must always come from the dedicated User account

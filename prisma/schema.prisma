@@ -522,6 +522,8 @@ model Exchange {
   notificationChatId     String?
   notificationThreadId   Int?
   qrPaymentProviderScope String?
+  qrSystemRate           Float?
+  qrSoldRate             Float?
 
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt

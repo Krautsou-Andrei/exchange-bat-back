@@ -44,6 +44,8 @@ type ExchangeDeliveryOptions = {
   telegramBotId?: string;
   qrBotStaffId?: string;
   qrPaymentProviderScope?: QrPaymentProviderScope;
+  qrSystemRate?: number;
+  qrSoldRate?: number;
   notificationChatId?: string;
   skipUserVerificationCheck?: boolean;
   skipReferralProcessing?: boolean;
@@ -256,6 +258,8 @@ export class ExchangeService {
           qrBotStaffId: deliveryOptions?.qrBotStaffId,
           qrPaymentProviderScope:
             deliveryOptions?.qrPaymentProviderScope || "staff",
+          qrSystemRate: deliveryOptions?.qrSystemRate,
+          qrSoldRate: deliveryOptions?.qrSoldRate,
           notificationChatId: deliveryOptions?.notificationChatId,
           statusExchange: STATUS_EXCHANGE.IN_PROGRESS,
         },
