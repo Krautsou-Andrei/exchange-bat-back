@@ -55,6 +55,7 @@ export type RubPaymentProvider =
   | "ARBIPAY"
   | "TWO_CAN"
   | "MULTIFLOW";
+export type QrPaymentProviderScope = "admin" | "staff";
 
 export type RubPaymentEnv = {
   apiUrl: string;
@@ -331,6 +332,54 @@ export class RubPaymentProviderService {
       : "CBR";
   }
 
+  async resolveQrPaymentProvider(
+    scope: QrPaymentProviderScope,
+  ): Promise<RubPaymentProvider> {
+    const config = await this.prisma.diditConfig.upsert({
+      where: { id: "default" },
+      create: { id: "default" },
+      update: {},
+    });
+    const configured = String(
+      scope === "admin"
+        ? config.adminQrPaymentProvider || config.rubPaymentProvider
+        : config.staffQrPaymentProvider || config.rubPaymentProvider,
+    )
+      .trim()
+      .toUpperCase();
+
+    return this.normalizeProvider(configured);
+  }
+
+  async getQrPaymentProviders(): Promise<
+    Record<QrPaymentProviderScope, RubPaymentProvider>
+  > {
+    return {
+      admin: await this.resolveQrPaymentProvider("admin"),
+      staff: await this.resolveQrPaymentProvider("staff"),
+    };
+  }
+
+  async updateQrPaymentProvider(
+    scope: QrPaymentProviderScope,
+    provider: RubPaymentProvider,
+  ): Promise<RubPaymentProvider> {
+    const normalized = this.normalizeProvider(provider);
+    await this.validateConfiguration(normalized);
+    await this.prisma.diditConfig.upsert({
+      where: { id: "default" },
+      create:
+        scope === "admin"
+          ? { id: "default", adminQrPaymentProvider: normalized }
+          : { id: "default", staffQrPaymentProvider: normalized },
+      update:
+        scope === "admin"
+          ? { adminQrPaymentProvider: normalized }
+          : { staffQrPaymentProvider: normalized },
+    });
+    return normalized;
+  }
+
   async resolveRubPaymentRateSource(): Promise<RubPaymentRateSource> {
     const config = await this.prisma.diditConfig.upsert({
       where: { id: "default" },
@@ -341,6 +390,17 @@ export class RubPaymentProviderService {
     return String(config.rubUsdtRateSource || "").toUpperCase() === "RAPIRA"
       ? "RAPIRA"
       : "CBR";
+  }
+
+  private normalizeProvider(value: unknown): RubPaymentProvider {
+    const normalized = String(value || "")
+      .trim()
+      .toUpperCase();
+    if (normalized === "ARBIPAY") return "ARBIPAY";
+    if (normalized === "TWO_CAN" || normalized === "2CAN") return "TWO_CAN";
+    if (normalized === "MULTIFLOW") return "MULTIFLOW";
+    if (normalized === "RAPIRA") return "RAPIRA";
+    return "CBR";
   }
 
   async isNspkProviderEnabled(rateSource?: RubPaymentRateSource) {

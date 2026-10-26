@@ -336,6 +336,8 @@ model DiditConfig {
   rubUsdtRateSource                    String   @default("CBR")
   rubUsdtPairRateSource                String   @default("CBR")
   rubPaymentProvider                   String   @default("CBR")
+  adminQrPaymentProvider               String   @default("CBR")
+  staffQrPaymentProvider               String   @default("CBR")
   multiflowTestMode                    Boolean  @default(false)
   cbrCostMarkupPercent                 Float    @default(5)
   rapiraCostMarkupPercent              Float    @default(3)
@@ -494,31 +496,32 @@ model PhoneAuthCode {
 }
 
 model Exchange {
-  id                   String          @id @default(cuid())
-  externalId           String          @unique
-  paymentId            String?         @unique
-  payoutId             String?
-  userId               String
-  type                 TYPE_EXCHANGE
-  fromCurrency         String
-  toCurrency           String
-  fromAmount           Float
-  toAmount             Float
-  rateId               String?
-  rate                 String?
-  bank                 String?
-  bankId               String?
-  txHash               String?
-  phone                String?
-  wallet               String?
-  card                 String?
-  statusExchange       STATUS_EXCHANGE @default(IN_PROGRESS)
-  commission           String?
-  commissionBlockChein String?
-  telegramBotId        String?
-  qrBotStaffId         String?
-  notificationChatId   String?
-  notificationThreadId Int?
+  id                     String          @id @default(cuid())
+  externalId             String          @unique
+  paymentId              String?         @unique
+  payoutId               String?
+  userId                 String
+  type                   TYPE_EXCHANGE
+  fromCurrency           String
+  toCurrency             String
+  fromAmount             Float
+  toAmount               Float
+  rateId                 String?
+  rate                   String?
+  bank                   String?
+  bankId                 String?
+  txHash                 String?
+  phone                  String?
+  wallet                 String?
+  card                   String?
+  statusExchange         STATUS_EXCHANGE @default(IN_PROGRESS)
+  commission             String?
+  commissionBlockChein   String?
+  telegramBotId          String?
+  qrBotStaffId           String?
+  notificationChatId     String?
+  notificationThreadId   Int?
+  qrPaymentProviderScope String?
 
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt

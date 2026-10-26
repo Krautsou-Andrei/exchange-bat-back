@@ -13,6 +13,7 @@ import { Input } from "telegraf";
 
 import { AuthService } from "src/auth/auth.service";
 import { ExchangeService } from "src/exchange/exchange.service";
+import { RubPaymentProvider } from "src/exchange/rub-payment-provider.service";
 import { PrismaService } from "src/prisma/prisma.service";
 import { UserService } from "src/user/user.service";
 import { DiditVerificationService } from "src/user/didit-verification.service";
@@ -276,6 +277,27 @@ export class TelegramQrBotService {
 
     if (data === "admin_rates:formulas") {
       await this.rateControl.showFormulaMenu(ctx, language, store);
+      return;
+    }
+
+    if (data === "admin_rates:providers") {
+      await this.rateControl.showQrProviderMenu(ctx, language, store);
+      return;
+    }
+
+    if (
+      /^admin_rates:qr-provider:(admin|staff):(CBR|RAPIRA|ARBIPAY|TWO_CAN|MULTIFLOW)$/.test(
+        data,
+      )
+    ) {
+      const [, , scope, provider] = data.split(":");
+      await this.rateControl.updateQrPaymentProvider(
+        ctx,
+        scope as "admin" | "staff",
+        provider as RubPaymentProvider,
+        language,
+        store,
+      );
       return;
     }
 
@@ -1149,10 +1171,11 @@ export class TelegramQrBotService {
       const managerNotificationChatId =
         creatorStaff?.notificationChatId?.trim() ||
         creatorStaff?.parent?.notificationChatId?.trim();
-      const deliveryOptions = {
+      const deliveryOptions: Parameters<ExchangeService["create"]>[2] = {
         suppressNotifications: true,
         telegramBotId: config.id,
         qrBotStaffId: state.creatorStaffId,
+        qrPaymentProviderScope: state.creatorStaffId ? "staff" : "admin",
         notificationChatId:
           managerNotificationChatId || config.adminChatId || undefined,
         // MultiFlow KYC must always come from the dedicated User account

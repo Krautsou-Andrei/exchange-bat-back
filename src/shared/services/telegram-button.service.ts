@@ -489,6 +489,13 @@ export class TelegramButtonService {
       ],
       [
         await this.getCallbackButton(
+          "ADMIN_RATE_QR_PROVIDER_SETTINGS",
+          "admin_rates:providers",
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
           "ADMIN_RATE_SET_PAIR",
           "admin_rates:pairs:1",
           language,
@@ -497,15 +504,46 @@ export class TelegramButtonService {
     ];
   }
 
-  async adminRateSettingsMenu(
-    language?: string,
-    activeRubPaymentProvider?: "CBR" | "RAPIRA" | "ARBIPAY" | "TWO_CAN" | "MULTIFLOW",
-  ) {
-    const paymentLabel = (
-      provider: "CBR" | "RAPIRA" | "ARBIPAY" | "TWO_CAN" | "MULTIFLOW",
-      label: string,
-    ) => (activeRubPaymentProvider === provider ? `✅ ${label}` : label);
+  async adminQrProviderMenu(providers: { admin: string; staff: string }) {
+    const label = (
+      scope: "admin" | "staff",
+      provider: string,
+      title: string,
+    ) => (providers[scope] === provider ? `✅ ${title}` : title);
+    const button = (
+      scope: "admin" | "staff",
+      provider: string,
+      title: string,
+    ) => ({
+      text: label(scope, provider, title),
+      callback_data: `admin_rates:qr-provider:${scope}:${provider}`,
+    });
 
+    return [
+      [
+        button("admin", "CBR", "Админ: SBP"),
+        button("staff", "CBR", "Сотрудники: SBP"),
+      ],
+      [
+        button("admin", "RAPIRA", "Админ: Rapira"),
+        button("staff", "RAPIRA", "Сотрудники: Rapira"),
+      ],
+      [
+        button("admin", "ARBIPAY", "Админ: ARBIPAY"),
+        button("staff", "ARBIPAY", "Сотрудники: ARBIPAY"),
+      ],
+      [
+        button("admin", "TWO_CAN", "Админ: 2can"),
+        button("staff", "TWO_CAN", "Сотрудники: 2can"),
+      ],
+      [
+        button("admin", "MULTIFLOW", "Админ: MultiFlow"),
+        button("staff", "MULTIFLOW", "Сотрудники: MultiFlow"),
+      ],
+    ];
+  }
+
+  async adminRateSettingsMenu(language?: string) {
     return [
       [
         { text: "Формулы: ЦБ", callback_data: "admin_rates:source:CBR" },
@@ -522,32 +560,6 @@ export class TelegramButtonService {
         {
           text: "Пара RUB/USD: Rapira",
           callback_data: "admin_rates:pair-source:RAPIRA",
-        },
-      ],
-      [
-        {
-          text: paymentLabel("CBR", "RUB QR: SBP"),
-          callback_data: "admin_rates:payment-source:CBR",
-        },
-        {
-          text: paymentLabel("RAPIRA", "RUB QR: Rapira"),
-          callback_data: "admin_rates:payment-source:RAPIRA",
-        },
-      ],
-      [
-        {
-          text: paymentLabel("ARBIPAY", "RUB QR: ARBIPAY"),
-          callback_data: "admin_rates:payment-source:ARBIPAY",
-        },
-        {
-          text: paymentLabel("TWO_CAN", "RUB QR: 2can"),
-          callback_data: "admin_rates:payment-source:TWO_CAN",
-        },
-      ],
-      [
-        {
-          text: paymentLabel("MULTIFLOW", "RUB QR: MultiFlow"),
-          callback_data: "admin_rates:payment-source:MULTIFLOW",
         },
       ],
       [

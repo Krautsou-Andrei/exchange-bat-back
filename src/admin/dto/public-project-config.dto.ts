@@ -113,6 +113,20 @@ export class PublicProjectConfigResponseDto {
   rubPaymentProvider!: string;
 
   @ApiProperty({
+    example: "ARBIPAY",
+    enum: ["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW"],
+    description: "Провайдер QR, созданного администратором.",
+  })
+  adminQrPaymentProvider!: string;
+
+  @ApiProperty({
+    example: "MULTIFLOW",
+    enum: ["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW"],
+    description: "Провайдер QR менеджера, продавца и пользователя Mini App.",
+  })
+  staffQrPaymentProvider!: string;
+
+  @ApiProperty({
     example: false,
     description:
       "Использовать тестовый API-ключ MultiFlow для новых QR-платежей.",

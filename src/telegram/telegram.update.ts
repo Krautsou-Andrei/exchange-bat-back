@@ -27,7 +27,10 @@ import {
   RatePercentSetting,
   RubUsdtRateSource,
 } from "src/rates/rate-auto-update.service";
-import { ExternalRubPaymentRateSource } from "src/external-payments/external-payments.service";
+import {
+  QrPaymentProviderScope,
+  RubPaymentProvider,
+} from "src/exchange/rub-payment-provider.service";
 import { RatesService } from "src/rates/rates.service";
 import {
   DEFAULT_ABOUT_LABEL,
@@ -246,9 +249,10 @@ export class TelegramUpdate implements OnModuleInit {
 
       const route = this.getAdminRouteFromPayload(ctx.payload);
       const language = await this.getTelegramLanguage(ctx.from.id.toString());
-      const includeRateEdit = await this.telegramRateControl.canEditByTelegramId(
-        ctx.from.id.toString(),
-      );
+      const includeRateEdit =
+        await this.telegramRateControl.canEditByTelegramId(
+          ctx.from.id.toString(),
+        );
 
       await ctx.telegram.sendMessage(
         ctx.from.id,
@@ -1464,9 +1468,7 @@ export class TelegramUpdate implements OnModuleInit {
   async adminRatesMenu(@Ctx() ctx: Context) {
     await this.telegramRateControl.showRootMenu(
       ctx,
-      ctx.from
-        ? await this.getTelegramLanguage(ctx.from.id.toString())
-        : "ru",
+      ctx.from ? await this.getTelegramLanguage(ctx.from.id.toString()) : "ru",
       undefined,
       { rootBackCallbackData: "admin_rates:admin" },
     );
@@ -1491,9 +1493,7 @@ export class TelegramUpdate implements OnModuleInit {
   async adminRatesSync(@Ctx() ctx: Context) {
     await this.telegramRateControl.syncRates(
       ctx,
-      ctx.from
-        ? await this.getTelegramLanguage(ctx.from.id.toString())
-        : "ru",
+      ctx.from ? await this.getTelegramLanguage(ctx.from.id.toString()) : "ru",
       undefined,
       {
         rootBackCallbackData: "admin_rates:admin",
@@ -1506,9 +1506,15 @@ export class TelegramUpdate implements OnModuleInit {
   async adminRatesFormulas(@Ctx() ctx: Context) {
     await this.telegramRateControl.showFormulaMenu(
       ctx,
-      ctx.from
-        ? await this.getTelegramLanguage(ctx.from.id.toString())
-        : "ru",
+      ctx.from ? await this.getTelegramLanguage(ctx.from.id.toString()) : "ru",
+    );
+  }
+
+  @Action("admin_rates:providers")
+  async adminRatesProviders(@Ctx() ctx: Context) {
+    await this.telegramRateControl.showQrProviderMenu(
+      ctx,
+      ctx.from ? await this.getTelegramLanguage(ctx.from.id.toString()) : "ru",
     );
   }
 
@@ -1553,9 +1559,7 @@ export class TelegramUpdate implements OnModuleInit {
     await this.telegramRateControl.updateSource(
       ctx,
       source,
-      ctx.from
-        ? await this.getTelegramLanguage(ctx.from.id.toString())
-        : "ru",
+      ctx.from ? await this.getTelegramLanguage(ctx.from.id.toString()) : "ru",
     );
   }
 
@@ -1571,27 +1575,25 @@ export class TelegramUpdate implements OnModuleInit {
     await this.telegramRateControl.updatePairSource(
       ctx,
       source,
-      ctx.from
-        ? await this.getTelegramLanguage(ctx.from.id.toString())
-        : "ru",
+      ctx.from ? await this.getTelegramLanguage(ctx.from.id.toString()) : "ru",
     );
   }
 
-  @Action(new RegExp("^admin_rates:payment-source:(CBR|RAPIRA|ARBIPAY|TWO_CAN|MULTIFLOW)$"))
-  async adminRatesPaymentSource(@Ctx() ctx: Context) {
+  @Action(
+    new RegExp(
+      "^admin_rates:qr-provider:(admin|staff):(CBR|RAPIRA|ARBIPAY|TWO_CAN|MULTIFLOW)$",
+    ),
+  )
+  async adminRatesQrProvider(@Ctx() ctx: Context) {
     const data =
       (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
-    const source = data.replace(
-      "admin_rates:payment-source:",
-      "",
-    ) as ExternalRubPaymentRateSource;
+    const [, , scope, provider] = data.split(":");
 
-    await this.telegramRateControl.updatePaymentSource(
+    await this.telegramRateControl.updateQrPaymentProvider(
       ctx,
-      source,
-      ctx.from
-        ? await this.getTelegramLanguage(ctx.from.id.toString())
-        : "ru",
+      scope as QrPaymentProviderScope,
+      provider as RubPaymentProvider,
+      ctx.from ? await this.getTelegramLanguage(ctx.from.id.toString()) : "ru",
     );
   }
 

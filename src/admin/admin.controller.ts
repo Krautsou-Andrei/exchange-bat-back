@@ -1001,6 +1001,8 @@ export class AdminController {
       rubUsdtRateSource?: string | null;
       rubUsdtPairRateSource?: string | null;
       rubPaymentProvider?: string | null;
+      adminQrPaymentProvider?: string | null;
+      staffQrPaymentProvider?: string | null;
       multiflowTestMode?: boolean | string | null;
       cbrCostMarkupPercent?: number | string | null;
       rapiraCostMarkupPercent?: number | string | null;

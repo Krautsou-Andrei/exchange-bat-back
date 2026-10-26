@@ -34,6 +34,7 @@ import {
   RubPaymentProvider,
   RubPaymentProviderService,
   RubPaymentRateSource,
+  QrPaymentProviderScope,
 } from "./rub-payment-provider.service";
 
 type PaymentCallbackBody = Record<string, unknown>;
@@ -42,6 +43,7 @@ type ExchangeDeliveryOptions = {
   suppressNotifications?: boolean;
   telegramBotId?: string;
   qrBotStaffId?: string;
+  qrPaymentProviderScope?: QrPaymentProviderScope;
   notificationChatId?: string;
   skipUserVerificationCheck?: boolean;
   skipReferralProcessing?: boolean;
@@ -252,6 +254,8 @@ export class ExchangeService {
           commissionBlockChein: dto.commissionBlockChein,
           telegramBotId: deliveryOptions?.telegramBotId,
           qrBotStaffId: deliveryOptions?.qrBotStaffId,
+          qrPaymentProviderScope:
+            deliveryOptions?.qrPaymentProviderScope || "staff",
           notificationChatId: deliveryOptions?.notificationChatId,
           statusExchange: STATUS_EXCHANGE.IN_PROGRESS,
         },
@@ -1542,8 +1546,10 @@ export class ExchangeService {
       (await this.rubPaymentProvider.resolveRubPaymentRateSource());
     const provider =
       deliveryOptions?.rubPaymentProvider ||
-      (await this.rubPaymentProvider.resolveRubPaymentProvider(
-        configuredRateSource,
+      (await this.rubPaymentProvider.resolveQrPaymentProvider(
+        (exchange.qrPaymentProviderScope as QrPaymentProviderScope) ||
+          deliveryOptions?.qrPaymentProviderScope ||
+          "staff",
       ));
     const rateSource =
       provider === "ARBIPAY" ||

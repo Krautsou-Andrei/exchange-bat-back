@@ -4,9 +4,10 @@ import { Context } from "telegraf";
 
 import { AuthService } from "src/auth/auth.service";
 import {
-  ExternalPaymentsService,
-  ExternalRubPaymentRateSource,
-} from "src/external-payments/external-payments.service";
+  QrPaymentProviderScope,
+  RubPaymentProvider,
+  RubPaymentProviderService,
+} from "src/exchange/rub-payment-provider.service";
 import {
   RateAutoUpdateService,
   RateCalculationSettings,
@@ -70,7 +71,7 @@ export class TelegramRateControlService {
     private readonly ratesService: RatesService,
     private readonly rateAutoUpdateService: RateAutoUpdateService,
     private readonly telegramButtonService: TelegramButtonService,
-    private readonly externalPaymentsService: ExternalPaymentsService,
+    private readonly rubPaymentProvider: RubPaymentProviderService,
   ) {}
 
   async canEditByTelegramId(telegramId: string) {
@@ -88,9 +89,8 @@ export class TelegramRateControlService {
     if (!(await this.canEdit(ctx))) return;
     await this.answerCallbackQuerySafe(ctx);
     const summary = await this.rateAutoUpdateService.getCurrentRatesSummary();
-    const keyboard = await this.telegramButtonService.adminRateRootMenu(
-      language,
-    );
+    const keyboard =
+      await this.telegramButtonService.adminRateRootMenu(language);
 
     await this.sendOrEditRateMessage(
       ctx,
@@ -178,19 +178,41 @@ export class TelegramRateControlService {
     if (!(await this.canEdit(ctx))) return;
     await this.answerCallbackQuerySafe(ctx);
     const summary = await this.rateAutoUpdateService.getCurrentRatesSummary();
-    const paymentProvider =
-      await this.externalPaymentsService.getRubPaymentProvider();
 
     await this.sendOrEditRateMessage(
       ctx,
-      this.buildStoredRatesReport(summary, paymentProvider),
+      this.buildStoredRatesReport(summary),
       {
         parse_mode: "HTML",
         inlineKeyboard: this.withBackButton(
-          await this.telegramButtonService.adminRateSettingsMenu(
-            language,
-            paymentProvider,
-          ),
+          await this.telegramButtonService.adminRateSettingsMenu(language),
+        ),
+      },
+      store,
+    );
+  }
+
+  async showQrProviderMenu(
+    ctx: Context,
+    _language = "ru",
+    store?: TelegramRateControlStateStore,
+  ) {
+    if (!(await this.canEdit(ctx))) return;
+    await this.answerCallbackQuerySafe(ctx);
+    const providers = await this.rubPaymentProvider.getQrPaymentProviders();
+    await this.sendOrEditRateMessage(
+      ctx,
+      [
+        "<b>Провайдеры RUB QR</b>",
+        `Администратор: <code>${this.formatRubPaymentProvider(providers.admin)}</code>`,
+        `Менеджер / продавец / Mini App: <code>${this.formatRubPaymentProvider(providers.staff)}</code>`,
+        "",
+        "Выберите провайдер для нужного сценария.",
+      ].join("\n"),
+      {
+        parse_mode: "HTML",
+        inlineKeyboard: this.withBackButton(
+          await this.telegramButtonService.adminQrProviderMenu(providers),
         ),
       },
       store,
@@ -401,9 +423,10 @@ export class TelegramRateControlService {
     }
   }
 
-  async updatePaymentSource(
+  async updateQrPaymentProvider(
     ctx: Context,
-    source: ExternalRubPaymentRateSource,
+    scope: QrPaymentProviderScope,
+    provider: RubPaymentProvider,
     language = "ru",
     store?: TelegramRateControlStateStore,
   ) {
@@ -411,28 +434,22 @@ export class TelegramRateControlService {
     await this.answerCallbackQuerySafe(ctx);
 
     try {
-      const result =
-        await this.externalPaymentsService.updateRubPaymentRateSource(source);
+      const result = await this.rubPaymentProvider.updateQrPaymentProvider(
+        scope,
+        provider,
+      );
+      const providers = await this.rubPaymentProvider.getQrPaymentProviders();
       await this.sendOrEditRateMessage(
         ctx,
         [
-          "<b>Источник RUB-платежей переключён</b>",
-          `Провайдер QR: <code>${this.formatRubPaymentProvider(result.source)}</code>`,
-          result.source === "ARBIPAY" || result.source === "TWO_CAN" || result.source === "MULTIFLOW"
-            ? "Курс и маржа: <code>Rapira</code>"
-            : "",
-          `Активных внешних сервисов обновлено: <code>${
-            result.updated
-          }</code>`,
+          "<b>Провайдер QR переключён</b>",
+          `${scope === "admin" ? "Администратор" : "Менеджер / продавец / Mini App"}: <code>${this.formatRubPaymentProvider(result)}</code>`,
         ].join("\n"),
         {
           parse_mode: "HTML",
           inlineKeyboard: this.withBackButton(
-            await this.telegramButtonService.adminRateSettingsMenu(
-              language,
-              result.source,
-            ),
-            "admin_rates:formulas",
+            await this.telegramButtonService.adminQrProviderMenu(providers),
+            "admin_rates:providers",
           ),
         },
         store,
@@ -440,13 +457,15 @@ export class TelegramRateControlService {
     } catch (error) {
       await this.sendOrEditRateMessage(
         ctx,
-        `Не удалось переключить источник RUB-платежей: ${
+        `Не удалось переключить провайдера QR: ${
           error instanceof Error ? error.message : String(error)
         }`,
         {
           inlineKeyboard: this.withBackButton(
-            await this.telegramButtonService.adminRateSettingsMenu(language),
-            "admin_rates:formulas",
+            await this.telegramButtonService.adminQrProviderMenu(
+              await this.rubPaymentProvider.getQrPaymentProviders(),
+            ),
+            "admin_rates:providers",
           ),
         },
         store,
@@ -810,23 +829,10 @@ export class TelegramRateControlService {
     summary: Awaited<
       ReturnType<RateAutoUpdateService["getCurrentRatesSummary"]>
     >,
-    paymentProvider?: ExternalRubPaymentRateSource,
   ) {
     return [
       "<b>Настройки курса</b>",
       ...this.formatRateSettings(summary.settings),
-      ...(paymentProvider
-        ? [
-            "",
-            "<b>RUB QR-платежи</b>",
-            `Провайдер QR: <code>${this.formatRubPaymentProvider(
-              paymentProvider,
-            )}</code>`,
-            paymentProvider === "ARBIPAY" || paymentProvider === "TWO_CAN" || paymentProvider === "MULTIFLOW"
-              ? "Курс и маржа: <code>Rapira</code>"
-              : "",
-          ].filter(Boolean)
-        : []),
       "",
       "<b>Применяемые курсы RUB/USDT</b>",
       ...this.formatStoredRubUsdtRates(summary),
@@ -948,9 +954,10 @@ export class TelegramRateControlService {
     return source === "RAPIRA" ? "Rapira" : "ЦБ";
   }
 
-  private formatRubPaymentProvider(source: ExternalRubPaymentRateSource) {
+  private formatRubPaymentProvider(source: RubPaymentProvider) {
     if (source === "ARBIPAY") return "ARBIPAY / SBP RUB";
     if (source === "TWO_CAN") return "2can / SBP RUB";
+    if (source === "MULTIFLOW") return "MultiFlow / SBP RUB";
     return source === "RAPIRA" ? "Rapira / NSPK" : "ЦБ / SBP";
   }
 

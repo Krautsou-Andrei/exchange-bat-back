@@ -52,6 +52,12 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     textEn: "Change percentages",
     url: "",
   },
+  ADMIN_RATE_QR_PROVIDER_SETTINGS: {
+    label: "Курсы: изменить провайдера QR",
+    text: "Изменить провайдера",
+    textEn: "Change QR provider",
+    url: "",
+  },
   ADMIN_RATE_SET_PAIR: {
     label: "Курсы: установить курс пары",
     text: "Установить курс пары",

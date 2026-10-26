@@ -362,6 +362,7 @@ export class AdminService {
 
     return this.exchangeService.create(userId, dto, {
       skipUserVerificationCheck: true,
+      qrPaymentProviderScope: "admin",
     });
   }
 
@@ -933,6 +934,8 @@ export class AdminService {
     rubUsdtRateSource?: string | null;
     rubUsdtPairRateSource?: string | null;
     rubPaymentProvider?: string | null;
+    adminQrPaymentProvider?: string | null;
+    staffQrPaymentProvider?: string | null;
     multiflowTestMode?: boolean | string | null;
     cbrCostMarkupPercent?: number | string | null;
     rapiraCostMarkupPercent?: number | string | null;
@@ -1061,6 +1064,14 @@ export class AdminService {
     const rubPaymentProvider = hasRubPaymentProvider
       ? this.normalizeRubPaymentProvider(dto.rubPaymentProvider)
       : "CBR";
+    const hasAdminQrPaymentProvider = dto.adminQrPaymentProvider !== undefined;
+    const adminQrPaymentProvider = hasAdminQrPaymentProvider
+      ? this.normalizeRubPaymentProvider(dto.adminQrPaymentProvider)
+      : rubPaymentProvider;
+    const hasStaffQrPaymentProvider = dto.staffQrPaymentProvider !== undefined;
+    const staffQrPaymentProvider = hasStaffQrPaymentProvider
+      ? this.normalizeRubPaymentProvider(dto.staffQrPaymentProvider)
+      : rubPaymentProvider;
     const hasMultiflowTestMode = dto.multiflowTestMode !== undefined;
     const multiflowTestMode = hasMultiflowTestMode
       ? this.normalizeBoolean(dto.multiflowTestMode, false)
@@ -1172,6 +1183,8 @@ export class AdminService {
         rubUsdtRateSource,
         rubUsdtPairRateSource,
         rubPaymentProvider,
+        adminQrPaymentProvider,
+        staffQrPaymentProvider,
         multiflowTestMode,
         cbrCostMarkupPercent,
         rapiraCostMarkupPercent,
@@ -1265,6 +1278,8 @@ export class AdminService {
         ...(hasRubUsdtRateSource ? { rubUsdtRateSource } : {}),
         ...(hasRubUsdtPairRateSource ? { rubUsdtPairRateSource } : {}),
         ...(hasRubPaymentProvider ? { rubPaymentProvider } : {}),
+        ...(hasAdminQrPaymentProvider ? { adminQrPaymentProvider } : {}),
+        ...(hasStaffQrPaymentProvider ? { staffQrPaymentProvider } : {}),
         ...(hasMultiflowTestMode ? { multiflowTestMode } : {}),
         ...(hasCbrCostMarkupPercent ? { cbrCostMarkupPercent } : {}),
         ...(hasRapiraCostMarkupPercent ? { rapiraCostMarkupPercent } : {}),
@@ -1418,6 +1433,10 @@ export class AdminService {
       rubUsdtRateSource: config?.rubUsdtRateSource || "CBR",
       rubUsdtPairRateSource: config?.rubUsdtPairRateSource || "CBR",
       rubPaymentProvider: config?.rubPaymentProvider || "CBR",
+      adminQrPaymentProvider:
+        config?.adminQrPaymentProvider || config?.rubPaymentProvider || "CBR",
+      staffQrPaymentProvider:
+        config?.staffQrPaymentProvider || config?.rubPaymentProvider || "CBR",
       multiflowTestMode: config?.multiflowTestMode ?? false,
       cbrCostMarkupPercent: config?.cbrCostMarkupPercent ?? 5,
       rapiraCostMarkupPercent: config?.rapiraCostMarkupPercent ?? 3,
