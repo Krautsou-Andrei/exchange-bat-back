@@ -61,7 +61,7 @@ export class CalculateExchangeDto {
   @ApiPropertyOptional({
     example: "payment-bank-transfer",
     description:
-      "ID метода оплаты. Округление выполняется только при включённых переключателях курса и метода оплаты.",
+      "ID метода оплаты. Если он не передан, для округления используется выбранный receiveMethodId. Округление выполняется только при включённых переключателях курса и выбранного метода.",
   })
   paymentMethod?: string;
 }

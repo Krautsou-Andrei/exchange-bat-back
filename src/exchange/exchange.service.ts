@@ -140,29 +140,24 @@ export class ExchangeService {
 
     const fromAmount = amount;
     const calculatedToAmount = amount * exchangeRate;
-    const paymentMethodId =
+    const selectedMethodId =
       dto.paymentMethod?.trim() ||
+      dto.receiveMethodId?.trim() ||
       (ratePair.paymentMethodIds.length === 1
         ? ratePair.paymentMethodIds[0]
         : undefined);
-    const paymentMethod = paymentMethodId
+    const selectedMethod = selectedMethodId
       ? await this.prisma.exchangeMethod.findUnique({
-          where: { id: paymentMethodId },
+          where: { id: selectedMethodId },
           select: { id: true, type: true, rounded: true },
         })
       : null;
 
-    if (paymentMethodId && !paymentMethod) {
+    if (selectedMethodId && !selectedMethod) {
       throw new BadRequestException("Метод оплаты не найден");
     }
 
-    if (paymentMethod && paymentMethod.type !== "PAYMENT") {
-      throw new BadRequestException(
-        "Указанный метод не является методом оплаты",
-      );
-    }
-
-    const shouldRound = Boolean(ratePair.rounded && paymentMethod?.rounded);
+    const shouldRound = Boolean(ratePair.rounded && selectedMethod?.rounded);
     const toAmount = shouldRound
       ? this.roundAmountDown(calculatedToAmount, ratePair.roundingStep)
       : calculatedToAmount;
@@ -191,7 +186,7 @@ export class ExchangeService {
       range: displayRange,
       rounded: shouldRound,
       roundingStep: ratePair.roundingStep,
-      paymentMethod: paymentMethod?.id || null,
+      paymentMethod: selectedMethod?.id || null,
     };
   }
 

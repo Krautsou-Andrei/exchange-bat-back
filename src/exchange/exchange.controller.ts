@@ -73,11 +73,10 @@ export class ExchangeController {
         rate: "3.90/1",
         reverseRate: "0.2564",
         rateId: "rate-id",
-        receiveMethodId: "receive-method-id",
+        receiveMethodId: "receive-atm",
         exchangeMinAmount: 500,
         rounded: false,
         roundingStep: 1,
-        paymentMethod: "payment-bank-transfer",
       },
     },
   })
