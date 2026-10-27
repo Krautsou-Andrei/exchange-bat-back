@@ -138,7 +138,6 @@ export class ExchangeService {
       );
     }
 
-    const fromAmount = amount;
     const calculatedToAmount = amount * exchangeRate;
     const selectedMethodId =
       dto.paymentMethod?.trim() ||
@@ -158,9 +157,23 @@ export class ExchangeService {
     }
 
     const shouldRound = Boolean(ratePair.rounded && selectedMethod?.rounded);
-    const toAmount = shouldRound
-      ? this.roundAmountDown(calculatedToAmount, ratePair.roundingStep)
-      : calculatedToAmount;
+    const calculationProducesReceiveAmount =
+      this.normalizeCurrency(calculationToCurrency) ===
+      this.normalizeCurrency(dto.toCurrency);
+    const roundedReceiveAmount = shouldRound
+      ? this.roundAmountDown(
+          calculationProducesReceiveAmount ? calculatedToAmount : amount,
+          ratePair.roundingStep,
+        )
+      : calculationProducesReceiveAmount
+        ? calculatedToAmount
+        : amount;
+    const fromAmount = calculationProducesReceiveAmount
+      ? this.normalizeCalculatedAmount(roundedReceiveAmount / exchangeRate)
+      : roundedReceiveAmount;
+    const toAmount = calculationProducesReceiveAmount
+      ? roundedReceiveAmount
+      : this.normalizeCalculatedAmount(roundedReceiveAmount * exchangeRate);
     const exchangeMinAmount = Number(calculationExchangeMinAmount || 0);
 
     if (exchangeMinAmount > 0 && fromAmount < exchangeMinAmount) {
@@ -1337,6 +1350,10 @@ export class ExchangeService {
     if (!Number.isFinite(step) || step <= 0) return value;
 
     return Math.floor((value + Number.EPSILON) / step) * step;
+  }
+
+  private normalizeCalculatedAmount(value: number) {
+    return Number(value.toFixed(8));
   }
 
   private isUserMiniAppExchange(deliveryOptions?: ExchangeDeliveryOptions) {

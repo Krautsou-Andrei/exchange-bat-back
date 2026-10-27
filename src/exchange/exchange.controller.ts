@@ -58,7 +58,7 @@ export class ExchangeController {
   @ApiOperation({
     summary: "Рассчитать обмен до создания",
     description:
-      "Авторизация не требуется. Передайте сумму и валюты; расчёт применяет серверные комиссии и правила округления. Используйте возвращённые fromAmount, toAmount, rate, rateId и receiveMethodId в POST /api/exchange/create. Браузерный доступ ограничен разрешёнными CORS-origin.",
+      "Авторизация не требуется. Передайте сумму и валюты; расчёт применяет серверные комиссии и правила округления. Если включено округление, сервер уменьшает сумму получения до шага округления, затем пересчитывает сумму отправки по тому же курсу. Используйте возвращённые fromAmount, toAmount, rate, rateId и receiveMethodId в POST /api/exchange/create. Браузерный доступ ограничен разрешёнными CORS-origin.",
   })
   @ApiBody({ type: CalculateExchangeDto })
   @ApiResponse({
@@ -68,15 +68,15 @@ export class ExchangeController {
       example: {
         fromCurrency: "RUB",
         toCurrency: "THB",
-        fromAmount: 1000,
-        toAmount: 3900,
-        rate: "3.90/1",
-        reverseRate: "0.2564",
+        fromAmount: 14934,
+        toAmount: 5700,
+        rate: "2.62/1",
+        reverseRate: "1",
         rateId: "rate-id",
         receiveMethodId: "receive-atm",
-        exchangeMinAmount: 500,
-        rounded: false,
-        roundingStep: 1,
+        exchangeMinAmount: 1000,
+        rounded: true,
+        roundingStep: 100,
       },
     },
   })
