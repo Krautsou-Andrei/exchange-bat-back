@@ -391,7 +391,7 @@ export class TelegramUpdate implements OnModuleInit {
 
     await this.supportChatService.sendAdminQuickReply(
       user.id,
-      quote.message,
+      quote.operatorMessage,
       undefined,
       {
         userText: await this.telegramMessageService.renderTemplate(
@@ -399,8 +399,8 @@ export class TelegramUpdate implements OnModuleInit {
           {},
           user.telegramLanguage,
         ),
-        supportMessageText: quote.message,
-        topicText: quote.message,
+        supportMessageText: quote.operatorMessage,
+        topicText: quote.operatorMessage,
       },
     );
     await ctx
@@ -449,34 +449,37 @@ export class TelegramUpdate implements OnModuleInit {
         where: { id: request.receiveMethodId },
         select: { title: true, titleEn: true, titleTh: true, titleZh: true },
       });
-      const normalizedLanguage = (language || "ru")
-        .split("-")[0]
-        .toLowerCase();
+      const normalizedLanguage = (language || "ru").split("-")[0].toLowerCase();
       const receiveMethod =
         (normalizedLanguage === "en" && method?.titleEn) ||
         (normalizedLanguage === "th" && method?.titleTh) ||
         (normalizedLanguage === "zh" && method?.titleZh) ||
         method?.title ||
         request.receiveMethodId;
-      const message = await this.telegramMessageService.renderTemplate(
-        "START_EXCHANGE_QUOTE",
-        {
-          fromAmount: this.formatCurrencyAmount(
-            result.fromAmount,
-            result.fromCurrency,
-          ),
-          fromCurrency: result.fromCurrency,
-          toAmount: this.formatCurrencyAmount(
-            result.toAmount,
-            result.toCurrency,
-          ),
-          toCurrency: result.toCurrency,
-          receiveMethod: this.escapeTelegramHtml(receiveMethod),
-        },
-        language,
-      );
+      const templateVariables = {
+        fromAmount: this.formatCurrencyAmount(
+          result.fromAmount,
+          result.fromCurrency,
+        ),
+        fromCurrency: result.fromCurrency,
+        toAmount: this.formatCurrencyAmount(result.toAmount, result.toCurrency),
+        toCurrency: result.toCurrency,
+        receiveMethod: this.escapeTelegramHtml(receiveMethod),
+      };
+      const [message, operatorMessage] = await Promise.all([
+        this.telegramMessageService.renderTemplate(
+          "START_EXCHANGE_QUOTE",
+          templateVariables,
+          language,
+        ),
+        this.telegramMessageService.renderTemplate(
+          "START_EXCHANGE_OPERATOR_QUOTE",
+          templateVariables,
+          language,
+        ),
+      ]);
 
-      return { message };
+      return { message, operatorMessage };
     } catch {
       return null;
     }
