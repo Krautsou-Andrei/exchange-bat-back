@@ -375,6 +375,18 @@ export class TelegramButtonService {
     ];
   }
 
+  async startExchangeOperator(payload: string, language?: string) {
+    return [
+      [
+        await this.getCallbackButton(
+          "START_EXCHANGE_OPERATOR",
+          `start_exchange:operator:${payload}`,
+          language,
+        ),
+      ],
+    ];
+  }
+
   async thaiNamesGenerate(language?: string) {
     return [
       [

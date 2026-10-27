@@ -191,6 +191,14 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     textZh: "客服",
     url: "",
   },
+  START_EXCHANGE_OPERATOR: {
+    label: "Deep-link обмена: отправить оператору",
+    text: "Отправить оператору",
+    textEn: "Send to operator",
+    textTh: "ส่งให้เจ้าหน้าที่",
+    textZh: "发送给客服",
+    url: "",
+  },
   MENU_ABOUT: {
     label: "Главное меню: о нас",
     text: "О нас",

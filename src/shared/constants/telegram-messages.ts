@@ -41,6 +41,20 @@ Choose the section you need in the menu below.`,
 
 请在下方菜单中选择需要的部分。`,
   },
+  START_EXCHANGE_QUOTE: {
+    label: "Deep-link обмена: расчёт",
+    text: `<b>Расчёт обмена</b>\n\nОтдаёте: <b>{{fromAmount}} {{fromCurrency}}</b>\nПолучаете: <b>{{toAmount}} {{toCurrency}}</b>\nМетод получения: <b>{{receiveMethod}}</b>\n\nНажмите кнопку ниже, чтобы отправить заявку оператору.`,
+    textEn: `<b>Exchange quote</b>\n\nYou send: <b>{{fromAmount}} {{fromCurrency}}</b>\nYou receive: <b>{{toAmount}} {{toCurrency}}</b>\nReceive method: <b>{{receiveMethod}}</b>\n\nPress the button below to send the request to an operator.`,
+    textTh: `<b>ใบเสนอราคาแลกเปลี่ยน</b>\n\nคุณส่ง: <b>{{fromAmount}} {{fromCurrency}}</b>\nคุณได้รับ: <b>{{toAmount}} {{toCurrency}}</b>\nวิธีรับเงิน: <b>{{receiveMethod}}</b>\n\nกดปุ่มด้านล่างเพื่อส่งคำขอให้เจ้าหน้าที่`,
+    textZh: `<b>兑换报价</b>\n\n您支付: <b>{{fromAmount}} {{fromCurrency}}</b>\n您获得: <b>{{toAmount}} {{toCurrency}}</b>\n收款方式: <b>{{receiveMethod}}</b>\n\n点击下方按钮将请求发送给客服。`,
+  },
+  START_EXCHANGE_SENT_TO_OPERATOR: {
+    label: "Deep-link обмена: заявка отправлена оператору",
+    text: "✅ Заявка отправлена оператору. Он свяжется с вами здесь.",
+    textEn: "✅ The request was sent to an operator. They will contact you here.",
+    textTh: "✅ ส่งคำขอให้เจ้าหน้าที่แล้ว เจ้าหน้าที่จะติดต่อคุณที่นี่",
+    textZh: "✅ 请求已发送给客服，客服会在这里联系您。",
+  },
   BOT_SHORT_DESCRIPTION: {
     label: "Короткое описание бота",
     text: "{{titleApp}}: меню, заявки, реферальная программа и мини-приложение.",

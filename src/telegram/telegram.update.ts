@@ -44,6 +44,14 @@ type StartContext = Context & {
   payload?: string;
 };
 
+type StartExchangeRequest = {
+  payload: string;
+  fromCurrency: string;
+  toCurrency: string;
+  amount: number;
+  receiveMethodId: string;
+};
+
 type ContactContext = Context & {
   message?: {
     contact?: {
@@ -308,6 +316,29 @@ export class TelegramUpdate implements OnModuleInit {
         ctx.from.username,
         ctx.payload,
       );
+
+      const startExchangeRequest = this.parseStartExchangeRequest(ctx.payload);
+      if (startExchangeRequest) {
+        const quote = await this.buildStartExchangeQuote(
+          startExchangeRequest,
+          user.telegramLanguage,
+        );
+
+        if (quote) {
+          await ctx.telegram.sendMessage(ctx.from.id, quote.message, {
+            parse_mode: "HTML",
+            reply_markup: {
+              inline_keyboard:
+                await this.telegramButtonService.startExchangeOperator(
+                  startExchangeRequest.payload,
+                  user.telegramLanguage,
+                ),
+            },
+          });
+          return;
+        }
+      }
+
       const appUrl = this.getAppUrl(ctx.payload);
 
       await this.sendMainMenu(ctx, ctx.from.id, appUrl, user.telegramLanguage);
@@ -327,6 +358,127 @@ export class TelegramUpdate implements OnModuleInit {
         "Ошибка при отправке стартового сообщения (src/telegram/telegram.update.ts)",
         error,
       );
+    }
+  }
+
+  @Action(/^start_exchange:operator:(.+)$/)
+  async onStartExchangeOperator(@Ctx() ctx: Context) {
+    if (!ctx.from) return;
+
+    const callbackData = (ctx.callbackQuery as { data?: string } | undefined)
+      ?.data;
+    const payload = callbackData?.replace("start_exchange:operator:", "");
+    const request = this.parseStartExchangeRequest(payload);
+
+    if (!request) {
+      await this.answerCallbackQuerySafe(ctx, "Ссылка устарела");
+      return;
+    }
+
+    const user = await this.userService.findOrCreateUser(
+      ctx.from.id.toString(),
+      ctx.from.username,
+    );
+    const quote = await this.buildStartExchangeQuote(
+      request,
+      user.telegramLanguage,
+    );
+
+    if (!quote) {
+      await this.answerCallbackQuerySafe(ctx, "Не удалось пересчитать обмен");
+      return;
+    }
+
+    await this.supportChatService.sendAdminQuickReply(
+      user.id,
+      quote.message,
+      undefined,
+      {
+        userText: await this.telegramMessageService.renderTemplate(
+          "START_EXCHANGE_SENT_TO_OPERATOR",
+          {},
+          user.telegramLanguage,
+        ),
+        supportMessageText: quote.message,
+        topicText: quote.message,
+      },
+    );
+    await ctx
+      .editMessageReplyMarkup({ inline_keyboard: [] })
+      .catch(() => undefined);
+    await this.answerCallbackQuerySafe(ctx, "Отправлено оператору");
+  }
+
+  private parseStartExchangeRequest(
+    payload?: string,
+  ): StartExchangeRequest | null {
+    const normalizedPayload = String(payload || "").trim();
+    const match = normalizedPayload.match(
+      /^([A-Za-z0-9]+)_([A-Za-z0-9]+)_([0-9]+(?:[.,][0-9]+)?)_([A-Za-z0-9_-]+)$/,
+    );
+
+    if (!match) return null;
+
+    const amount = Number(match[3].replace(",", "."));
+    if (!Number.isFinite(amount) || amount <= 0) return null;
+
+    return {
+      payload: normalizedPayload,
+      fromCurrency: match[1].toUpperCase(),
+      toCurrency: match[2].toUpperCase(),
+      amount,
+      receiveMethodId: match[4],
+    };
+  }
+
+  private async buildStartExchangeQuote(
+    request: StartExchangeRequest,
+    language?: string,
+  ) {
+    try {
+      const result = await this.exchangeService.calculate({
+        fromCurrency: request.fromCurrency,
+        toCurrency: request.toCurrency,
+        amount: request.amount,
+        amountCurrency: request.fromCurrency,
+        calculationFromCurrency: request.fromCurrency,
+        calculationToCurrency: request.toCurrency,
+        receiveMethodId: request.receiveMethodId,
+      });
+      const method = await this.prisma.exchangeMethod.findUnique({
+        where: { id: request.receiveMethodId },
+        select: { title: true, titleEn: true, titleTh: true, titleZh: true },
+      });
+      const normalizedLanguage = (language || "ru")
+        .split("-")[0]
+        .toLowerCase();
+      const receiveMethod =
+        (normalizedLanguage === "en" && method?.titleEn) ||
+        (normalizedLanguage === "th" && method?.titleTh) ||
+        (normalizedLanguage === "zh" && method?.titleZh) ||
+        method?.title ||
+        request.receiveMethodId;
+      const message = await this.telegramMessageService.renderTemplate(
+        "START_EXCHANGE_QUOTE",
+        {
+          fromAmount: this.formatCurrencyAmount(
+            result.fromAmount,
+            result.fromCurrency,
+          ),
+          fromCurrency: result.fromCurrency,
+          toAmount: this.formatCurrencyAmount(
+            result.toAmount,
+            result.toCurrency,
+          ),
+          toCurrency: result.toCurrency,
+          receiveMethod: this.escapeTelegramHtml(receiveMethod),
+        },
+        language,
+      );
+
+      return { message };
+    } catch {
+      return null;
     }
   }
 
