@@ -1,0 +1,2 @@
+ALTER TABLE "ExchangeMethod"
+ADD COLUMN "rounded" BOOLEAN NOT NULL DEFAULT false;

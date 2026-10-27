@@ -77,6 +77,7 @@ type ExchangeMethodResponse = {
   icon: string;
   order: number;
   isActive: boolean;
+  rounded: boolean;
 };
 
 @Injectable()
@@ -202,7 +203,9 @@ export class RatesService {
       }),
       this.getExchangeMethods(),
     ]);
-    const methodTitleById = new Map(methods.map((method) => [method.id, method.title]));
+    const methodTitleById = new Map(
+      methods.map((method) => [method.id, method.title]),
+    );
     const rows = rates.map((rate) => ({
       pairId: this.buildPairId(rate.fromCurrency, rate.toCurrency),
       rangeId: rate.id,
@@ -212,11 +215,17 @@ export class RatesService {
       toCurrency: rate.toCurrency,
       order: rate.order,
       paymentMethodIds: rate.paymentMethodIds.join(","),
-      paymentMethods: rate.paymentMethodIds.map((id) => methodTitleById.get(id) || id).join(", "),
+      paymentMethods: rate.paymentMethodIds
+        .map((id) => methodTitleById.get(id) || id)
+        .join(", "),
       receiveMethodIds: rate.receiveMethodIds.join(","),
-      receiveMethods: rate.receiveMethodIds.map((id) => methodTitleById.get(id) || id).join(", "),
+      receiveMethods: rate.receiveMethodIds
+        .map((id) => methodTitleById.get(id) || id)
+        .join(", "),
       receiveMethodId: rate.receiveMethodId || "",
-      receiveMethod: rate.receiveMethodId ? methodTitleById.get(rate.receiveMethodId) || rate.receiveMethodId : "",
+      receiveMethod: rate.receiveMethodId
+        ? methodTitleById.get(rate.receiveMethodId) || rate.receiveMethodId
+        : "",
       exchangeMinAmount: rate.exchangeMinAmount,
       minAmount: rate.minAmount,
       maxAmount: rate.maxAmount ?? "",
@@ -230,7 +239,11 @@ export class RatesService {
       hiddenInMiniApp: rate.hiddenInMiniApp,
     }));
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Rates");
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet(rows),
+      "Rates",
+    );
     XLSX.utils.book_append_sheet(
       workbook,
       XLSX.utils.json_to_sheet(methods.map(this.toExchangeMethodResponse)),
@@ -241,8 +254,10 @@ export class RatesService {
 
   async importRatesExcel(fileBuffer: Buffer) {
     const workbook = XLSX.read(fileBuffer, { type: "buffer" });
-    const sheet = workbook.Sheets.Rates || workbook.Sheets[workbook.SheetNames[0]];
-    if (!sheet) throw new BadRequestException("Excel file must contain Rates sheet");
+    const sheet =
+      workbook.Sheets.Rates || workbook.Sheets[workbook.SheetNames[0]];
+    if (!sheet)
+      throw new BadRequestException("Excel file must contain Rates sheet");
     const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
       defval: "",
     });
@@ -276,8 +291,16 @@ export class RatesService {
         maxAmount: this.optionalNumberCell(row, "maxAmount"),
         fromRate: this.requiredCell(row, "fromRate"),
         toRate: this.requiredCell(row, "toRate"),
-        rateFromAmount: this.requiredCell(row, "rateFromAmount", this.requiredCell(row, "fromRate")),
-        rateToAmount: this.requiredCell(row, "rateToAmount", this.requiredCell(row, "toRate")),
+        rateFromAmount: this.requiredCell(
+          row,
+          "rateFromAmount",
+          this.requiredCell(row, "fromRate"),
+        ),
+        rateToAmount: this.requiredCell(
+          row,
+          "rateToAmount",
+          this.requiredCell(row, "toRate"),
+        ),
         receiveMethodId: this.optionalStringCell(row, "receiveMethodId"),
       });
       grouped.set(pairId, dto);
@@ -307,13 +330,18 @@ export class RatesService {
   ) {
     const rates = await this.findPairRows(fromCurrency, toCurrency);
     if (rates.length === 0) {
-      console.warn("[rates:auto-update] pair not found", { fromCurrency, toCurrency });
+      console.warn("[rates:auto-update] pair not found", {
+        fromCurrency,
+        toCurrency,
+      });
       return { updated: 0, pair: `${fromCurrency}-${toCurrency}` };
     }
     const rows = rates.map((row) => ({
       id: row.id,
       fromAmount: "1",
-      toAmount: this.formatExternalRate(row.receiveMethodId ? rate + methodDelta : rate),
+      toAmount: this.formatExternalRate(
+        row.receiveMethodId ? rate + methodDelta : rate,
+      ),
     }));
     return this.updateExternalRateRows(rates, rows);
   }
@@ -327,7 +355,10 @@ export class RatesService {
   ) {
     const rates = await this.findPairRows(fromCurrency, toCurrency);
     if (rates.length === 0) {
-      console.warn("[rates:auto-update] pair not found", { fromCurrency, toCurrency });
+      console.warn("[rates:auto-update] pair not found", {
+        fromCurrency,
+        toCurrency,
+      });
       return { updated: 0, pair: `${fromCurrency}-${toCurrency}` };
     }
     const rows = rates.map((row) => ({
@@ -357,7 +388,10 @@ export class RatesService {
         }),
       ),
     );
-    return { updated: rows.length, pair: `${rates[0].fromCurrency}-${rates[0].toCurrency}` };
+    return {
+      updated: rows.length,
+      pair: `${rates[0].fromCurrency}-${rates[0].toCurrency}`,
+    };
   }
 
   async getTelegramRatePairs(page = 1, limit = 8) {
@@ -392,15 +426,13 @@ export class RatesService {
 
     for (const rate of rates) {
       const id = this.buildPairId(rate.fromCurrency, rate.toCurrency);
-      const current =
-        pairs.get(id) ||
-        {
-          id,
-          fromCurrency: rate.fromCurrency,
-          toCurrency: rate.toCurrency,
-          rate: `${rate.rateFromAmount} ${rate.fromCurrency} = ${rate.rateToAmount} ${rate.toCurrency}`,
-          ranges: [],
-        };
+      const current = pairs.get(id) || {
+        id,
+        fromCurrency: rate.fromCurrency,
+        toCurrency: rate.toCurrency,
+        rate: `${rate.rateFromAmount} ${rate.fromCurrency} = ${rate.rateToAmount} ${rate.toCurrency}`,
+        ranges: [],
+      };
 
       current.ranges.push({
         title: this.formatTelegramRateRangeTitle(rate, methodTitleById),
@@ -775,6 +807,7 @@ export class RatesService {
       icon: method.icon,
       order: method.order,
       isActive: method.isActive,
+      rounded: method.rounded,
     };
   }
 
@@ -805,14 +838,20 @@ export class RatesService {
   }
 
   private normalizeCurrencyCode(value: string) {
-    return String(value || "").replace(/[\s_-]+/g, "").toUpperCase();
+    return String(value || "")
+      .replace(/[\s_-]+/g, "")
+      .toUpperCase();
   }
 
   private formatExternalRate(value: number) {
     return Number(value.toFixed(4)).toString();
   }
 
-  private requiredCell(row: Record<string, unknown>, key: string, fallback?: string) {
+  private requiredCell(
+    row: Record<string, unknown>,
+    key: string,
+    fallback?: string,
+  ) {
     const value = this.optionalStringCell(row, key) || fallback || "";
     if (!value) throw new BadRequestException(`Column ${key} is required`);
     return value;
@@ -823,7 +862,11 @@ export class RatesService {
     return value === undefined || value === null ? "" : String(value).trim();
   }
 
-  private numberCell(row: Record<string, unknown>, key: string, fallback: number) {
+  private numberCell(
+    row: Record<string, unknown>,
+    key: string,
+    fallback: number,
+  ) {
     const value = this.optionalNumberCell(row, key);
     return value === undefined ? fallback : value;
   }
@@ -845,7 +888,11 @@ export class RatesService {
       .filter(Boolean);
   }
 
-  private booleanCell(row: Record<string, unknown>, key: string, fallback: boolean) {
+  private booleanCell(
+    row: Record<string, unknown>,
+    key: string,
+    fallback: boolean,
+  ) {
     const value = this.optionalStringCell(row, key).toLowerCase();
     if (!value) return fallback;
     return ["true", "1", "yes", "да"].includes(value);
@@ -872,6 +919,7 @@ export class RatesService {
       icon: dto.icon,
       order: dto.order ?? 0,
       isActive: dto.isActive ?? true,
+      rounded: dto.rounded ?? false,
     };
   }
 

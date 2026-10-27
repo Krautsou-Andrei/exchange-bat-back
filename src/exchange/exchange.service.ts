@@ -139,7 +139,33 @@ export class ExchangeService {
     }
 
     const fromAmount = amount;
-    const toAmount = amount * exchangeRate;
+    const calculatedToAmount = amount * exchangeRate;
+    const paymentMethodId =
+      dto.paymentMethod?.trim() ||
+      (ratePair.paymentMethodIds.length === 1
+        ? ratePair.paymentMethodIds[0]
+        : undefined);
+    const paymentMethod = paymentMethodId
+      ? await this.prisma.exchangeMethod.findUnique({
+          where: { id: paymentMethodId },
+          select: { id: true, type: true, rounded: true },
+        })
+      : null;
+
+    if (paymentMethodId && !paymentMethod) {
+      throw new BadRequestException("Метод оплаты не найден");
+    }
+
+    if (paymentMethod && paymentMethod.type !== "PAYMENT") {
+      throw new BadRequestException(
+        "Указанный метод не является методом оплаты",
+      );
+    }
+
+    const shouldRound = Boolean(ratePair.rounded && paymentMethod?.rounded);
+    const toAmount = shouldRound
+      ? this.roundAmountDown(calculatedToAmount, ratePair.roundingStep)
+      : calculatedToAmount;
     const exchangeMinAmount = Number(calculationExchangeMinAmount || 0);
 
     if (exchangeMinAmount > 0 && fromAmount < exchangeMinAmount) {
@@ -163,8 +189,9 @@ export class ExchangeService {
       receiveMethodId: selectedRange.receiveMethodId,
       exchangeMinAmount,
       range: displayRange,
-      rounded: ratePair.rounded,
+      rounded: shouldRound,
       roundingStep: ratePair.roundingStep,
+      paymentMethod: paymentMethod?.id || null,
     };
   }
 
@@ -1308,6 +1335,13 @@ export class ExchangeService {
 
   private normalizeCurrency(currency: string) {
     return currency.trim().toUpperCase();
+  }
+
+  private roundAmountDown(value: number, stepValue: number) {
+    const step = Number(stepValue);
+    if (!Number.isFinite(step) || step <= 0) return value;
+
+    return Math.floor((value + Number.EPSILON) / step) * step;
   }
 
   private isUserMiniAppExchange(deliveryOptions?: ExchangeDeliveryOptions) {

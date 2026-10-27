@@ -55,6 +55,15 @@ export class CalculateExchangeDto {
   @IsString()
   @ApiPropertyOptional({ example: "receive-method-id" })
   receiveMethodId?: string;
+
+  @IsOptional()
+  @IsString()
+  @ApiPropertyOptional({
+    example: "payment-bank-transfer",
+    description:
+      "ID метода оплаты. Округление выполняется только при включённых переключателях курса и метода оплаты.",
+  })
+  paymentMethod?: string;
 }
 
 export class CreateExchangeDto {

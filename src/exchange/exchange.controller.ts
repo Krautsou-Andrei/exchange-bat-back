@@ -77,6 +77,7 @@ export class ExchangeController {
         exchangeMinAmount: 500,
         rounded: false,
         roundingStep: 1,
+        paymentMethod: "payment-bank-transfer",
       },
     },
   })

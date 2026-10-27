@@ -1,11 +1,5 @@
 import { Type } from "class-transformer";
-import {
-  IsBoolean,
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-} from "class-validator";
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString } from "class-validator";
 
 export const EXCHANGE_METHOD_TYPES = ["PAYMENT", "RECEIVE"] as const;
 export const EXCHANGE_METHOD_ICONS = [
@@ -82,4 +76,8 @@ export class UpsertExchangeMethodDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  rounded?: boolean;
 }
