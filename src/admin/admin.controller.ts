@@ -440,7 +440,9 @@ export class AdminController {
     summary: "Выгрузка пользователей в Excel с учётом фильтров",
   })
   async exportUsers(@Query() query: GetUsersDto, @Res() response: Response) {
-    const buffer = await this.adminService.exportUsers(this.getUserFilter(query));
+    const buffer = await this.adminService.exportUsers(
+      this.getUserFilter(query),
+    );
     const filename = `users-${new Date().toISOString().slice(0, 10)}.xlsx`;
 
     response.setHeader(
@@ -451,6 +453,41 @@ export class AdminController {
       "Content-Disposition",
       `attachment; filename="${filename}"`,
     );
+    response.send(buffer);
+  }
+
+  @Get("/users/export-link")
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
+  @ApiOperation({
+    summary: "Создание одноразовой ссылки для выгрузки пользователей в Excel",
+  })
+  createUsersExportLink(@Query() query: GetUsersDto) {
+    return {
+      token: this.adminService.createUserExportDownload(
+        this.getUserFilter(query),
+      ),
+    };
+  }
+
+  @Get("/users/export/download/:token")
+  @PublicRoute()
+  @ApiOperation({ summary: "Скачивание подготовленной выгрузки пользователей" })
+  async downloadUsersExport(
+    @Param("token") token: string,
+    @Res() response: Response,
+  ) {
+    const buffer = await this.adminService.consumeUserExportDownload(token);
+    const filename = `users-${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+    response.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    response.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${filename}"`,
+    );
+    response.setHeader("Cache-Control", "no-store");
     response.send(buffer);
   }
 

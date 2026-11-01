@@ -4,6 +4,7 @@ import {
   NotFoundException,
   Optional,
 } from "@nestjs/common";
+import { randomUUID } from "crypto";
 import {
   Admin,
   ADMIN_ROLES,
@@ -47,6 +48,13 @@ import * as XLSX from "xlsx";
 
 type ReferralDefaultTarget = "refLevel1" | "refLevel2" | "refTransaction";
 
+type UserExportDownload = {
+  expiresAt: number;
+  filters?: Parameters<typeof userFilters>[0];
+};
+
+const USER_EXPORT_LINK_TTL_MS = 5 * 60 * 1000;
+
 const REFERRAL_DEFAULT_TARGETS: Record<
   ReferralDefaultTarget,
   {
@@ -84,6 +92,8 @@ type QuickReplyAction =
 
 @Injectable()
 export class AdminService {
+  private readonly userExportDownloads = new Map<string, UserExportDownload>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly exchangeService: ExchangeService,
@@ -314,7 +324,9 @@ export class AdminService {
       diditSessionId: user.diditSessionId,
       diditSessionUrl: user.diditSessionUrl,
       diditStatus: user.diditStatus,
-      diditPayload: user.diditPayload ? JSON.stringify(user.diditPayload) : null,
+      diditPayload: user.diditPayload
+        ? JSON.stringify(user.diditPayload)
+        : null,
       diditVerifiedAt: user.diditVerifiedAt?.toISOString() ?? null,
       diditExportedAt: user.diditExportedAt?.toISOString() ?? null,
       diditExportError: user.diditExportError,
@@ -348,6 +360,38 @@ export class AdminService {
       type: "buffer",
       bookType: "xlsx",
     }) as Buffer;
+  }
+
+  createUserExportDownload(filters?: Parameters<typeof userFilters>[0]) {
+    const now = Date.now();
+
+    for (const [token, download] of this.userExportDownloads) {
+      if (download.expiresAt <= now) {
+        this.userExportDownloads.delete(token);
+      }
+    }
+
+    const token = randomUUID();
+
+    this.userExportDownloads.set(token, {
+      expiresAt: now + USER_EXPORT_LINK_TTL_MS,
+      filters,
+    });
+
+    return token;
+  }
+
+  async consumeUserExportDownload(token: string) {
+    const download = this.userExportDownloads.get(token);
+
+    if (!download || download.expiresAt <= Date.now()) {
+      this.userExportDownloads.delete(token);
+      throw new NotFoundException("Ссылка на выгрузку истекла");
+    }
+
+    this.userExportDownloads.delete(token);
+
+    return this.exportUsers(download.filters);
   }
 
   async createUser(dto: UpdateUserDto): Promise<User> {
