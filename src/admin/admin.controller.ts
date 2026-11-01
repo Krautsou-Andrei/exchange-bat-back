@@ -415,7 +415,47 @@ export class AdminController {
   @Get("/users")
   @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   async getAllUsesrs(@Query() query: GetUsersDto) {
-    const filter = {
+    const filter = this.getUserFilter(query);
+
+    try {
+      return await this.adminService.getAllUsers(
+        Number(query.page),
+        Number(query.limit),
+        filter,
+      );
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      return {
+        success: false,
+        message: "Ошибка при получении пользователей",
+        error: errorMessage,
+      };
+    }
+  }
+
+  @Get("/users/export")
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
+  @ApiOperation({
+    summary: "Выгрузка пользователей в Excel с учётом фильтров",
+  })
+  async exportUsers(@Query() query: GetUsersDto, @Res() response: Response) {
+    const buffer = await this.adminService.exportUsers(this.getUserFilter(query));
+    const filename = `users-${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+    response.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    response.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${filename}"`,
+    );
+    response.send(buffer);
+  }
+
+  private getUserFilter(query: GetUsersDto) {
+    return {
       id: query.id?.toString(),
       search: query.search?.toString(),
       telegramId: query.telegramId?.toString(),
@@ -438,22 +478,6 @@ export class AdminController {
       verifyAddress: query.verifyAddress?.toString(),
       verifyPassport: query.verifyPassport?.toString(),
     };
-
-    try {
-      return await this.adminService.getAllUsers(
-        Number(query.page),
-        Number(query.limit),
-        filter,
-      );
-    } catch (error) {
-      const errorMessage = getErrorMessage(error);
-
-      return {
-        success: false,
-        message: "Ошибка при получении пользователей",
-        error: errorMessage,
-      };
-    }
   }
 
   @Get("/users/by-id/:userId")

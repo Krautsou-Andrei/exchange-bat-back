@@ -43,6 +43,7 @@ import {
 } from "src/shared/constants/project-config";
 import { NotificationService } from "src/notification/notification.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import * as XLSX from "xlsx";
 
 type ReferralDefaultTarget = "refLevel1" | "refLevel2" | "refTransaction";
 
@@ -286,6 +287,67 @@ export class AdminService {
       page,
       limit,
     };
+  }
+
+  async exportUsers(filters?: Parameters<typeof userFilters>[0]) {
+    const users = await this.prisma.user.findMany({
+      where: userFilters(filters),
+      orderBy: { createdAt: "desc" },
+    });
+    const rows = users.map((user) => ({
+      id: user.id,
+      telegramId: user.telegramId,
+      telegramLanguage: user.telegramLanguage,
+      username: user.username,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      role: user.role,
+      phone: user.phone,
+      photo: user.photo,
+      address: user.address,
+      passport: user.passport,
+      addressPhoto: user.addressPhoto,
+      selfiePhoto: user.selfiePhoto,
+      passportPhoto: user.passportPhoto,
+      verifyPhones: user.verifyPhones.join("\n"),
+      diditSessionId: user.diditSessionId,
+      diditSessionUrl: user.diditSessionUrl,
+      diditStatus: user.diditStatus,
+      diditPayload: user.diditPayload ? JSON.stringify(user.diditPayload) : null,
+      diditVerifiedAt: user.diditVerifiedAt?.toISOString() ?? null,
+      diditExportedAt: user.diditExportedAt?.toISOString() ?? null,
+      diditExportError: user.diditExportError,
+      diditExportChatId: user.diditExportChatId,
+      altunWallet: user.altunWallet,
+      wallet: user.wallet,
+      error: user.error,
+      isExamplePassport: user.isExamplePassport,
+      isExampleRegister: user.isExampleRegister,
+      isExampleSelfy: user.isExampleSelfy,
+      referralCode: user.referralCode,
+      inviterCode: user.inviterCode,
+      balance: user.balance,
+      refLevel1: user.refLevel1,
+      refLevel2: user.refLevel2,
+      refTransaction: user.refTransaction,
+      startVerify: user.startVerify,
+      status: user.status,
+      verify: user.verify,
+      verifyAddress: user.verifyAddress,
+      verifyPassport: user.verifyPassport,
+      createdAt: user.createdAt.toISOString(),
+      updatedAt: user.updatedAt.toISOString(),
+    }));
+    const workbook = XLSX.utils.book_new();
+    const sheet = XLSX.utils.json_to_sheet(rows);
+
+    XLSX.utils.book_append_sheet(workbook, sheet, "Users");
+
+    return XLSX.write(workbook, {
+      type: "buffer",
+      bookType: "xlsx",
+    }) as Buffer;
   }
 
   async createUser(dto: UpdateUserDto): Promise<User> {
