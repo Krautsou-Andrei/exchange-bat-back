@@ -131,14 +131,36 @@ export class TelegramButtonService {
     ]);
   }
 
-  async getButtonsList(page = 1, limit = 10, params?: { key?: string }) {
+  async getButtonsList(
+    page = 1,
+    limit = 10,
+    params?: { key?: string; search?: string },
+  ) {
     await this.ensureDefaultButtons();
 
     const safeLimit = Math.max(limit, 1);
     const skip = Math.max(page - 1, 0) * safeLimit;
-    const where = params?.key
-      ? { key: { contains: params.key, mode: "insensitive" as const } }
-      : {};
+    const search = params?.search?.trim();
+    const filters = [
+      ...(params?.key
+        ? [{ key: { contains: params.key, mode: "insensitive" as const } }]
+        : []),
+      ...(search
+        ? [
+            {
+              OR: [
+                { key: { contains: search, mode: "insensitive" as const } },
+                { label: { contains: search, mode: "insensitive" as const } },
+                { text: { contains: search, mode: "insensitive" as const } },
+                { textEn: { contains: search, mode: "insensitive" as const } },
+                { textTh: { contains: search, mode: "insensitive" as const } },
+                { textZh: { contains: search, mode: "insensitive" as const } },
+              ],
+            },
+          ]
+        : []),
+    ];
+    const where = filters.length ? { AND: filters } : {};
     const [data, total] = await Promise.all([
       this.prisma.telegramButton.findMany({
         where,
@@ -763,13 +785,6 @@ export class TelegramButtonService {
         ),
       ],
       [
-        await this.getCallbackButton(
-          "SUPPORT_REPLY_CANCEL",
-          "support_quick_reply:CANCEL" + callbackSuffix,
-          language,
-        ),
-      ],
-      [
         await this.getFarewellCallbackButton(
           "FAREWELL_1",
           "SUPPORT_REPLY_FAREWELL_1",
@@ -793,6 +808,20 @@ export class TelegramButtonService {
           language,
         ),
       ],
+      [
+        await this.getCallbackButton(
+          "SUPPORT_REPLY_COMPLETE_SILENTLY",
+          "support_quick_reply:COMPLETE_SILENTLY" + callbackSuffix,
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "SUPPORT_REPLY_CANCEL",
+          "support_quick_reply:CANCEL" + callbackSuffix,
+          language,
+        ),
+      ],
     ];
 
     return route === "transactions"
@@ -800,7 +829,10 @@ export class TelegramButtonService {
           row.every(
             (button) =>
               !button.callback_data.startsWith("support_quick_reply:QR") &&
-              !button.callback_data.startsWith("support_quick_reply:CANCEL"),
+              !button.callback_data.startsWith("support_quick_reply:CANCEL") &&
+              !button.callback_data.startsWith(
+                "support_quick_reply:COMPLETE_SILENTLY",
+              ),
           ),
         )
       : keyboard;

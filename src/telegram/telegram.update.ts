@@ -1084,7 +1084,7 @@ export class TelegramUpdate implements OnModuleInit {
   }
 
   @Action(
-    /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/,
+    /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|COMPLETE_SILENTLY|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/,
   )
   async onSupportQuickReply(@Ctx() ctx: Context) {
     const callbackQuery = ctx.callbackQuery as any;
@@ -1102,7 +1102,7 @@ export class TelegramUpdate implements OnModuleInit {
 
     const [, action, userIdFromCallback] =
       callbackData.match(
-        /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/,
+        /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|COMPLETE_SILENTLY|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/,
       ) || [];
     const quickReplyAction = action as
       | "QR"
@@ -1111,6 +1111,7 @@ export class TelegramUpdate implements OnModuleInit {
       | "WAIT_RECEIPT"
       | "THANKS"
       | "CANCEL"
+      | "COMPLETE_SILENTLY"
       | "FAREWELL_1"
       | "FAREWELL_2"
       | "FAREWELL_3"
@@ -1166,17 +1167,24 @@ export class TelegramUpdate implements OnModuleInit {
       return;
     }
 
-    const text = await this.telegramMessageService.supportQuickReply(
-      quickReplyAction,
-      topic.user.telegramLanguage,
-    );
-
     if (quickReplyAction === "CANCEL") {
       await this.exchangeService.cancelLatestExchangeForUser(topic.userId);
       await this.removeActionButtons(ctx);
       await this.answerCallbackQuerySafe(ctx, "Обмен отменён");
       return;
     }
+
+    if (quickReplyAction === "COMPLETE_SILENTLY") {
+      await this.markLatestExchangeOk(topic.userId);
+      await this.removeQrButton(ctx);
+      await this.answerCallbackQuerySafe(ctx, "Обмен завершён");
+      return;
+    }
+
+    const text = await this.telegramMessageService.supportQuickReply(
+      quickReplyAction,
+      topic.user.telegramLanguage,
+    );
 
     if (quickReplyAction === "QR") {
       try {
@@ -1219,9 +1227,17 @@ export class TelegramUpdate implements OnModuleInit {
     if (quickReplyAction === "WAIT_RECEIPT") {
       await this.markLatestExchangeWaitReceipt(topic.userId);
     }
-    if (quickReplyAction === "THANKS") {
+    if (
+      quickReplyAction === "THANKS" ||
+      quickReplyAction === "FAREWELL_1" ||
+      quickReplyAction === "FAREWELL_2" ||
+      quickReplyAction === "FAREWELL_3"
+    ) {
       await this.markLatestExchangeOk(topic.userId);
       await this.removeQrButton(ctx);
+    }
+    if (quickReplyAction === "HELLO" || quickReplyAction === "KYC") {
+      await this.markLatestExchangeInProgress(topic.userId);
     }
     await this.answerCallbackQuerySafe(ctx, "Отправлено");
   }
@@ -1312,6 +1328,35 @@ export class TelegramUpdate implements OnModuleInit {
       await this.prisma.payment.update({
         where: { id: exchange.payment.id },
         data: { statusPayment: STATUS_EXCHANGE.HOLD },
+      });
+    }
+  }
+
+  private async markLatestExchangeInProgress(userId: string) {
+    const exchange = await this.prisma.exchange.findFirst({
+      where: {
+        userId,
+        statusExchange: {
+          notIn: [STATUS_EXCHANGE.OK, STATUS_EXCHANGE.CANCELED],
+        },
+      },
+      include: { payment: true },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!exchange) {
+      return;
+    }
+
+    await this.prisma.exchange.update({
+      where: { id: exchange.id },
+      data: { statusExchange: STATUS_EXCHANGE.IN_PROGRESS },
+    });
+
+    if (exchange.payment) {
+      await this.prisma.payment.update({
+        where: { id: exchange.payment.id },
+        data: { statusPayment: STATUS_EXCHANGE.IN_PROGRESS },
       });
     }
   }

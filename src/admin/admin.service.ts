@@ -86,6 +86,7 @@ type QuickReplyAction =
   | "QR"
   | "KYC"
   | "CANCEL"
+  | "COMPLETE_SILENTLY"
   | "FAREWELL_1"
   | "FAREWELL_2"
   | "FAREWELL_3";
@@ -756,6 +757,10 @@ export class AdminService {
       throw new NotFoundException(`Exchange with id ${exchangeId} not found`);
     }
 
+    if (action === "COMPLETE_SILENTLY") {
+      return this.completeExchangeSilently(exchangeId);
+    }
+
     if (
       !this.supportChatService ||
       !this.telegramMessageService ||
@@ -801,6 +806,13 @@ export class AdminService {
       await this.sendExchangeQr(exchangeId);
     }
 
+    if (action === "HELLO" || action === "KYC") {
+      await this.editExchange(exchangeId, {
+        statusExchange: STATUS_EXCHANGE.IN_PROGRESS,
+        statusPayment: STATUS_EXCHANGE.IN_PROGRESS,
+      });
+    }
+
     if (action === "WAIT_RECEIPT") {
       await this.editExchange(exchangeId, {
         statusExchange: STATUS_EXCHANGE.HOLD,
@@ -812,11 +824,53 @@ export class AdminService {
       await this.exchangeService.cancelExchange(exchangeId);
     }
 
-    if (action === "THANKS") {
+    if (
+      action === "THANKS" ||
+      action === "FAREWELL_1" ||
+      action === "FAREWELL_2" ||
+      action === "FAREWELL_3"
+    ) {
       await this.editExchange(exchangeId, {
         statusExchange: STATUS_EXCHANGE.OK,
         statusPayment: STATUS_EXCHANGE.OK,
       });
+    }
+
+    return { success: true };
+  }
+
+  private async completeExchangeSilently(exchangeId: string) {
+    const exchange = await this.prisma.exchange.findUnique({
+      where: { id: exchangeId },
+      include: { payment: true },
+    });
+
+    if (!exchange) {
+      throw new NotFoundException(`Exchange with id ${exchangeId} not found`);
+    }
+
+    if (exchange.statusExchange === STATUS_EXCHANGE.CANCELED) {
+      throw new BadRequestException("Canceled exchange cannot be completed");
+    }
+
+    if (exchange.statusExchange === STATUS_EXCHANGE.OK) {
+      return { success: true };
+    }
+
+    const updatedExchange = await this.prisma.exchange.update({
+      where: { id: exchangeId },
+      data: { statusExchange: STATUS_EXCHANGE.OK },
+    });
+
+    if (exchange.payment) {
+      await this.prisma.payment.update({
+        where: { id: exchange.payment.id },
+        data: { statusPayment: STATUS_EXCHANGE.OK },
+      });
+    }
+
+    if (updatedExchange.fromCurrency.toUpperCase() === "USDT") {
+      await this.referralService.processReferralPayment(updatedExchange);
     }
 
     return { success: true };
@@ -846,7 +900,7 @@ export class AdminService {
     }
 
     const text = await this.telegramMessageService.supportQuickReply(
-      action,
+      action as Exclude<QuickReplyAction, "COMPLETE_SILENTLY">,
       transaction.user.telegramLanguage,
     );
 

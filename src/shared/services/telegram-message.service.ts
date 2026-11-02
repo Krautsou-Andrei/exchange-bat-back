@@ -404,12 +404,36 @@ export class TelegramMessageService {
     ]);
   }
 
-  async getMessagesList(page = 1, limit = 10, params?: { key?: string }) {
+  async getMessagesList(
+    page = 1,
+    limit = 10,
+    params?: { key?: string; search?: string },
+  ) {
     await this.ensureDefaultMessages();
 
     const safeLimit = Math.max(limit, 1);
     const skip = Math.max(page - 1, 0) * safeLimit;
-    const where = params?.key
+    const search = params?.search?.trim();
+    const filters = [
+      ...(params?.key
+        ? [{ key: { contains: params.key, mode: "insensitive" as const } }]
+        : []),
+      ...(search
+        ? [
+            {
+              OR: [
+                { key: { contains: search, mode: "insensitive" as const } },
+                { label: { contains: search, mode: "insensitive" as const } },
+                { text: { contains: search, mode: "insensitive" as const } },
+                { textEn: { contains: search, mode: "insensitive" as const } },
+                { textTh: { contains: search, mode: "insensitive" as const } },
+                { textZh: { contains: search, mode: "insensitive" as const } },
+              ],
+            },
+          ]
+        : []),
+    ];
+    const where = filters.length
       ? {
           AND: [
             {
@@ -425,7 +449,7 @@ export class TelegramMessageService {
                 ],
               },
             },
-            { key: { contains: params.key, mode: "insensitive" as const } },
+            ...filters,
           ],
         }
       : {

@@ -727,11 +727,12 @@ export class AdminController {
     @Query("page") page?: string,
     @Query("limit") limit?: string,
     @Query("key") key?: string,
+    @Query("search") search?: string,
   ) {
     return this.telegramMessageService.getMessagesList(
       Number(page) || 1,
       Number(limit) || 10,
-      { key },
+      { key, search },
     );
   }
 
@@ -768,11 +769,12 @@ export class AdminController {
     @Query("page") page?: string,
     @Query("limit") limit?: string,
     @Query("key") key?: string,
+    @Query("search") search?: string,
   ) {
     return this.telegramButtonService.getButtonsList(
       Number(page) || 1,
       Number(limit) || 10,
-      { key },
+      { key, search },
     );
   }
 
@@ -959,6 +961,7 @@ export class AdminController {
         | "QR"
         | "KYC"
         | "CANCEL"
+        | "COMPLETE_SILENTLY"
         | "FAREWELL_1"
         | "FAREWELL_2"
         | "FAREWELL_3";
@@ -972,6 +975,7 @@ export class AdminController {
         dto.action !== "WAIT_RECEIPT" &&
         dto.action !== "THANKS" &&
         dto.action !== "CANCEL" &&
+        dto.action !== "COMPLETE_SILENTLY" &&
         dto.action !== "FAREWELL_1" &&
         dto.action !== "FAREWELL_2" &&
         dto.action !== "FAREWELL_3"

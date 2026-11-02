@@ -303,6 +303,12 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     textEn: "Cancel exchange",
     url: "",
   },
+  SUPPORT_REPLY_COMPLETE_SILENTLY: {
+    label: "Быстрый ответ: завершить обмен без уведомления",
+    text: "Завершить без уведомления",
+    textEn: "Complete without notification",
+    url: "",
+  },
   SUPPORT_REPLY_FAREWELL_1: {
     label: "Быстрый ответ: прощание 1",
     text: "Прощание 1",

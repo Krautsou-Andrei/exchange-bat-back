@@ -1,5 +1,7 @@
 import { EXTERNAL_PAYMENT_STATUS, STATUS_EXCHANGE } from "@prisma/client";
 
+jest.mock("uuid", () => ({ v4: () => "test-uuid" }));
+
 import { ExchangeService } from "./exchange.service";
 
 describe("ExchangeService external payment status reconciliation", () => {

@@ -5,6 +5,48 @@ jest.mock("uuid", () => ({ v4: () => "test-uuid" }));
 import { AdminService } from "./admin.service";
 
 describe("AdminService.exportUsers", () => {
+  it("completes an exchange without sending the client a message", async () => {
+    const exchange = {
+      id: "exchange-1",
+      statusExchange: "IN_PROGRESS",
+      fromCurrency: "RUB",
+      payment: { id: "payment-1" },
+    };
+    const prisma = {
+      exchange: {
+        findUnique: jest.fn().mockResolvedValue(exchange),
+        update: jest.fn().mockResolvedValue({
+          ...exchange,
+          statusExchange: "OK",
+        }),
+      },
+      payment: { update: jest.fn().mockResolvedValue(exchange.payment) },
+    };
+    const supportChatService = { sendAdminQuickReply: jest.fn() };
+    const referralService = { processReferralPayment: jest.fn() };
+    const service = new AdminService(
+      prisma as never,
+      undefined as never,
+      referralService as never,
+      undefined as never,
+      supportChatService as never,
+    );
+
+    await expect(
+      service.sendExchangeQuickReply("exchange-1", "COMPLETE_SILENTLY"),
+    ).resolves.toEqual({ success: true });
+
+    expect(prisma.exchange.update).toHaveBeenCalledWith({
+      where: { id: "exchange-1" },
+      data: { statusExchange: "OK" },
+    });
+    expect(prisma.payment.update).toHaveBeenCalledWith({
+      where: { id: "payment-1" },
+      data: { statusPayment: "OK" },
+    });
+    expect(supportChatService.sendAdminQuickReply).not.toHaveBeenCalled();
+  });
+
   it("creates an Excel workbook with the exported users", async () => {
     const user = {
       id: "user-1",
