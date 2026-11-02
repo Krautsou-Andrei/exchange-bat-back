@@ -2,6 +2,8 @@ import { ForbiddenException } from "@nestjs/common";
 import { EXTERNAL_PAYMENT_STATUS } from "@prisma/client";
 import { createHmac } from "crypto";
 
+jest.mock("uuid", () => ({ v4: () => "test-uuid" }));
+
 import { ExternalPaymentsService } from "./external-payments.service";
 
 const partnerSecret = "partner-hmac-secret";
@@ -11,6 +13,36 @@ const timestamp = Math.floor(Date.now() / 1000).toString();
 const sign = (signatureTimestamp = timestamp) =>
   createHmac("sha256", partnerSecret)
     .update(["GET", path, "", "", signatureTimestamp, ""].join("\n"))
+    .digest("hex");
+
+const calculationPath = "/api/partner/payments/calculate";
+const calculationBody = JSON.stringify({
+  fromCurrency: "RUB",
+  toCurrency: "THB",
+  amount: 15000,
+  amountCurrency: "RUB",
+  receiveMethodId: "receive-atm",
+});
+const signCalculation = () =>
+  createHmac("sha256", partnerSecret)
+    .update(
+      ["POST", calculationPath, "", calculationBody, timestamp, ""].join("\n"),
+    )
+    .digest("hex");
+
+const methodsPath = "/api/partner/payments/exchange-methods?type=RECEIVE";
+const signMethods = () =>
+  createHmac("sha256", partnerSecret)
+    .update(
+      [
+        "GET",
+        "/api/partner/payments/exchange-methods",
+        "type=RECEIVE",
+        "",
+        timestamp,
+        "",
+      ].join("\n"),
+    )
     .digest("hex");
 
 describe("ExternalPaymentsService partner API", () => {
@@ -49,11 +81,16 @@ describe("ExternalPaymentsService partner API", () => {
     diditConfig: { upsert: jest.fn() },
     externalPaymentService: { updateMany: jest.fn() },
   };
-  const exchangeService = { refreshExternalPaymentStatus: jest.fn() };
+  const exchangeService = {
+    calculate: jest.fn(),
+    refreshExternalPaymentStatus: jest.fn(),
+  };
+  const ratesService = { getExchangeMethods: jest.fn() };
   const rubPaymentProvider = { validateConfiguration: jest.fn() };
   const service = new ExternalPaymentsService(
     prisma as never,
     exchangeService as never,
+    ratesService as never,
     rubPaymentProvider as never,
     { decrypt: jest.fn().mockReturnValue(partnerSecret) } as never,
     { toImageSrc: jest.fn((value: string) => value) } as never,
@@ -105,6 +142,64 @@ describe("ExternalPaymentsService partner API", () => {
         request,
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("returns the exchange calculation through the signed partner API", async () => {
+    const calculation = {
+      fromCurrency: "RUB",
+      toCurrency: "THB",
+      fromAmount: 15000,
+      toAmount: 5700,
+      rate: "2.62/1",
+    };
+    const request = {
+      method: "POST",
+      originalUrl: calculationPath,
+      rawBody: Buffer.from(calculationBody),
+      headers: {},
+    } as never;
+    const dto = JSON.parse(calculationBody);
+    exchangeService.calculate.mockResolvedValue(calculation);
+
+    await expect(
+      service.calculatePartnerExchange(
+        dto,
+        {
+          "x-api-key": partner.apiKey,
+          "x-timestamp": timestamp,
+          "x-signature": signCalculation(),
+        },
+        request,
+      ),
+    ).resolves.toEqual({ data: calculation });
+
+    expect(exchangeService.calculate).toHaveBeenCalledWith(dto);
+  });
+
+  it("returns exchange methods through the signed partner API", async () => {
+    const methods = [{ id: "receive-atm", type: "RECEIVE" }];
+    const request = {
+      method: "GET",
+      originalUrl: methodsPath,
+      headers: {},
+    } as never;
+    ratesService.getExchangeMethods.mockResolvedValue(methods);
+
+    await expect(
+      service.getPartnerExchangeMethods(
+        "RECEIVE",
+        {
+          "x-api-key": partner.apiKey,
+          "x-timestamp": timestamp,
+          "x-signature": signMethods(),
+        },
+        request,
+      ),
+    ).resolves.toEqual({ data: methods });
+
+    expect(ratesService.getExchangeMethods).toHaveBeenCalledWith({
+      type: "RECEIVE",
+    });
   });
 
   it("does not activate ARBIPAY when its local configuration is incomplete", async () => {

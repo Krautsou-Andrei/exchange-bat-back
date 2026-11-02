@@ -4,14 +4,20 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { EXTERNAL_PAYMENT_STATUS, STATUS_EXCHANGE } from "@prisma/client";
+import {
+  EXCHANGE_METHOD_TYPE,
+  EXTERNAL_PAYMENT_STATUS,
+  STATUS_EXCHANGE,
+} from "@prisma/client";
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { Request, Response } from "express";
 import * as XLSX from "xlsx";
 
 import { ExchangeService } from "src/exchange/exchange.service";
+import { CalculateExchangeDto } from "src/exchange/dto/exchange.dto";
 import { RubPaymentProviderService } from "src/exchange/rub-payment-provider.service";
 import { PrismaService } from "src/prisma/prisma.service";
+import { RatesService } from "src/rates/rates.service";
 import { CURRENCIES } from "src/shared/constants/currencies";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { QrImageService } from "src/shared/services/qr-image.service";
@@ -34,6 +40,7 @@ export class ExternalPaymentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly exchangeService: ExchangeService,
+    private readonly ratesService: RatesService,
     private readonly rubPaymentProvider: RubPaymentProviderService,
     private readonly secretCrypto: SecretCryptoService,
     private readonly qrImages: QrImageService,
@@ -939,6 +946,34 @@ export class ExternalPaymentsService {
 
       throw error;
     }
+  }
+
+  async calculatePartnerExchange(
+    dto: CalculateExchangeDto,
+    headers: Record<string, string | string[] | undefined>,
+    request: Request,
+  ) {
+    await this.authenticatePartnerRequest(headers, request, false);
+
+    return { data: await this.exchangeService.calculate(dto) };
+  }
+
+  async getPartnerExchangeMethods(
+    type: string | undefined,
+    headers: Record<string, string | string[] | undefined>,
+    request: Request,
+  ) {
+    await this.authenticatePartnerRequest(headers, request, false);
+
+    if (type && type !== "PAYMENT" && type !== "RECEIVE") {
+      throw new BadRequestException("type must be PAYMENT or RECEIVE");
+    }
+
+    return {
+      data: await this.ratesService.getExchangeMethods(
+        type ? { type: type as EXCHANGE_METHOD_TYPE } : undefined,
+      ),
+    };
   }
 
   async getPartnerPayment(

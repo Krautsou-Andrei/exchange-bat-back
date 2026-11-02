@@ -54,15 +54,16 @@ EX88. Для `CBR` требуются `EXTERNAL_RUB_PAYMENT_API_URL`,
 
 ## Заголовки
 
-Все запросы должны иметь `Content-Type: application/json` и следующие
-заголовки:
+Все запросы должны иметь `Content-Type: application/json`, `X-API-Key`,
+`X-Timestamp` и `X-Signature`. `X-Idempotency-Key` нужен только при создании
+платежа:
 
-| Заголовок           | Значение                                                      |
-| ------------------- | ------------------------------------------------------------- |
-| `X-API-Key`         | выданный ключ партнёра                                        |
-| `X-Timestamp`       | Unix-время в секундах; разница с сервером не более 5 минут    |
-| `X-Signature`       | HMAC-SHA-256 в hex                                            |
-| `X-Idempotency-Key` | обязателен для создания; уникальный ключ платёжного намерения |
+| Заголовок           | Значение                                                         |
+| ------------------- | ---------------------------------------------------------------- |
+| `X-API-Key`         | выданный ключ партнёра                                           |
+| `X-Timestamp`       | Unix-время в секундах; разница с сервером не более 5 минут       |
+| `X-Signature`       | HMAC-SHA-256 в hex                                               |
+| `X-Idempotency-Key` | обязателен для создания QR; уникальный ключ платёжного намерения |
 
 Подпись вычисляется от UTF-8 строки:
 
@@ -96,6 +97,132 @@ const signature = createHmac("sha256", process.env.EX88_HMAC_SECRET)
   .update(stringToSign)
   .digest("hex");
 ```
+
+## Рассчитать курс обмена
+
+```http
+POST /api/partner/payments/calculate
+```
+
+Endpoint не создаёт платёж или QR. Он возвращает тот же расчёт, который EX88
+применяет в боте и мини-приложении: диапазон по сумме, комиссии и округление.
+Используйте результат для показа пользователю перед созданием оплаты.
+
+Тело:
+
+```json
+{
+  "fromCurrency": "RUB",
+  "toCurrency": "THB",
+  "amount": 15000,
+  "amountCurrency": "RUB",
+  "receiveMethodId": "receive-atm",
+  "paymentMethod": "payment-bank-transfer"
+}
+```
+
+Обязательны `fromCurrency`, `toCurrency`, `amount` и `amountCurrency`.
+`amountCurrency` определяет, в какой валюте задана `amount`. `receiveMethodId`
+выбирает диапазон конкретного способа получения, а `paymentMethod` участвует в
+правилах округления. Для запроса не нужен `X-Idempotency-Key`; при вычислении
+подписи его последняя строка должна быть пустой.
+
+### Методы обмена
+
+Методы могут быть включены, отключены или дополнены администратором EX88. Перед
+расчётом партнёр должен использовать ID, разрешённый для выбранного направления
+обмена. Актуальный список активных методов доступен только через защищённое API
+партнёра:
+
+```http
+GET /api/partner/payments/exchange-methods?type=PAYMENT
+GET /api/partner/payments/exchange-methods?type=RECEIVE
+```
+
+Передайте `X-API-Key`, `X-Timestamp` и `X-Signature`. Для GET тело и
+`X-Idempotency-Key` пустые, а `QUERY` в HMAC должна содержать точную строку
+после `?`. Например, для метода получения строка подписи:
+
+```text
+GET
+/api/partner/payments/exchange-methods
+type=RECEIVE
+
+<X-Timestamp>
+
+```
+
+Ответ имеет вид:
+
+```json
+{
+  "data": [
+    {
+      "id": "receive-atm",
+      "type": "RECEIVE",
+      "title": "Банкомат (Без карты)",
+      "description": "",
+      "time": "до 30 мин",
+      "icon": "atm",
+      "order": 20,
+      "isActive": true,
+      "rounded": false
+    }
+  ]
+}
+```
+
+Стартовые методы:
+
+| Назначение | ID                      | Название                           |
+| ---------- | ----------------------- | ---------------------------------- |
+| Оплата     | `payment-bank-transfer` | Банковский перевод (СБП / перевод) |
+| Оплата     | `payment-cash-office`   | Наличные (Россия - офис)           |
+| Получение  | `receive-bank-qr`       | Банковский перевод (QR)            |
+| Получение  | `receive-atm`           | Банкомат (без карты)               |
+| Получение  | `receive-delivery`      | Доставка (Таиланд)                 |
+
+Передавайте ID оплаты в `paymentMethod`, а ID получения в `receiveMethodId`.
+Если метод не разрешён для направления либо у него нет диапазона на указанную
+сумму, API вернёт `400`.
+
+Для показанного JSON путь для подписи —
+`/api/partner/payments/calculate`, а строка для HMAC:
+
+```text
+POST
+/api/partner/payments/calculate
+
+{"fromCurrency":"RUB","toCurrency":"THB","amount":15000,"amountCurrency":"RUB","receiveMethodId":"receive-atm","paymentMethod":"payment-bank-transfer"}
+<X-Timestamp>
+
+```
+
+Ответ:
+
+```json
+{
+  "data": {
+    "fromCurrency": "RUB",
+    "toCurrency": "THB",
+    "fromAmount": 14934,
+    "toAmount": 5700,
+    "rate": "2.62/1",
+    "rateFromAmount": "2.62",
+    "rateToAmount": "1",
+    "rateId": "rate-range-id",
+    "receiveMethodId": "receive-atm",
+    "exchangeMinAmount": 1000,
+    "rounded": true,
+    "roundingStep": 100
+  }
+}
+```
+
+Сохраняйте возвращённые `fromAmount`, `toAmount`, `rate`, `rateId` и
+`receiveMethodId` рядом со своей заявкой. Курс может обновиться между двумя
+запросами, поэтому перед созданием собственной заявки при необходимости
+выполняйте новый расчёт.
 
 ## Создать платёж и получить QR
 

@@ -3,8 +3,10 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
   Param,
   Post,
+  Query,
   Req,
 } from "@nestjs/common";
 import type { Request } from "express";
@@ -20,11 +22,15 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from "@nestjs/swagger";
 import {
+  PartnerCalculateExchangeRequestDto,
   PartnerCreatePaymentRequestDto,
+  PartnerExchangeCalculationResponseDto,
+  PartnerExchangeMethodsResponseDto,
   PartnerPaymentResponseDto,
 } from "./dto/partner-payment-api.dto";
 
@@ -34,6 +40,73 @@ export class PartnerPaymentsController {
   constructor(
     private readonly externalPaymentsService: ExternalPaymentsService,
   ) {}
+
+  @PublicRoute()
+  @Post("calculate")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Рассчитать курс обмена для партнёра",
+    description:
+      "Не создаёт платёж или QR. Расчёт использует те же диапазоны сумм, комиссии и правила округления, что EX88. Подпись HMAC-SHA256 считается от строки METHOD\\nPATH\\nQUERY\\nRAW_BODY\\nTIMESTAMP\\nIDEMPOTENCY_KEY; для этого запроса IDEMPOTENCY_KEY пустой, путь — /api/partner/payments/calculate.",
+  })
+  @ApiBody({ type: PartnerCalculateExchangeRequestDto })
+  @ApiHeader({ name: "X-API-Key", required: true })
+  @ApiHeader({ name: "X-Timestamp", required: true })
+  @ApiHeader({ name: "X-Signature", required: true })
+  @ApiOkResponse({ type: PartnerExchangeCalculationResponseDto })
+  @ApiBadRequestResponse({
+    description:
+      "Невалидные параметры, отсутствует диапазон или сумма ниже минимума.",
+  })
+  @ApiForbiddenResponse({
+    description: "Неверный API key, HMAC или timestamp.",
+  })
+  calculate(
+    @Body() body: PartnerCalculateExchangeRequestDto,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Req() request: Request,
+  ) {
+    return this.externalPaymentsService.calculatePartnerExchange(
+      body,
+      headers,
+      request,
+    );
+  }
+
+  @PublicRoute()
+  @Get("exchange-methods")
+  @ApiOperation({
+    summary: "Получить методы обмена партнёра",
+    description:
+      "Возвращает активные методы оплаты и получения, настроенные в EX88. Для GET RAW_BODY и IDEMPOTENCY_KEY в HMAC пустые; QUERY должен совпадать с query-строкой запроса.",
+  })
+  @ApiQuery({
+    name: "type",
+    required: false,
+    enum: ["PAYMENT", "RECEIVE"],
+    description: "Тип методов; без параметра возвращаются все.",
+  })
+  @ApiHeader({ name: "X-API-Key", required: true })
+  @ApiHeader({ name: "X-Timestamp", required: true })
+  @ApiHeader({ name: "X-Signature", required: true })
+  @ApiOkResponse({ type: PartnerExchangeMethodsResponseDto })
+  @ApiBadRequestResponse({
+    description: "type должен быть PAYMENT или RECEIVE.",
+  })
+  @ApiForbiddenResponse({
+    description: "Неверный API key, HMAC или timestamp.",
+  })
+  getExchangeMethods(
+    @Query("type") type: string | undefined,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Req() request: Request,
+  ) {
+    return this.externalPaymentsService.getPartnerExchangeMethods(
+      type,
+      headers,
+      request,
+    );
+  }
 
   @PublicRoute()
   @Post()
