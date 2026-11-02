@@ -4,6 +4,7 @@ import {
   IsArray,
   IsBoolean,
   IsInt,
+  IsIn,
   IsNumber,
   IsNumberString,
   IsOptional,
@@ -67,6 +68,10 @@ export class RateRangeDto {
   @IsOptional()
   @IsString()
   receiveMethodId?: string;
+
+  @IsOptional()
+  @IsIn(["PERCENT", "ABSOLUTE"])
+  updateMode?: "PERCENT" | "ABSOLUTE";
 }
 
 export class UpsertRateDto {

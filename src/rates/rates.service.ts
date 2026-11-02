@@ -29,6 +29,7 @@ type RateRange = {
   toRate: string;
   rateFromAmount: string;
   rateToAmount: string;
+  updateMode: "PERCENT" | "ABSOLUTE";
   receiveMethodId: string | null;
 };
 
@@ -233,6 +234,7 @@ export class RatesService {
       toRate: rate.toRate,
       rateFromAmount: rate.rateFromAmount,
       rateToAmount: rate.rateToAmount,
+      updateMode: rate.rangeUpdateMode,
       rounded: rate.rounded,
       roundingStep: rate.roundingStep,
       showInQrBot: rate.showInQrBot,
@@ -300,6 +302,9 @@ export class RatesService {
           row,
           "rateToAmount",
           this.requiredCell(row, "toRate"),
+        ),
+        updateMode: this.normalizeRangeUpdateMode(
+          this.optionalStringCell(row, "updateMode"),
         ),
         receiveMethodId: this.optionalStringCell(row, "receiveMethodId"),
       });
@@ -375,8 +380,10 @@ export class RatesService {
     rates: CurrencyRate[],
     rows: Array<{ id: string; fromAmount: string; toAmount: string }>,
   ) {
+    const adjustedRows = this.adjustRangeUpdates(rates, rows);
+
     await this.prisma.$transaction(
-      rows.map((row) =>
+      adjustedRows.map((row) =>
         this.prisma.currencyRate.update({
           where: { id: row.id },
           data: {
@@ -389,9 +396,148 @@ export class RatesService {
       ),
     );
     return {
-      updated: rows.length,
+      updated: adjustedRows.length,
       pair: `${rates[0].fromCurrency}-${rates[0].toCurrency}`,
     };
+  }
+
+  private adjustRangeUpdates(
+    rates: CurrencyRate[],
+    targetRows: Array<{ id: string; fromAmount: string; toAmount: string }>,
+  ) {
+    const targetById = new Map(targetRows.map((row) => [row.id, row]));
+    const groups = new Map<string, CurrencyRate[]>();
+
+    for (const rate of rates) {
+      const groupKey = rate.receiveMethodId || "__default__";
+      groups.set(groupKey, [...(groups.get(groupKey) || []), rate]);
+    }
+
+    return [...groups.values()].flatMap((group) => {
+      const sorted = [...group].sort(
+        (first, second) =>
+          first.minAmount - second.minAmount ||
+          first.id.localeCompare(second.id),
+      );
+      const baseRate = sorted[0];
+      const baseTarget = targetById.get(baseRate.id);
+
+      if (!baseTarget) {
+        return sorted.map((rate) => targetById.get(rate.id)!);
+      }
+
+      return sorted.map((rate) => {
+        const target = targetById.get(rate.id);
+
+        if (!target || rate.id === baseRate.id) {
+          return (
+            target || {
+              id: rate.id,
+              fromAmount: rate.fromRate,
+              toAmount: rate.toRate,
+            }
+          );
+        }
+
+        return this.adjustRangeRate(rate, baseRate, baseTarget);
+      });
+    });
+  }
+
+  private adjustRangeRate(
+    rate: CurrencyRate,
+    baseRate: CurrencyRate,
+    baseTarget: { id: string; fromAmount: string; toAmount: string },
+  ) {
+    const oldBaseFrom = Number(baseRate.fromRate);
+    const oldBaseTo = Number(baseRate.toRate);
+    const nextBaseFrom = Number(baseTarget.fromAmount);
+    const nextBaseTo = Number(baseTarget.toAmount);
+    const fromChanged = !this.areEqual(oldBaseFrom, nextBaseFrom);
+    const toChanged = !this.areEqual(oldBaseTo, nextBaseTo);
+
+    if (
+      !Number.isFinite(oldBaseFrom) ||
+      !Number.isFinite(oldBaseTo) ||
+      !Number.isFinite(nextBaseFrom) ||
+      !Number.isFinite(nextBaseTo) ||
+      oldBaseFrom <= 0 ||
+      oldBaseTo <= 0 ||
+      nextBaseFrom <= 0 ||
+      nextBaseTo <= 0
+    ) {
+      return {
+        id: rate.id,
+        fromAmount: baseTarget.fromAmount,
+        toAmount: baseTarget.toAmount,
+      };
+    }
+
+    const mode = rate.rangeUpdateMode;
+    const currentFrom = Number(rate.fromRate);
+    const currentTo = Number(rate.toRate);
+
+    if (!Number.isFinite(currentFrom) || !Number.isFinite(currentTo)) {
+      return {
+        id: rate.id,
+        fromAmount: baseTarget.fromAmount,
+        toAmount: baseTarget.toAmount,
+      };
+    }
+
+    if (fromChanged && !toChanged) {
+      return {
+        id: rate.id,
+        fromAmount: this.formatExternalRate(
+          this.applyRangeChange(currentFrom, oldBaseFrom, nextBaseFrom, mode),
+        ),
+        toAmount: rate.toRate,
+      };
+    }
+
+    if (toChanged && !fromChanged) {
+      return {
+        id: rate.id,
+        fromAmount: rate.fromRate,
+        toAmount: this.formatExternalRate(
+          this.applyRangeChange(currentTo, oldBaseTo, nextBaseTo, mode),
+        ),
+      };
+    }
+
+    const oldExchangeRate = oldBaseTo / oldBaseFrom;
+    const nextExchangeRate = nextBaseTo / nextBaseFrom;
+    const currentExchangeRate = currentTo / currentFrom;
+    const nextRangeExchangeRate = this.applyRangeChange(
+      currentExchangeRate,
+      oldExchangeRate,
+      nextExchangeRate,
+      mode,
+    );
+
+    return {
+      id: rate.id,
+      fromAmount: rate.fromRate,
+      toAmount: this.formatExternalRate(currentFrom * nextRangeExchangeRate),
+    };
+  }
+
+  private applyRangeChange(
+    value: number,
+    previousBase: number,
+    nextBase: number,
+    mode: "PERCENT" | "ABSOLUTE",
+  ) {
+    const nextValue =
+      mode === "ABSOLUTE"
+        ? value + (nextBase - previousBase)
+        : value * (nextBase / previousBase);
+
+    return Number.isFinite(nextValue) && nextValue > 0 ? nextValue : value;
+  }
+
+  private areEqual(first: number, second: number) {
+    return Math.abs(first - second) < 0.00000001;
   }
 
   async getTelegramRatePairs(page = 1, limit = 8) {
@@ -515,9 +661,7 @@ export class RatesService {
     const methodDelta = options?.methodDelta ?? 0;
     const methodDeltaSide = options?.methodDeltaSide ?? "to";
     const baseIsMethod = Boolean(baseRow.receiveMethodId);
-    const rowsToUpdate = rows.filter(
-      (row) => row.id === baseRow.id || row.receiveMethodId,
-    );
+    const rowsToUpdate = rows;
 
     return this.updateExternalRateRows(
       rowsToUpdate,
@@ -612,6 +756,7 @@ export class RatesService {
         toRate: this.getToRateAmount(range, dto),
         rateFromAmount: this.getFromRateAmount(range, dto),
         rateToAmount: this.getToRateAmount(range, dto),
+        rangeUpdateMode: this.normalizeRangeUpdateMode(range.updateMode),
         order: dto.order ?? 0,
         paymentMethodIds: dto.paymentMethodIds ?? [],
         receiveMethodIds: dto.receiveMethodIds ?? [],
@@ -765,6 +910,7 @@ export class RatesService {
       toRate: rateToAmount,
       rateFromAmount,
       rateToAmount,
+      updateMode: rate.rangeUpdateMode,
       receiveMethodId: rate.receiveMethodId,
     };
   }
@@ -823,6 +969,12 @@ export class RatesService {
     }
 
     return numericValue;
+  }
+
+  private normalizeRangeUpdateMode(
+    value?: string | null,
+  ): "PERCENT" | "ABSOLUTE" {
+    return value === "ABSOLUTE" ? "ABSOLUTE" : "PERCENT";
   }
 
   private getFromRateAmount(range: RateRangeDto, dto: UpsertRateDto) {

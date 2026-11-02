@@ -392,6 +392,7 @@ model CurrencyRate {
   toRate            String
   rateFromAmount    String   @default("1")
   rateToAmount      String   @default("1")
+  rangeUpdateMode   RATE_RANGE_UPDATE_MODE @default(PERCENT)
   order             Int      @default(0)
   paymentMethodIds  String[] @default([])
   receiveMethodIds  String[] @default([])
@@ -782,6 +783,11 @@ enum CURRENCIES {
 enum EXCHANGE_METHOD_TYPE {
   PAYMENT
   RECEIVE
+}
+
+enum RATE_RANGE_UPDATE_MODE {
+  PERCENT
+  ABSOLUTE
 }
 
 enum TelegramAuthSessionStatus {
