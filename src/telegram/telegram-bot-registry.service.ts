@@ -188,6 +188,9 @@ export class TelegramBotRegistryService
       bot.command("create", (ctx) => this.qrBot.begin(config, ctx));
       bot.hears("Создать QR", (ctx) => this.qrBot.begin(config, ctx));
       bot.hears("Отменить QR", (ctx) => this.qrBot.cancel(config, ctx));
+      bot.command("usdt", (ctx) => this.qrBot.beginUsdt(config, ctx));
+      bot.hears("Создать USDT", (ctx) => this.qrBot.beginUsdt(config, ctx));
+      bot.hears("Отменить USDT", (ctx) => this.qrBot.cancel(config, ctx));
       bot.command("verification", (ctx) =>
         this.qrBot.beginVerification(config, ctx),
       );
@@ -253,6 +256,9 @@ export class TelegramBotRegistryService
       );
       bot.action("create:confirm", (ctx) =>
         this.qrBot.confirmCreate(config, ctx),
+      );
+      bot.action(/^usdt-exchange:(complete|cancel):(.+)$/, (ctx) =>
+        this.qrBot.handleUsdtExchangeAction(config, ctx),
       );
       bot.action("create:edit-from", (ctx) =>
         this.qrBot.editFromAmount(config, ctx),

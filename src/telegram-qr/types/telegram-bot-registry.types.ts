@@ -23,6 +23,7 @@ export type TelegramBotWizardState = {
     | "post_custom_message"
     | "post_custom_button";
   userId?: string;
+  createMode?: "qr" | "usdt";
   rateId?: string;
   receiveMethodId?: string | null;
   fromCurrency?: string;

@@ -37,6 +37,7 @@ import { EXCHANGE_METHOD_TYPE, QR_BOT_STAFF_ROLE } from "@prisma/client";
 
 import { BadResponseDto } from "src/shared/dto/badResponseDto";
 import { UpdateUserDto } from "./dto/update-user-dto";
+import { UpsertQrExchangeWalletDto } from "./dto/upsert-qr-exchange-wallet.dto";
 
 import { GetWithdrawDto } from "src/shared/dto/withdraw";
 import { GetUsersDto, UserResponseDto } from "src/shared/dto/user";
@@ -184,6 +185,39 @@ export class AdminController {
   @Roles(ROLE.SUPER_ADMIN)
   getExchangeApiAccounts(@Query() query: Record<string, unknown>) {
     return this.exchangeApiAccounts.list(query);
+  }
+
+  @Get("/qr-exchange-wallets")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  getQrExchangeWallets(@Query() query: Record<string, unknown>) {
+    return this.adminService.listQrExchangeWallets(query);
+  }
+
+  @Get("/qr-exchange-wallets/:id")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  getQrExchangeWallet(@Param("id") id: string) {
+    return this.adminService.getQrExchangeWallet(id);
+  }
+
+  @Post("/qr-exchange-wallets")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  createQrExchangeWallet(@Body() dto: UpsertQrExchangeWalletDto) {
+    return this.adminService.createQrExchangeWallet(dto);
+  }
+
+  @Put("/qr-exchange-wallets/:id")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  updateQrExchangeWallet(
+    @Param("id") id: string,
+    @Body() dto: UpsertQrExchangeWalletDto,
+  ) {
+    return this.adminService.updateQrExchangeWallet(id, dto);
+  }
+
+  @Delete("/qr-exchange-wallets/:id")
+  @Roles(ROLE.ADMIN, ROLE.SUPER_ADMIN)
+  deleteQrExchangeWallet(@Param("id") id: string) {
+    return this.adminService.removeQrExchangeWallet(id);
   }
 
   @Get("/exchange-api-accounts/:id")

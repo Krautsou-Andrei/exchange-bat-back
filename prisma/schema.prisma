@@ -118,6 +118,18 @@ model ExchangeApiAccount {
   @@index([isActive, p2pBotEnabled])
 }
 
+model QrExchangeWallet {
+  id        String   @id @default(cuid())
+  exchange  String
+  wallet    String
+  order     Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, order])
+}
+
 model ExternalPaymentService {
   id                      String                        @id @default(cuid())
   title                   String

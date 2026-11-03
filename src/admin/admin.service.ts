@@ -21,6 +21,7 @@ import { RatesService } from "src/rates/rates.service";
 import { ResponseUsers } from "src/user/dto/response.dto";
 import { UpdateExchangeDto } from "./dto/update-exchange.dto";
 import { UpdateUserDto } from "./dto/update-user-dto";
+import { UpsertQrExchangeWalletDto } from "./dto/upsert-qr-exchange-wallet.dto";
 import { exchangeFilters } from "./lib/exchange-filter";
 import { getParamsEditExchange } from "./lib/get-params-edit-exchange";
 import { getParamsEditPayment } from "./lib/get-params-edit-payment";
@@ -128,6 +129,62 @@ export class AdminService {
       data: admins.map(this.withoutPassword),
       total: admins.length,
     };
+  }
+
+  async listQrExchangeWallets(query: Record<string, unknown>) {
+    const page = Math.max(Number(query.page) || 1, 1);
+    const limit = Math.min(Math.max(Number(query.limit) || 25, 1), 100);
+    const search = typeof query.search === "string" ? query.search.trim() : "";
+    const where = search
+      ? {
+          OR: [
+            { exchange: { contains: search, mode: "insensitive" as const } },
+            { wallet: { contains: search, mode: "insensitive" as const } },
+          ],
+        }
+      : undefined;
+    const [data, total] = await Promise.all([
+      this.prisma.qrExchangeWallet.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: [{ order: "asc" }, { createdAt: "desc" }],
+      }),
+      this.prisma.qrExchangeWallet.count({ where }),
+    ]);
+
+    return { data, total, page, limit };
+  }
+
+  getQrExchangeWallet(id: string) {
+    return this.prisma.qrExchangeWallet.findUniqueOrThrow({ where: { id } });
+  }
+
+  createQrExchangeWallet(dto: UpsertQrExchangeWalletDto) {
+    return this.prisma.qrExchangeWallet.create({
+      data: {
+        exchange: dto.exchange.trim(),
+        wallet: dto.wallet.trim(),
+        order: dto.order ?? 0,
+        isActive: dto.isActive ?? true,
+      },
+    });
+  }
+
+  updateQrExchangeWallet(id: string, dto: UpsertQrExchangeWalletDto) {
+    return this.prisma.qrExchangeWallet.update({
+      where: { id },
+      data: {
+        exchange: dto.exchange.trim(),
+        wallet: dto.wallet.trim(),
+        ...(dto.order === undefined ? {} : { order: dto.order }),
+        ...(dto.isActive === undefined ? {} : { isActive: dto.isActive }),
+      },
+    });
+  }
+
+  removeQrExchangeWallet(id: string) {
+    return this.prisma.qrExchangeWallet.delete({ where: { id } });
   }
 
   async getAdminById(adminId: string) {
