@@ -15,9 +15,15 @@ describe("TelegramQrBotService USDT pair selection", () => {
       toRate: "32.88",
       order: 1,
     };
+    const reverseRate = {
+      ...rate,
+      id: "rate-thb-usd-online",
+      fromCurrency: "THB",
+      toCurrency: "USD ONLINE",
+    };
     const prisma = {
       currencyRate: {
-        findMany: jest.fn().mockResolvedValue([rate]),
+        findMany: jest.fn().mockResolvedValue([rate, reverseRate]),
         findFirst: jest.fn().mockResolvedValue(null),
       },
       exchangeMethod: { findMany: jest.fn().mockResolvedValue([]) },
@@ -56,6 +62,12 @@ describe("TelegramQrBotService USDT pair selection", () => {
         }),
       }),
     );
+    const keyboard = reply.mock.calls[0][1].reply_markup.inline_keyboard;
+    expect(
+      keyboard
+        .flat()
+        .map((button: { callback_data?: string }) => button.callback_data),
+    ).not.toContain("create:pair:rate-thb-usd-online");
   });
 
   it("opens the USD ONLINE to THB calculator from the QR flow", async () => {

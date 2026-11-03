@@ -681,9 +681,7 @@ export class TelegramQrBotService {
         const from = normalizeCurrencyCode(rate.fromCurrency);
         const to = normalizeCurrencyCode(rate.toCurrency);
         if (mode === "qr") return from === "RUB" || to === "RUB";
-        return (
-          (this.isUsdtCurrency(from) || this.isUsdtCurrency(to)) && from !== to
-        );
+        return this.isUsdtCurrency(from) && from !== to;
       }),
     );
     if (!rates.length && !calculatorRate) {
@@ -756,9 +754,7 @@ export class TelegramQrBotService {
       ? true
       : mode === "qr"
         ? fromCurrency === "RUB" || toCurrency === "RUB"
-        : (this.isUsdtCurrency(fromCurrency) ||
-            this.isUsdtCurrency(toCurrency)) &&
-          fromCurrency !== toCurrency;
+        : this.isUsdtCurrency(fromCurrency) && fromCurrency !== toCurrency;
     if (!pairAllowed) return;
     Object.assign(state, {
       step: "from",
@@ -1567,8 +1563,8 @@ export class TelegramQrBotService {
     if (
       !exchange ||
       exchange.telegramBotId !== config.id ||
-      ![exchange.fromCurrency, exchange.toCurrency].some(
-        (currency) => normalizeCurrencyCode(currency) === "USDT",
+      ![exchange.fromCurrency, exchange.toCurrency].some((currency) =>
+        this.isUsdtCurrency(normalizeCurrencyCode(currency)),
       )
     ) {
       await this.answerCallbackQuerySafe(ctx, "Сделка не найдена");
@@ -1610,6 +1606,26 @@ export class TelegramQrBotService {
     await ctx
       .editMessageReplyMarkup({ inline_keyboard: [] })
       .catch(() => undefined);
+    const status =
+      action === "cancel" ? STATUS_EXCHANGE.CANCELED : STATUS_EXCHANGE.OK;
+    const callbackMessage = (ctx.callbackQuery as { message?: any })?.message;
+    const chatId = exchange.notificationChatId || callbackMessage?.chat?.id;
+    const threadId =
+      exchange.notificationThreadId || callbackMessage?.message_thread_id;
+    if (chatId) {
+      await ctx.telegram.sendMessage(
+        chatId,
+        [
+          `<b>Результат операции по сделке #${shortId(exchange.id)}</b>`,
+          `Действие: ${action === "cancel" ? "отмена" : "закрытие"}`,
+          `Статус: <b>${status}</b>`,
+        ].join("\n"),
+        {
+          parse_mode: "HTML",
+          ...(threadId ? { message_thread_id: threadId } : {}),
+        },
+      );
+    }
     await this.answerCallbackQuerySafe(
       ctx,
       action === "cancel" ? "Сделка отменена" : "Сделка закрыта",
