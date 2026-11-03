@@ -795,7 +795,7 @@ export class DiditVerificationService {
       );
     }
 
-    const payload = await this.retrieveUserSession(user);
+    const payload = await this.retrieveUserSessionForExport(user);
     const status = this.mapStatus(this.getStatus(payload));
 
     if (status.startVerify !== START_VERIFY.SUCCESS) {
@@ -1534,18 +1534,26 @@ export class DiditVerificationService {
   }
 
   private async getApiKey() {
-    const config = await this.getDiditConfig();
-    const apiKey =
-      this.secretCrypto.decrypt(config?.apiKey) ||
-      process.env.DIDIT_API_KEY ||
-      process.env.DIDIT_API_KEY_SECRET ||
-      process.env.API_KEY_SECRET;
+    const apiKeys = await this.getApiKeyCandidates();
 
-    if (!apiKey) {
+    return apiKeys[0];
+  }
+
+  private async getApiKeyCandidates() {
+    const config = await this.getDiditConfig();
+    const apiKeys = [
+      this.secretCrypto.decrypt(config?.apiKey),
+      process.env.DIDIT_API_KEY,
+      process.env.DIDIT_API_KEY_SECRET,
+      process.env.API_KEY_SECRET,
+    ].filter((key): key is string => Boolean(key?.trim()));
+    const uniqueApiKeys = [...new Set(apiKeys)];
+
+    if (!uniqueApiKeys.length) {
       throw new BadRequestException("DIDIT_API_KEY is not configured");
     }
 
-    return apiKey;
+    return uniqueApiKeys;
   }
 
   private async getWorkflowId() {
@@ -1679,12 +1687,12 @@ export class DiditVerificationService {
     return JSON.parse(JSON.stringify(value));
   }
 
-  private async retrieveDecision(sessionId: string) {
+  private async retrieveDecision(sessionId: string, apiKey?: string) {
     const response = await axios.get<Record<string, unknown>>(
       `${this.baseUrl.replace(/\/$/, "")}/session/${sessionId}/decision/`,
       {
         headers: {
-          "x-api-key": await this.getApiKey(),
+          "x-api-key": apiKey || (await this.getApiKey()),
         },
         timeout: Number(process.env.DIDIT_TIMEOUT_MS || 15000),
       },
@@ -1693,13 +1701,13 @@ export class DiditVerificationService {
     return response.data;
   }
 
-  private async retrieveSession(sessionId: string) {
+  private async retrieveSession(sessionId: string, apiKey?: string) {
     try {
       const response = await axios.get<Record<string, unknown>>(
         `${this.baseUrl.replace(/\/$/, "")}/session/${sessionId}/`,
         {
           headers: {
-            "x-api-key": await this.getApiKey(),
+            "x-api-key": apiKey || (await this.getApiKey()),
           },
           timeout: Number(process.env.DIDIT_TIMEOUT_MS || 15000),
         },
@@ -1711,7 +1719,7 @@ export class DiditVerificationService {
         throw error;
       }
 
-      return this.retrieveDecision(sessionId);
+      return this.retrieveDecision(sessionId, apiKey);
     }
   }
 
@@ -1756,6 +1764,36 @@ export class DiditVerificationService {
     });
 
     return payload;
+  }
+
+  private async retrieveUserSessionForExport(user: User) {
+    try {
+      return await this.retrieveUserSession(user);
+    } catch (error) {
+      if (
+        !user.diditSessionId ||
+        !this.isDiditApplicationRequiredError(error)
+      ) {
+        throw error;
+      }
+
+      const primaryApiKey = await this.getApiKey();
+      const apiKeys = await this.getApiKeyCandidates();
+
+      for (const apiKey of apiKeys) {
+        if (apiKey === primaryApiKey) continue;
+
+        try {
+          return await this.retrieveSession(user.diditSessionId, apiKey);
+        } catch (fallbackError) {
+          if (!this.isDiditApplicationRequiredError(fallbackError)) {
+            throw fallbackError;
+          }
+        }
+      }
+
+      throw error;
+    }
   }
 
   /**
@@ -1927,6 +1965,24 @@ export class DiditVerificationService {
 
   private isDiditNotFoundError(error: unknown) {
     return axios.isAxiosError(error) && error.response?.status === 404;
+  }
+
+  private isDiditApplicationRequiredError(error: unknown) {
+    if (!axios.isAxiosError(error) || error.response?.status !== 403) {
+      return false;
+    }
+
+    const payload = error.response.data;
+
+    return (
+      Boolean(
+        payload &&
+          typeof payload === "object" &&
+          "code" in payload &&
+          (payload as { code?: unknown }).code === "application_required",
+      ) ||
+      (typeof payload === "string" && payload.includes("application_required"))
+    );
   }
 
   private getStatus(payload: Record<string, unknown>) {
