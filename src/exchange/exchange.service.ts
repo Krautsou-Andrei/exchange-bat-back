@@ -1345,6 +1345,19 @@ export class ExchangeService {
     return currency.trim().toUpperCase();
   }
 
+  private normalizeTwoCanPhone(phone?: string | null) {
+    const normalized = String(phone || "")
+      .trim()
+      .replace(/[\s()-]/g, "");
+    const withCountryCode = normalized.startsWith("8")
+      ? `+7${normalized.slice(1)}`
+      : normalized.startsWith("7")
+        ? `+${normalized}`
+        : normalized;
+
+    return /^\+\d{10,15}$/.test(withCountryCode) ? withCountryCode : undefined;
+  }
+
   private roundAmountDown(value: number, stepValue: number) {
     const step = Number(stepValue);
     if (!Number.isFinite(step) || step <= 0) return value;
@@ -1653,6 +1666,47 @@ export class ExchangeService {
             })
           : undefined;
 
+      const useDedicatedQrIdentity =
+        provider === "TWO_CAN" &&
+        Boolean(deliveryOptions?.telegramBotId) &&
+        ((exchange.qrPaymentProviderScope as QrPaymentProviderScope) ||
+          deliveryOptions?.qrPaymentProviderScope) === "admin";
+      if (useDedicatedQrIdentity && !deliveryOptions?.multiflowKycUserId) {
+        throw new BadRequestException(
+          "Для QR-бота не задан специальный пользователь Didit для 2can",
+        );
+      }
+      const providerIdentityUserId = useDedicatedQrIdentity
+        ? deliveryOptions!.multiflowKycUserId!
+        : exchange.user.id;
+      const providerIdentity =
+        providerIdentityUserId === exchange.user.id
+          ? exchange.user
+          : await this.prisma.user.findUnique({
+              where: { id: providerIdentityUserId },
+            });
+
+      if (!providerIdentity) {
+        throw new BadRequestException(
+          "Не найден специальный пользователь для создания QR",
+        );
+      }
+      if (
+        useDedicatedQrIdentity &&
+        providerIdentity.startVerify !== START_VERIFY.SUCCESS
+      ) {
+        throw new BadRequestException(
+          "Специальный пользователь для создания QR не прошёл верификацию",
+        );
+      }
+
+      const payerPhone = this.normalizeTwoCanPhone(exchange.phone);
+      if (provider === "TWO_CAN" && !payerPhone) {
+        throw new BadRequestException(
+          "Для создания QR через 2can нужен номер телефона плательщика",
+        );
+      }
+
       console.info("[rub-payment] QR provider request", {
         exchangeId,
         paymentId,
@@ -1667,14 +1721,14 @@ export class ExchangeService {
         callbackUrl,
         description: exchange.wallet,
         customer: {
-          id: exchange.user.id,
-          externalId: exchange.user.telegramId || exchange.user.id,
-          firstName: exchange.user.firstName,
-          lastName: exchange.user.lastName,
-          email: exchange.user.email,
-          phone: exchange.user.phone,
-          address: exchange.user.address,
-          idNumber: exchange.user.passport,
+          id: providerIdentity.id,
+          externalId: providerIdentity.telegramId || providerIdentity.id,
+          firstName: providerIdentity.firstName,
+          lastName: providerIdentity.lastName,
+          email: providerIdentity.email,
+          phone: provider === "TWO_CAN" ? payerPhone : providerIdentity.phone,
+          address: providerIdentity.address,
+          idNumber: providerIdentity.passport,
         },
         multiflowKyc,
         rateSource,

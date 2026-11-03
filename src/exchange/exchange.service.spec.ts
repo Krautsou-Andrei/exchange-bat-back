@@ -5,6 +5,55 @@ jest.mock("uuid", () => ({ v4: () => "test-uuid" }));
 import { ExchangeService } from "./exchange.service";
 
 describe("ExchangeService external payment status reconciliation", () => {
+  it("rejects a 2can QR without the payer phone before calling the provider", async () => {
+    const rubPaymentProvider = {
+      getCallbackUrl: jest
+        .fn()
+        .mockResolvedValue("https://example.test/callback"),
+      createPayment: jest.fn(),
+    };
+    const exchange = {
+      id: "exchange-id",
+      externalId: "external-id",
+      wallet: null,
+      qrPaymentProviderScope: "staff",
+      user: {
+        id: "user-id",
+        telegramId: "telegram-id",
+        firstName: "First",
+        lastName: "Last",
+        email: null,
+        phone: null,
+        address: null,
+        passport: null,
+      },
+    };
+    const prisma = {
+      exchange: { findUniqueOrThrow: jest.fn().mockResolvedValue(exchange) },
+    };
+    const service = new ExchangeService(
+      prisma as never,
+      {} as never,
+      rubPaymentProvider as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    (service as any).markPaymentInitErrorSafe = jest.fn();
+
+    await expect(
+      (service as any).createRubPayment("exchange-id", "payment-id", 1000, {
+        rubPaymentProvider: "TWO_CAN",
+        rubPaymentRateSource: "RAPIRA",
+      }),
+    ).rejects.toThrow(
+      "Для создания QR через 2can нужен номер телефона плательщика",
+    );
+
+    expect(rubPaymentProvider.createPayment).not.toHaveBeenCalled();
+  });
+
   it("falls back to the 2can status check after a failed webhook", async () => {
     const payment = {
       id: "payment-id",

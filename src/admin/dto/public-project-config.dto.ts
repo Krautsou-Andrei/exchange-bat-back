@@ -133,6 +133,21 @@ export class PublicProjectConfigResponseDto {
   })
   multiflowTestMode!: boolean;
 
+  @ApiProperty({
+    example:
+      "Укажите номер телефона, с которого будет произведена оплата по QR.",
+    description: "Текст для ввода телефона при оплате QR через 2can.",
+  })
+  twoCanPhoneNewText!: string;
+
+  @ApiProperty({
+    example:
+      "Проверьте номер телефона: он должен совпадать с номером плательщика.",
+    description:
+      "Текст проверки сохраненного телефона при оплате QR через 2can.",
+  })
+  twoCanPhoneSavedText!: string;
+
   @ApiProperty({ example: 5 })
   cbrCostMarkupPercent!: number;
 

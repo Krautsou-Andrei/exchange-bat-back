@@ -3,6 +3,39 @@ jest.mock("uuid", () => ({ v4: () => "test-uuid" }));
 import { TelegramQrBotService } from "./telegram-qr-bot.service";
 
 describe("TelegramQrBotService USDT pair selection", () => {
+  it("requests the payer phone before showing QR pairs for 2can", async () => {
+    const provider = {
+      resolveQrPaymentProvider: jest.fn().mockResolvedValue("TWO_CAN"),
+    };
+    const service = new TelegramQrBotService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      provider as never,
+    );
+    const reply = jest.fn();
+    const state = { step: "pair" as const, creatorStaffId: "staff-id" };
+
+    await (service as any).requestTwoCanPhoneOrShowPairs(
+      { id: "bot-id" },
+      { reply },
+      state,
+    );
+
+    expect(provider.resolveQrPaymentProvider).toHaveBeenCalledWith("staff");
+    expect(state.step).toBe("twoCanPhone");
+    expect(reply).toHaveBeenCalledWith(
+      expect.stringContaining("Введите номер телефона плательщика"),
+    );
+  });
+
   it("shows an enabled USD ONLINE pair in the USDT exchange flow", async () => {
     const rate = {
       id: "rate-usd-online-thb",
@@ -30,6 +63,7 @@ describe("TelegramQrBotService USDT pair selection", () => {
     };
     const service = new TelegramQrBotService(
       prisma as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -84,6 +118,7 @@ describe("TelegramQrBotService USDT pair selection", () => {
     };
     const service = new TelegramQrBotService(
       prisma as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,

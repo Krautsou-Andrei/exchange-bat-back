@@ -17,6 +17,7 @@ export type TelegramBotWizardState = {
     | "staffUpdateChannel"
     | "verificationTelegramId"
     | "qrUserId"
+    | "twoCanPhone"
     | "thai_count"
     | "p2p_order_ttl"
     | "p2p_polling_interval"
@@ -31,6 +32,7 @@ export type TelegramBotWizardState = {
   fromAmount?: number;
   useCurrentUser?: boolean;
   userTelegramId?: string;
+  payerPhone?: string;
   toAmount?: number;
   rate?: string;
   amountMode?: "from" | "to";

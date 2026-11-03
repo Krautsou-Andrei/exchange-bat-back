@@ -43,6 +43,7 @@ import {
   DEFAULT_SUPPORT_CONTACT_USERNAME,
   DEFAULT_TELEGRAM_CHANNEL_URL,
 } from "src/shared/constants/project-config";
+import { DEFAULT_TELEGRAM_MESSAGE_TEMPLATES } from "src/shared/constants/telegram-messages";
 import { NotificationService } from "src/notification/notification.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import * as XLSX from "xlsx";
@@ -1651,9 +1652,18 @@ export class AdminService {
   }
 
   async getPublicConfig() {
-    const config = await this.prisma.diditConfig.findUnique({
-      where: { id: "default" },
-    });
+    const [config, twoCanPhoneNewText, twoCanPhoneSavedText] =
+      await Promise.all([
+        this.prisma.diditConfig.findUnique({ where: { id: "default" } }),
+        this.telegramMessageService?.renderTemplate("TWO_CAN_PHONE_NEW") ??
+          Promise.resolve(
+            DEFAULT_TELEGRAM_MESSAGE_TEMPLATES.TWO_CAN_PHONE_NEW.text,
+          ),
+        this.telegramMessageService?.renderTemplate("TWO_CAN_PHONE_SAVED") ??
+          Promise.resolve(
+            DEFAULT_TELEGRAM_MESSAGE_TEMPLATES.TWO_CAN_PHONE_SAVED.text,
+          ),
+      ]);
 
     return {
       telegramChannelUrl:
@@ -1699,6 +1709,8 @@ export class AdminService {
       staffQrPaymentProvider:
         config?.staffQrPaymentProvider || config?.rubPaymentProvider || "CBR",
       multiflowTestMode: config?.multiflowTestMode ?? false,
+      twoCanPhoneNewText,
+      twoCanPhoneSavedText,
       cbrCostMarkupPercent: config?.cbrCostMarkupPercent ?? 5,
       rapiraCostMarkupPercent: config?.rapiraCostMarkupPercent ?? 3,
       cbrMarginPercent: config?.cbrMarginPercent ?? 2,

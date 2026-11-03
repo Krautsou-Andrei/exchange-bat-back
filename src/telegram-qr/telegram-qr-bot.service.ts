@@ -14,7 +14,10 @@ import { Input } from "telegraf";
 
 import { AuthService } from "src/auth/auth.service";
 import { ExchangeService } from "src/exchange/exchange.service";
-import { RubPaymentProvider } from "src/exchange/rub-payment-provider.service";
+import {
+  RubPaymentProvider,
+  RubPaymentProviderService,
+} from "src/exchange/rub-payment-provider.service";
 import { PrismaService } from "src/prisma/prisma.service";
 import { UserService } from "src/user/user.service";
 import { DiditVerificationService } from "src/user/didit-verification.service";
@@ -63,6 +66,7 @@ export class TelegramQrBotService {
     private readonly rateControl: TelegramRateControlService,
     private readonly qrImages: QrImageService,
     private readonly notification: NotificationService,
+    private readonly rubPaymentProvider: RubPaymentProviderService,
   ) {}
 
   postRuntime() {
@@ -583,7 +587,7 @@ export class TelegramQrBotService {
       creatorMinPercent: access.minPercent,
     };
     this.states.set(this.stateKey(config, ctx.from.id), state);
-    await this.showPairs(ctx, state, "qr");
+    await this.requestTwoCanPhoneOrShowPairs(config, ctx, state);
   }
 
   async beginUsdt(config: TelegramBot, ctx: Context) {
@@ -643,9 +647,55 @@ export class TelegramQrBotService {
     state.userId = user.id;
     state.userTelegramId = user.telegramId || undefined;
     state.useCurrentUser = false;
-    state.step = "pair";
     this.states.set(key, state);
-    await this.showPairs(ctx, state);
+    await this.requestTwoCanPhoneOrShowPairs(config, ctx, state);
+  }
+
+  private async requestTwoCanPhoneOrShowPairs(
+    config: TelegramBot,
+    ctx: Context,
+    state: TelegramBotWizardState,
+  ) {
+    const provider = await this.rubPaymentProvider.resolveQrPaymentProvider(
+      state.creatorStaffId ? "staff" : "admin",
+    );
+
+    if (provider !== "TWO_CAN") {
+      await this.showPairs(ctx, state, "qr");
+      return;
+    }
+
+    state.step = "twoCanPhone";
+    await ctx.reply(
+      "Введите номер телефона плательщика в международном формате, например +79991234567. Номер должен совпадать с номером, с которого будет произведена оплата по QR.\n/cancel — отмена",
+    );
+  }
+
+  private normalizeTwoCanPhone(value: string) {
+    const normalized = value.trim().replace(/[\s()-]/g, "");
+    return normalized.startsWith("8")
+      ? `+7${normalized.slice(1)}`
+      : normalized.startsWith("7")
+        ? `+${normalized}`
+        : normalized;
+  }
+
+  private async handleTwoCanPhone(
+    ctx: Context,
+    state: TelegramBotWizardState,
+    value: string,
+  ) {
+    const phone = this.normalizeTwoCanPhone(value);
+
+    if (!/^\+\d{10,15}$/.test(phone)) {
+      await ctx.reply(
+        "Введите номер телефона в международном формате, например +79991234567.",
+      );
+      return;
+    }
+
+    state.payerPhone = phone;
+    await this.showPairs(ctx, state, "qr");
   }
 
   async showPairs(
@@ -955,6 +1005,11 @@ export class TelegramQrBotService {
 
     if (state?.step === "qrUserId") {
       await this.handleQrUserId(config, ctx, key, state, value);
+      return;
+    }
+
+    if (state?.step === "twoCanPhone") {
+      await this.handleTwoCanPhone(ctx, state, value);
       return;
     }
 
@@ -1284,6 +1339,7 @@ export class TelegramQrBotService {
           toAmount: state.toAmount,
           rate: state.rate,
           rateId: state.rateId,
+          phone: state.payerPhone,
         },
         {
           suppressNotifications: true,
@@ -1416,9 +1472,8 @@ export class TelegramQrBotService {
           Number.isFinite(soldRate) && soldRate > 0 ? soldRate : undefined,
         notificationChatId:
           managerNotificationChatId || config.adminChatId || undefined,
-        // MultiFlow KYC must always come from the dedicated User account
-        // configured on the QR bot, never from the staff member who created
-        // the order. `createdByAdminId` is an Admin id, not a User id.
+        // Provider identity must come from the dedicated User account
+        // configured on the QR bot, never from an Admin record.
         multiflowKycUserId: state.creatorStaffId
           ? state.userId
           : config.multiflowKycUserId || undefined,
