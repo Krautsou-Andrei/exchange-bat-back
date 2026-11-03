@@ -19,6 +19,7 @@ type DiditVerificationServicePrivate = {
 
 describe("DiditVerificationService export session lookup", () => {
   const previousApiKey = process.env.DIDIT_API_KEY;
+  const previousExportDelay = process.env.DIDIT_EXPORT_DELAY_MS;
 
   afterEach(() => {
     if (previousApiKey === undefined) {
@@ -27,6 +28,12 @@ describe("DiditVerificationService export session lookup", () => {
     }
 
     process.env.DIDIT_API_KEY = previousApiKey;
+
+    if (previousExportDelay === undefined) {
+      delete process.env.DIDIT_EXPORT_DELAY_MS;
+    } else {
+      process.env.DIDIT_EXPORT_DELAY_MS = previousExportDelay;
+    }
   });
 
   it("retries application-restricted sessions with the environment API key", async () => {
@@ -71,5 +78,40 @@ describe("DiditVerificationService export session lookup", () => {
       "session-id",
       "environment-api-key",
     );
+  });
+
+  it("syncs every successful KYC without a delivery record for the current channel", async () => {
+    process.env.DIDIT_EXPORT_DELAY_MS = "0";
+    const findMany = jest.fn().mockResolvedValue([{ id: "user-1" }]);
+    const service = new DiditVerificationService(
+      {
+        diditConfig: {
+          findUnique: jest.fn().mockResolvedValue({
+            diditExportTelegramChatId: "-1001234567890",
+          }),
+        },
+        user: { findMany },
+      } as never,
+      {} as never,
+      {} as never,
+    );
+    const exportUser = jest
+      .spyOn(service, "exportUserKycToTelegram")
+      .mockResolvedValue({ skipped: false, exported: true });
+
+    await expect(service.exportNotExportedUsersToTelegram()).resolves.toEqual({
+      data: { total: 1, exported: 1, failed: 0, errors: [] },
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          startVerify: "SUCCESS",
+          OR: expect.any(Array),
+        }),
+      }),
+    );
+    expect(findMany.mock.calls[0][0]).not.toHaveProperty("take");
+    expect(exportUser).toHaveBeenCalledWith({ id: "user-1" });
   });
 });

@@ -14,6 +14,7 @@ import { NotificationService } from "src/notification/notification.service";
 import { PrismaService } from "src/prisma/prisma.service";
 import { generateReferralCode } from "src/shared/lib/generate-referral-code";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import { sleep } from "src/shared/lib/sleep";
 
 type DiditSessionResponse = {
   session_id?: string;
@@ -718,14 +719,27 @@ export class DiditVerificationService {
   }
 
   async exportNotExportedUsersToTelegram() {
+    const config = await this.getDiditConfig();
+    const chatId = config?.diditExportTelegramChatId?.trim();
+
+    if (!chatId) {
+      throw new BadRequestException(
+        "Didit KYC export Telegram chat is not configured",
+      );
+    }
+
+    const normalizedChatId = this.normalizeTelegramChatId(chatId);
     const users = await this.prisma.user.findMany({
       where: {
         startVerify: START_VERIFY.SUCCESS,
-        diditExportedAt: null,
-        diditSessionId: { not: null },
+        OR: [
+          { diditExportedAt: null },
+          { diditExportChatId: null },
+          { diditExportChatId: { not: normalizedChatId } },
+          { diditExportError: { not: null } },
+        ],
       },
       orderBy: { updatedAt: "asc" },
-      take: 50,
     });
     const result = {
       total: users.length,
@@ -734,7 +748,12 @@ export class DiditVerificationService {
       errors: [] as Array<{ userId: string; error: string }>,
     };
 
-    for (const user of users) {
+    const delayMs = Math.max(
+      Number(process.env.DIDIT_EXPORT_DELAY_MS || 1000),
+      0,
+    );
+
+    for (const [index, user] of users.entries()) {
       try {
         await this.exportUserKycToTelegram(user);
         result.exported += 1;
@@ -755,27 +774,58 @@ export class DiditVerificationService {
           data: { diditExportError: message },
         });
       }
+
+      if (delayMs > 0 && index < users.length - 1) {
+        await sleep(delayMs);
+      }
     }
 
     return { data: result };
   }
 
   async exportUserKycToTelegram(user: User, options: DiditExportOptions = {}) {
-    if (user.diditExportedAt && !options.force) {
-      return { skipped: true, reason: "already_exported" };
+    const config = await this.getDiditConfig();
+    const chatId = config?.diditExportTelegramChatId?.trim();
+
+    if (!chatId) {
+      throw new BadRequestException(
+        "Didit KYC export Telegram chat is not configured",
+      );
     }
-    if (!user.diditSessionId) {
-      throw new BadRequestException("User has no Didit session");
+
+    const normalizedChatId = this.normalizeTelegramChatId(chatId);
+    const needsExport =
+      !user.diditExportedAt ||
+      user.diditExportChatId !== normalizedChatId ||
+      Boolean(user.diditExportError);
+
+    if (!options.force && !needsExport) {
+      return { skipped: true, reason: "already_exported" };
     }
 
     if (!options.force) {
       const exportLock = await this.prisma.user.updateMany({
         where: {
           id: user.id,
-          diditExportedAt: null,
-          OR: [
-            { diditExportError: null },
-            { diditExportError: { not: this.diditExportInProgressMarker } },
+          AND: [
+            {
+              OR: [
+                { diditExportedAt: null },
+                { diditExportChatId: null },
+                { diditExportChatId: { not: normalizedChatId } },
+                { diditExportError: { not: null } },
+              ],
+            },
+            {
+              OR: [
+                { diditExportError: null },
+                {
+                  diditExportError: {
+                    not: this.diditExportInProgressMarker,
+                  },
+                },
+              ],
+            },
           ],
         },
         data: { diditExportError: this.diditExportInProgressMarker },
@@ -786,15 +836,6 @@ export class DiditVerificationService {
       }
     }
 
-    const config = await this.getDiditConfig();
-    const chatId = config?.diditExportTelegramChatId?.trim();
-
-    if (!chatId) {
-      throw new BadRequestException(
-        "Didit KYC export Telegram chat is not configured",
-      );
-    }
-
     const payload = await this.retrieveUserSessionForExport(user);
     const status = this.mapStatus(this.getStatus(payload));
 
@@ -803,7 +844,6 @@ export class DiditVerificationService {
     }
 
     const bot = this.createTelegramBot();
-    const normalizedChatId = this.normalizeTelegramChatId(chatId);
     const profile = this.extractKycExportProfile(user, payload);
     const media = this.extractKycMedia(payload);
     const mediaCaption = this.formatKycExportCaption(profile);
@@ -864,7 +904,7 @@ export class DiditVerificationService {
     }
 
     if (user.diditSessionId) {
-      const payload = await this.retrieveUserSession(user);
+      const payload = await this.retrieveUserSessionForExport(user);
       const status = this.mapStatus(this.getStatus(payload));
       const updatedUser = await this.updateUserStatus(
         user,
