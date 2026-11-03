@@ -1,5 +1,5 @@
-import { TYPE_EXCHANGE } from "@prisma/client";
-import { IsOptional } from "class-validator";
+import { STATUS_EXCHANGE, TYPE_EXCHANGE } from "@prisma/client";
+import { IsEnum, IsOptional } from "class-validator";
 
 export class GetExchangesDto {
   @IsOptional()
@@ -25,4 +25,8 @@ export class GetExchangesDto {
 
   @IsOptional()
   type?: TYPE_EXCHANGE;
+
+  @IsOptional()
+  @IsEnum(STATUS_EXCHANGE)
+  statusExchange?: STATUS_EXCHANGE;
 }

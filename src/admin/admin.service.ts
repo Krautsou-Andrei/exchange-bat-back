@@ -594,8 +594,11 @@ export class AdminService {
     filters?: {
       id?: string;
       userId?: string;
+      telegramId?: string;
+      username?: string;
       type?: TYPE_EXCHANGE;
       phone?: string;
+      statusExchange?: STATUS_EXCHANGE;
     },
   ) {
     const skip = (page - 1) * limit;
@@ -619,6 +622,47 @@ export class AdminService {
       page,
       limit,
     };
+  }
+
+  async exportExchanges(filters?: Parameters<typeof exchangeFilters>[0]) {
+    const exchanges = await this.prisma.exchange.findMany({
+      where: exchangeFilters(filters),
+      include: { payment: true, payouts: true, user: true },
+      orderBy: { createdAt: "desc" },
+    });
+    const rows = exchanges.map((exchange) => ({
+      id: exchange.id,
+      externalId: exchange.externalId,
+      userId: exchange.userId,
+      telegramId: exchange.user.telegramId,
+      username: exchange.user.username,
+      type: exchange.type,
+      fromCurrency: exchange.fromCurrency,
+      fromAmount: exchange.fromAmount,
+      toCurrency: exchange.toCurrency,
+      toAmount: exchange.toAmount,
+      rate: exchange.rate,
+      statusExchange: exchange.statusExchange,
+      statusPayment: exchange.payment?.statusPayment ?? null,
+      statusPayout: exchange.payouts
+        .map((payout) => payout.statusPayout)
+        .join(", "),
+      paymentMethod: exchange.payment?.paymentMethod ?? null,
+      phone: exchange.phone,
+      wallet: exchange.wallet,
+      card: exchange.card,
+      createdAt: exchange.createdAt.toISOString(),
+      updatedAt: exchange.updatedAt.toISOString(),
+    }));
+    const workbook = XLSX.utils.book_new();
+    const sheet = XLSX.utils.json_to_sheet(rows);
+
+    XLSX.utils.book_append_sheet(workbook, sheet, "Exchanges");
+
+    return XLSX.write(workbook, {
+      type: "buffer",
+      bookType: "xlsx",
+    }) as Buffer;
   }
 
   async getExchange(exchangeId: string) {

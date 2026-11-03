@@ -596,6 +596,7 @@ export class AdminController {
       username: query.username?.toString(),
       type: query.type,
       phone: query.phone?.toString(),
+      statusExchange: query.statusExchange,
     };
 
     try {
@@ -613,6 +614,35 @@ export class AdminController {
         error: errorMessage,
       };
     }
+  }
+
+  @Get("/exchange/export")
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
+  @ApiOperation({ summary: "Выгрузка обменов в Excel с учётом фильтров" })
+  async exportExchanges(
+    @Query() query: GetExchangesDto,
+    @Res() response: Response,
+  ) {
+    const buffer = await this.adminService.exportExchanges({
+      id: query.id?.toString(),
+      userId: query.userId?.toString(),
+      telegramId: query.telegramId?.toString(),
+      username: query.username?.toString(),
+      type: query.type,
+      phone: query.phone?.toString(),
+      statusExchange: query.statusExchange,
+    });
+    const filename = `exchanges-${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+    response.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    response.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${filename}"`,
+    );
+    response.send(buffer);
   }
 
   @Get("/withdraw")
