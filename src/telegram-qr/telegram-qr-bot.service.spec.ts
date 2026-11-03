@@ -1,0 +1,105 @@
+jest.mock("uuid", () => ({ v4: () => "test-uuid" }));
+
+import { TelegramQrBotService } from "./telegram-qr-bot.service";
+
+describe("TelegramQrBotService USDT pair selection", () => {
+  it("shows an enabled USD ONLINE pair in the USDT exchange flow", async () => {
+    const rate = {
+      id: "rate-usd-online-thb",
+      fromCurrency: "USD ONLINE",
+      toCurrency: "THB",
+      receiveMethodId: null,
+      minAmount: 100,
+      maxAmount: null,
+      fromRate: "1",
+      toRate: "32.88",
+      order: 1,
+    };
+    const prisma = {
+      currencyRate: {
+        findMany: jest.fn().mockResolvedValue([rate]),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      exchangeMethod: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new TelegramQrBotService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const reply = jest.fn();
+
+    await service.showPairs(
+      { reply } as never,
+      { step: "pair", createMode: "usdt" },
+      "usdt",
+    );
+
+    expect(reply).toHaveBeenCalledWith(
+      "Выберите пару USDT для создания обмена:",
+      expect.objectContaining({
+        reply_markup: expect.objectContaining({
+          inline_keyboard: expect.arrayContaining([
+            expect.arrayContaining([
+              expect.objectContaining({
+                callback_data: "create:pair:rate-usd-online-thb",
+              }),
+            ]),
+          ]),
+        }),
+      }),
+    );
+  });
+
+  it("opens the USD ONLINE to THB calculator from the QR flow", async () => {
+    const rate = {
+      id: "rate-usd-online-thb",
+      fromCurrency: "USD ONLINE",
+      toCurrency: "THB",
+      receiveMethodId: null,
+      minAmount: 100,
+      maxAmount: null,
+    };
+    const prisma = {
+      currencyRate: { findFirst: jest.fn().mockResolvedValue(rate) },
+    };
+    const service = new TelegramQrBotService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    jest.spyOn(service, "allowed").mockResolvedValue(true);
+    const ctx = {
+      from: { id: 42 },
+      callbackQuery: { data: "create:pair:__calculator_usd_online_thb" },
+      answerCbQuery: jest.fn(),
+      reply: jest.fn(),
+    };
+    const state = { step: "pair" as const, createMode: "qr" as const };
+    service.postRuntime().states.set("bot-1:42", state);
+
+    await service.choosePair({ id: "bot-1" } as never, ctx as never);
+
+    expect(ctx.reply).toHaveBeenCalledWith("Введите сумму в USD ONLINE:");
+    expect(state).toMatchObject({
+      step: "from",
+      calculatorOnly: true,
+      fromCurrency: "USD ONLINE",
+      toCurrency: "THB",
+    });
+  });
+});

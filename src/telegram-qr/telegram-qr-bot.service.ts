@@ -681,7 +681,9 @@ export class TelegramQrBotService {
         const from = normalizeCurrencyCode(rate.fromCurrency);
         const to = normalizeCurrencyCode(rate.toCurrency);
         if (mode === "qr") return from === "RUB" || to === "RUB";
-        return (from === "USDT" || to === "USDT") && from !== to;
+        return (
+          (this.isUsdtCurrency(from) || this.isUsdtCurrency(to)) && from !== to
+        );
       }),
     );
     if (!rates.length && !calculatorRate) {
@@ -750,10 +752,12 @@ export class TelegramQrBotService {
     const mode = state.createMode || "qr";
     const fromCurrency = normalizeCurrencyCode(rate.fromCurrency);
     const toCurrency = normalizeCurrencyCode(rate.toCurrency);
-    const pairAllowed =
-      mode === "qr"
+    const pairAllowed = calculatorOnly
+      ? true
+      : mode === "qr"
         ? fromCurrency === "RUB" || toCurrency === "RUB"
-        : (fromCurrency === "USDT" || toCurrency === "USDT") &&
+        : (this.isUsdtCurrency(fromCurrency) ||
+            this.isUsdtCurrency(toCurrency)) &&
           fromCurrency !== toCurrency;
     if (!pairAllowed) return;
     Object.assign(state, {
@@ -2507,6 +2511,10 @@ export class TelegramQrBotService {
     }
 
     return [...grouped.values()];
+  }
+
+  private isUsdtCurrency(currency: string) {
+    return currency === "USDT" || currency === "USDONLINE";
   }
 
   applyQrStaffRate(
