@@ -18,6 +18,92 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "2can: проверка сохраненного телефона",
     text: "Проверьте номер телефона: он должен совпадать с номером, с которого будет произведена оплата по QR.",
   },
+  QR_USDT_EXCHANGE_CREATED: {
+    label: "QR-бот: сообщение о созданной USDT-сделке",
+    text: `<b>Сделка по обмену #{{exchangeId}}</b>
+Отдаёте: <b>{{fromAmount}} {{fromCurrency}}</b>
+Получаете: <b>{{toAmount}} {{toCurrency}}</b>
+
+Сделки по выдаче наличных и оплате вне P2P-площадок проводятся по полной предоплате внутренним переводом на биржевые кошельки.
+
+{{wallets}}`,
+  },
+  QR_USDT_NO_PAIRS: {
+    label: "QR-бот USDT: нет доступных пар",
+    text: "Нет включенных валютных пар USDT.",
+  },
+  QR_USDT_SELECT_PAIR: {
+    label: "QR-бот USDT: выбор пары",
+    text: "Выберите пару USDT для создания обмена:",
+  },
+  QR_USDT_ENTER_FROM_AMOUNT: {
+    label: "QR-бот USDT: запрос суммы отдачи",
+    text: "Введите сумму в {{currency}}:",
+  },
+  QR_USDT_ENTER_TO_AMOUNT: {
+    label: "QR-бот USDT: запрос суммы получения",
+    text: "Введите сумму, которую хотите получить в {{currency}}:",
+  },
+  QR_USDT_EDIT_FROM_AMOUNT: {
+    label: "QR-бот USDT: изменение суммы отдачи",
+    text: "Введите новую сумму отдачи в {{currency}}:",
+  },
+  QR_USDT_EDIT_TO_AMOUNT: {
+    label: "QR-бот USDT: изменение суммы получения",
+    text: "Введите новую сумму получения в {{currency}}:",
+  },
+  QR_USDT_CALCULATION: {
+    label: "QR-бот USDT: расчёт обмена",
+    text: "<b>Расчёт обмена</b>\nОтдаёте: <b>{{fromAmount}} {{fromCurrency}}</b>\nКурс: <b>{{rate}}</b>\nПолучаете: <b>{{toAmount}} {{toCurrency}}</b>{{roleNotice}}",
+  },
+  QR_USDT_INVALID_AMOUNT: {
+    label: "QR-бот USDT: неверная сумма",
+    text: "Введите положительное число.",
+  },
+  QR_USDT_CALCULATION_ERROR: {
+    label: "QR-бот USDT: ошибка расчёта",
+    text: "Не удалось рассчитать обмен: {{error}}",
+  },
+  QR_USDT_CALCULATION_REQUIRED: {
+    label: "QR-бот USDT: сначала рассчитать обмен",
+    text: "Сначала рассчитайте обмен.",
+  },
+  QR_USDT_ROLE_RATE_LIMIT: {
+    label: "QR-бот USDT: ограничение курса сотрудника",
+    text: "Сумма изменена автоматически: вы не можете уменьшить сумму так, чтобы курс стал выгоднее разрешённого для вашей роли.",
+  },
+  QR_USDT_WALLETS_MISSING: {
+    label: "QR-бот USDT: кошельки не настроены",
+    text: "В админке не настроены кошельки бирж для USDT-обмена.",
+  },
+  QR_USDT_CREATE_ERROR: {
+    label: "QR-бот USDT: ошибка создания сделки",
+    text: "Не удалось создать обмен: {{error}}",
+  },
+  QR_USDT_CREATION_CANCELED: {
+    label: "QR-бот USDT: создание отменено",
+    text: "Создание обмена отменено.",
+  },
+  QR_USDT_OPERATION_RESULT: {
+    label: "QR-бот USDT: результат действия со сделкой",
+    text: "<b>Результат операции по сделке #{{exchangeId}}</b>\nДействие: {{action}}\nСтатус: <b>{{status}}</b>",
+  },
+  QR_USDT_NOT_FOUND: {
+    label: "QR-бот USDT: сделка не найдена",
+    text: "Сделка не найдена.",
+  },
+  QR_USDT_ALREADY_COMPLETED: {
+    label: "QR-бот USDT: сделка уже завершена",
+    text: "Сделка уже завершена.",
+  },
+  QR_USDT_COMPLETED: {
+    label: "QR-бот USDT: сделка закрыта",
+    text: "Сделка закрыта.",
+  },
+  QR_USDT_CANCELED: {
+    label: "QR-бот USDT: сделка отменена",
+    text: "Сделка отменена.",
+  },
   WELCOME_MESSAGE: {
     label: "Описание бота",
     text: `Что умеет этот бот?

@@ -2,24 +2,35 @@ jest.mock("uuid", () => ({ v4: () => "test-uuid" }));
 
 import { TelegramQrBotService } from "./telegram-qr-bot.service";
 
+const createService = (overrides: Record<string, unknown> = {}) => {
+  const service = Object.create(TelegramQrBotService.prototype) as any;
+  Object.assign(service, {
+    prisma: {},
+    auth: {},
+    users: {},
+    diditVerification: {},
+    exchange: {},
+    qrStaff: {},
+    postBot: {},
+    rateControl: {},
+    qrImages: {},
+    notification: {},
+    rubPaymentProvider: {},
+    telegramMessage: { renderTemplate: jest.fn() },
+    telegramButton: { getText: jest.fn((key: string) => key) },
+    states: new Map(),
+    rateStates: new Map(),
+    ...overrides,
+  });
+  return service as TelegramQrBotService;
+};
+
 describe("TelegramQrBotService USDT pair selection", () => {
   it("requests the payer phone before showing QR pairs for 2can", async () => {
     const provider = {
       resolveQrPaymentProvider: jest.fn().mockResolvedValue("TWO_CAN"),
     };
-    const service = new TelegramQrBotService(
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      provider as never,
-    );
+    const service = createService({ rubPaymentProvider: provider });
     const reply = jest.fn();
     const state = { step: "pair" as const, creatorStaffId: "staff-id" };
 
@@ -61,19 +72,10 @@ describe("TelegramQrBotService USDT pair selection", () => {
       },
       exchangeMethod: { findMany: jest.fn().mockResolvedValue([]) },
     };
-    const service = new TelegramQrBotService(
-      prisma as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-    );
+    const telegramMessage = {
+      renderTemplate: jest.fn().mockResolvedValue("Выберите пару"),
+    };
+    const service = createService({ prisma, telegramMessage });
     const reply = jest.fn();
 
     await service.showPairs(
@@ -83,7 +85,7 @@ describe("TelegramQrBotService USDT pair selection", () => {
     );
 
     expect(reply).toHaveBeenCalledWith(
-      "Выберите пару USDT для создания обмена:",
+      "Выберите пару",
       expect.objectContaining({
         reply_markup: expect.objectContaining({
           inline_keyboard: expect.arrayContaining([
@@ -116,19 +118,7 @@ describe("TelegramQrBotService USDT pair selection", () => {
     const prisma = {
       currencyRate: { findFirst: jest.fn().mockResolvedValue(rate) },
     };
-    const service = new TelegramQrBotService(
-      prisma as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-    );
+    const service = createService({ prisma });
     jest.spyOn(service, "allowed").mockResolvedValue(true);
     const ctx = {
       from: { id: 42 },
@@ -148,5 +138,32 @@ describe("TelegramQrBotService USDT pair selection", () => {
       fromCurrency: "USD ONLINE",
       toCurrency: "THB",
     });
+  });
+
+  it("renders the editable USDT message around wallets from settings", async () => {
+    const telegramMessage = {
+      renderTemplate: jest.fn().mockResolvedValue("message from admin"),
+    };
+    const service = createService({ telegramMessage });
+
+    await expect(
+      (service as any).buildUsdtExchangeText(
+        {
+          id: "cmw0pyyi123",
+          fromAmount: 100,
+          fromCurrency: "USD ONLINE",
+          toAmount: 3287,
+          toCurrency: "THB",
+        },
+        [{ exchange: "Bybit", wallet: "564464789" }],
+      ),
+    ).resolves.toBe("message from admin");
+
+    expect(telegramMessage.renderTemplate).toHaveBeenCalledWith(
+      "QR_USDT_EXCHANGE_CREATED",
+      expect.objectContaining({
+        wallets: "<b>Bybit UID</b> <code>564464789</code>",
+      }),
+    );
   });
 });

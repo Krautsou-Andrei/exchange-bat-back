@@ -180,6 +180,26 @@ export class TelegramButtonService {
     return this.prisma.telegramButton.findUniqueOrThrow({ where: { key } });
   }
 
+  async getText(key: TelegramButtonKey, language?: string) {
+    const fallback = DEFAULT_TELEGRAM_BUTTONS[key];
+    const button = await this.prisma.telegramButton
+      .findUnique({ where: { key } })
+      .catch(() => null);
+
+    return this.pickLocalizedText(
+      button || fallback,
+      this.normalizeLanguage(language),
+    );
+  }
+
+  async callbackButton(
+    key: TelegramButtonKey,
+    callbackData: string,
+    language?: string,
+  ) {
+    return this.getCallbackButton(key, callbackData, language);
+  }
+
   async createButton(dto: {
     key: string;
     text: string;

@@ -24,6 +24,8 @@ import { DiditVerificationService } from "src/user/didit-verification.service";
 import { TelegramPostBotService } from "src/telegram-post/telegram-post-bot.service";
 import { NotificationService } from "src/notification/notification.service";
 import { QrImageService } from "src/shared/services/qr-image.service";
+import { TelegramMessageService } from "src/shared/services/telegram-message.service";
+import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 import {
   TelegramRateControlService,
   TelegramRateControlState,
@@ -67,6 +69,8 @@ export class TelegramQrBotService {
     private readonly qrImages: QrImageService,
     private readonly notification: NotificationService,
     private readonly rubPaymentProvider: RubPaymentProviderService,
+    private readonly telegramMessage: TelegramMessageService,
+    private readonly telegramButton: TelegramButtonService,
   ) {}
 
   postRuntime() {
@@ -96,11 +100,14 @@ export class TelegramQrBotService {
 
     const buttons: string[] = [];
     if (access.canCreateQr) {
+      const language = ctx?.from
+        ? await this.getTelegramLanguage(ctx.from.id.toString())
+        : undefined;
       buttons.push(
         "Создать QR",
         "Отменить QR",
-        "Создать USDT",
-        "Отменить USDT",
+        await this.telegramButton.getText("QR_USDT_CREATE", language),
+        await this.telegramButton.getText("QR_USDT_CANCEL", language),
       );
     }
     if (access.canSendVerification) {
@@ -737,12 +744,16 @@ export class TelegramQrBotService {
     if (!rates.length && !calculatorRate) {
       await ctx.reply(
         mode === "usdt"
-          ? "Нет включенных валютных пар USDT."
+          ? await this.telegramMessage.renderTemplate("QR_USDT_NO_PAIRS")
           : "Нет валютных пар RUB, включенных для QR-бота.",
       );
       return;
     }
     state.step = "pair";
+    const reverseButtonTitle =
+      mode === "usdt"
+        ? await this.telegramButton.getText("QR_USDT_REVERSE")
+        : "Обратный обмен";
     const buttons = rates.map((rate) => {
       const methodTitle = rate.receiveMethodId
         ? methodTitleById.get(rate.receiveMethodId) || rate.receiveMethodId
@@ -752,7 +763,7 @@ export class TelegramQrBotService {
       return [
         Markup.button.callback(rangeTitle, `create:pair:${rate.id}`),
         Markup.button.callback(
-          "Обратный обмен",
+          reverseButtonTitle,
           `create:pair:${rate.id}:reverse`,
         ),
       ];
@@ -768,7 +779,7 @@ export class TelegramQrBotService {
 
     await ctx.reply(
       mode === "usdt"
-        ? "Выберите пару USDT для создания обмена:"
+        ? await this.telegramMessage.renderTemplate("QR_USDT_SELECT_PAIR")
         : "Выберите валютную пару для создания QR:",
       Markup.inlineKeyboard(buttons),
     );
@@ -818,9 +829,14 @@ export class TelegramQrBotService {
     });
 
     await ctx.reply(
-      reverse
-        ? `Введите сумму, которую хотите получить в ${rate.toCurrency}:`
-        : `Введите сумму в ${rate.fromCurrency}:`,
+      mode === "usdt"
+        ? await this.telegramMessage.renderTemplate(
+            reverse ? "QR_USDT_ENTER_TO_AMOUNT" : "QR_USDT_ENTER_FROM_AMOUNT",
+            { currency: reverse ? rate.toCurrency : rate.fromCurrency },
+          )
+        : reverse
+          ? `Введите сумму, которую хотите получить в ${rate.toCurrency}:`
+          : `Введите сумму в ${rate.fromCurrency}:`,
     );
   }
 
@@ -847,8 +863,12 @@ export class TelegramQrBotService {
       return true;
     }
 
+    const language = ctx.from
+      ? await this.getTelegramLanguage(ctx.from.id.toString())
+      : undefined;
     if (
-      value === "Создать USDT" &&
+      value ===
+        (await this.telegramButton.getText("QR_USDT_CREATE", language)) &&
       config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
     ) {
       await this.beginUsdt(config, ctx);
@@ -864,7 +884,8 @@ export class TelegramQrBotService {
     }
 
     if (
-      value === "Отменить USDT" &&
+      value ===
+        (await this.telegramButton.getText("QR_USDT_CANCEL", language)) &&
       config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
     ) {
       await this.cancel(config, ctx);
@@ -1023,7 +1044,11 @@ export class TelegramQrBotService {
 
     const amount = Number(value.replace(",", "."));
     if (!Number.isFinite(amount) || amount <= 0) {
-      await ctx.reply("Введите положительное число.");
+      await ctx.reply(
+        state.createMode === "usdt"
+          ? await this.telegramMessage.renderTemplate("QR_USDT_INVALID_AMOUNT")
+          : "Введите положительное число.",
+      );
       return;
     }
     if (state.step === "from") {
@@ -1080,20 +1105,24 @@ export class TelegramQrBotService {
       state.step = "confirm";
       await this.enforceQrStaffMinimumRate(state);
       await ctx.reply(
-        [
-          "<b>Расчёт обмена</b>",
-          `Отдаёте: <b>${formatAmount(state.fromAmount!)} ${calculation.fromCurrency}</b>`,
-          `Курс: <b>${formatDisplayRateText(state.fromAmount!, state.toAmount!, calculation.fromCurrency, calculation.toCurrency)}</b>`,
-          `Получаете: <b>${formatAmount(state.toAmount!)} ${calculation.toCurrency}</b>`,
-        ].join("\n"),
+        await this.renderCalculationText(
+          state,
+          calculation.fromCurrency,
+          calculation.toCurrency,
+        ),
         {
           parse_mode: "HTML",
-          ...this.createConfirmKeyboard(state),
+          ...(await this.createConfirmKeyboard(state)),
         },
       );
     } catch (error) {
       await ctx.reply(
-        `Не удалось рассчитать обмен: ${this.getSafeErrorMessage(error)}`,
+        state.createMode === "usdt"
+          ? await this.telegramMessage.renderTemplate(
+              "QR_USDT_CALCULATION_ERROR",
+              { error: this.getSafeErrorMessage(error) },
+            )
+          : `Не удалось рассчитать обмен: ${this.getSafeErrorMessage(error)}`,
       );
     }
   }
@@ -1156,20 +1185,24 @@ export class TelegramQrBotService {
       await this.enforceQrStaffMinimumRate(state);
 
       await ctx.reply(
-        [
-          "<b>Расчёт обмена</b>",
-          `Отдаёте: <b>${formatAmount(state.fromAmount!)} ${range.fromCurrency}</b>`,
-          `Курс: <b>${formatDisplayRateText(state.fromAmount!, state.toAmount!, range.fromCurrency, range.toCurrency)}</b>`,
-          `Получаете: <b>${formatAmount(state.toAmount!)} ${range.toCurrency}</b>`,
-        ].join("\n"),
+        await this.renderCalculationText(
+          state,
+          range.fromCurrency,
+          range.toCurrency,
+        ),
         {
           parse_mode: "HTML",
-          ...this.createConfirmKeyboard(state),
+          ...(await this.createConfirmKeyboard(state)),
         },
       );
     } catch (error) {
       await ctx.reply(
-        `Не удалось рассчитать обмен: ${this.getSafeErrorMessage(error)}`,
+        state.createMode === "usdt"
+          ? await this.telegramMessage.renderTemplate(
+              "QR_USDT_CALCULATION_ERROR",
+              { error: this.getSafeErrorMessage(error) },
+            )
+          : `Не удалось рассчитать обмен: ${this.getSafeErrorMessage(error)}`,
       );
     }
   }
@@ -1198,7 +1231,16 @@ export class TelegramQrBotService {
     const state = this.states.get(this.stateKey(config, ctx.from.id));
     if (!state || state.step !== "confirm") return;
     state.step = "editFrom";
-    await ctx.reply(`Введите новую сумму отдачи в ${state.fromCurrency}:`);
+    await ctx.reply(
+      state.createMode === "usdt"
+        ? await this.telegramMessage.renderTemplate(
+            "QR_USDT_EDIT_FROM_AMOUNT",
+            {
+              currency: state.fromCurrency,
+            },
+          )
+        : `Введите новую сумму отдачи в ${state.fromCurrency}:`,
+    );
   }
 
   async editToAmount(config: TelegramBot, ctx: Context) {
@@ -1207,7 +1249,13 @@ export class TelegramQrBotService {
     const state = this.states.get(this.stateKey(config, ctx.from.id));
     if (!state || state.step !== "confirm") return;
     state.step = "editTo";
-    await ctx.reply(`Введите новую сумму получения в ${state.toCurrency}:`);
+    await ctx.reply(
+      state.createMode === "usdt"
+        ? await this.telegramMessage.renderTemplate("QR_USDT_EDIT_TO_AMOUNT", {
+            currency: state.toCurrency,
+          })
+        : `Введите новую сумму получения в ${state.toCurrency}:`,
+    );
   }
 
   async updateManualFromAmount(
@@ -1216,7 +1264,13 @@ export class TelegramQrBotService {
     fromAmount: number,
   ) {
     if (!state.toAmount || !state.fromCurrency || !state.toCurrency) {
-      await ctx.reply("Сначала рассчитайте обмен.");
+      await ctx.reply(
+        state.createMode === "usdt"
+          ? await this.telegramMessage.renderTemplate(
+              "QR_USDT_CALCULATION_REQUIRED",
+            )
+          : "Сначала рассчитайте обмен.",
+      );
       return;
     }
 
@@ -1235,7 +1289,13 @@ export class TelegramQrBotService {
     toAmount: number,
   ) {
     if (!state.fromAmount || !state.fromCurrency || !state.toCurrency) {
-      await ctx.reply("Сначала рассчитайте обмен.");
+      await ctx.reply(
+        state.createMode === "usdt"
+          ? await this.telegramMessage.renderTemplate(
+              "QR_USDT_CALCULATION_REQUIRED",
+            )
+          : "Сначала рассчитайте обмен.",
+      );
       return;
     }
 
@@ -1251,41 +1311,79 @@ export class TelegramQrBotService {
   async replyManualCalculation(ctx: Context, state: TelegramBotWizardState) {
     const roleNotice = state.rateAdjustedByRole
       ? [
-          "Сумма изменена автоматически: вы не можете уменьшить сумму так, чтобы курс стал выгоднее разрешённого для вашей роли.",
+          state.createMode === "usdt"
+            ? await this.telegramMessage.renderTemplate(
+                "QR_USDT_ROLE_RATE_LIMIT",
+              )
+            : "Сумма изменена автоматически: вы не можете уменьшить сумму так, чтобы курс стал выгоднее разрешённого для вашей роли.",
           "",
         ]
       : [];
     state.rateAdjustedByRole = false;
     await ctx.reply(
-      [
-        ...roleNotice,
-        "<b>Расчёт обмена</b>",
-        `Отдаёте: <b>${formatAmount(state.fromAmount!)} ${state.fromCurrency}</b>`,
-        `Курс: <b>${formatDisplayRateText(state.fromAmount!, state.toAmount!, state.fromCurrency!, state.toCurrency!)}</b>`,
-        `Получаете: <b>${formatAmount(state.toAmount!)} ${state.toCurrency}</b>`,
-      ].join("\n"),
+      await this.renderCalculationText(
+        state,
+        state.fromCurrency!,
+        state.toCurrency!,
+        roleNotice.join("\n"),
+      ),
       {
         parse_mode: "HTML",
-        ...this.createConfirmKeyboard(state),
+        ...(await this.createConfirmKeyboard(state)),
       },
     );
   }
 
-  createConfirmKeyboard(state?: TelegramBotWizardState) {
+  private async renderCalculationText(
+    state: TelegramBotWizardState,
+    fromCurrency: string,
+    toCurrency: string,
+    roleNotice = "",
+  ) {
+    if (state.createMode === "usdt") {
+      return this.telegramMessage.renderTemplate("QR_USDT_CALCULATION", {
+        fromAmount: formatAmount(state.fromAmount!),
+        fromCurrency,
+        rate: formatDisplayRateText(
+          state.fromAmount!,
+          state.toAmount!,
+          fromCurrency,
+          toCurrency,
+        ),
+        toAmount: formatAmount(state.toAmount!),
+        toCurrency,
+        roleNotice: roleNotice ? `\n${roleNotice}` : "",
+      });
+    }
+
+    return [
+      roleNotice,
+      "<b>Расчёт обмена</b>",
+      `Отдаёте: <b>${formatAmount(state.fromAmount!)} ${fromCurrency}</b>`,
+      `Курс: <b>${formatDisplayRateText(state.fromAmount!, state.toAmount!, fromCurrency, toCurrency)}</b>`,
+      `Получаете: <b>${formatAmount(state.toAmount!)} ${toCurrency}</b>`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  async createConfirmKeyboard(state?: TelegramBotWizardState) {
+    const isUsdt = state?.createMode === "usdt";
+    const [confirm, editFrom, editTo] = isUsdt
+      ? await Promise.all([
+          this.telegramButton.getText("QR_USDT_CONFIRM"),
+          this.telegramButton.getText("QR_USDT_EDIT_FROM"),
+          this.telegramButton.getText("QR_USDT_EDIT_TO"),
+        ])
+      : ["Создать QR", "Изменить сумму отдачи", "Изменить сумму получения"];
+
     return Markup.inlineKeyboard([
       ...(state?.calculatorOnly
         ? []
-        : [
-            [
-              Markup.button.callback(
-                state?.createMode === "usdt" ? "Создать обмен" : "Создать QR",
-                "create:confirm",
-              ),
-            ],
-          ]),
+        : [[Markup.button.callback(confirm, "create:confirm")]]),
       [
-        Markup.button.callback("Изменить сумму отдачи", "create:edit-from"),
-        Markup.button.callback("Изменить сумму получения", "create:edit-to"),
+        Markup.button.callback(editFrom, "create:edit-from"),
+        Markup.button.callback(editTo, "create:edit-to"),
       ],
     ]);
   }
@@ -1327,7 +1425,7 @@ export class TelegramQrBotService {
       });
       if (!wallets.length) {
         throw new BadRequestException(
-          "В админке не настроены кошельки бирж для USDT-обмена",
+          await this.telegramMessage.renderTemplate("QR_USDT_WALLETS_MISSING"),
         );
       }
       const result = await this.exchange.create(
@@ -1352,7 +1450,10 @@ export class TelegramQrBotService {
         },
       );
 
-      const exchangeText = this.buildUsdtExchangeText(result.data, wallets);
+      const exchangeText = await this.buildUsdtExchangeText(
+        result.data,
+        wallets,
+      );
       notificationRoute = await this.createExchangeTopic(
         config,
         ctx,
@@ -1365,13 +1466,13 @@ export class TelegramQrBotService {
           keyboard: Markup.inlineKeyboard([
             [
               Markup.button.callback(
-                "Закрыть сделку",
+                await this.telegramButton.getText("QR_USDT_CLOSE"),
                 `usdt-exchange:complete:${result.data.id}`,
               ),
             ],
             [
               Markup.button.callback(
-                "Отменить сделку",
+                await this.telegramButton.getText("QR_USDT_CANCEL_DEAL"),
                 `usdt-exchange:cancel:${result.data.id}`,
               ),
             ],
@@ -1387,7 +1488,9 @@ export class TelegramQrBotService {
         await ctx.telegram
           .sendMessage(
             notificationRoute.chatId,
-            `❌ Ошибка создания обмена: ${this.getSafeErrorMessage(error)}`,
+            await this.telegramMessage.renderTemplate("QR_USDT_CREATE_ERROR", {
+              error: this.getSafeErrorMessage(error),
+            }),
             notificationRoute.threadId
               ? { message_thread_id: notificationRoute.threadId }
               : undefined,
@@ -1395,13 +1498,15 @@ export class TelegramQrBotService {
           .catch(() => undefined);
       }
       await ctx.reply(
-        `Не удалось создать обмен: ${this.getSafeErrorMessage(error)}`,
+        await this.telegramMessage.renderTemplate("QR_USDT_CREATE_ERROR", {
+          error: this.getSafeErrorMessage(error),
+        }),
       );
       await this.sendCreateExchangeMenu(config, ctx);
     }
   }
 
-  private buildUsdtExchangeText(
+  private async buildUsdtExchangeText(
     exchange: {
       id: string;
       fromAmount: number;
@@ -1411,17 +1516,18 @@ export class TelegramQrBotService {
     },
     wallets: Array<{ exchange: string; wallet: string }>,
   ) {
-    return [
-      `<b>Сделка по обмену #${shortId(exchange.id)}</b>`,
-      `Отдаёте: <b>${formatAmount(exchange.fromAmount)} ${exchange.fromCurrency}</b>`,
-      `Получаете: <b>${formatAmount(exchange.toAmount)} ${exchange.toCurrency}</b>`,
-      "",
-      "Сделки по выдаче наличных и оплаты вне p2p площадок проводятся по полной предоплате внутренним переводом на биржевые кошельки",
-      "",
-      ...wallets.map(
-        (item) => `<b>${item.exchange} UID</b> <code>${item.wallet}</code>`,
-      ),
-    ].join("\n");
+    return this.telegramMessage.renderTemplate("QR_USDT_EXCHANGE_CREATED", {
+      exchangeId: shortId(exchange.id),
+      fromAmount: formatAmount(exchange.fromAmount),
+      fromCurrency: exchange.fromCurrency,
+      toAmount: formatAmount(exchange.toAmount),
+      toCurrency: exchange.toCurrency,
+      wallets: wallets
+        .map(
+          (item) => `<b>${item.exchange} UID</b> <code>${item.wallet}</code>`,
+        )
+        .join("\n"),
+    });
   }
 
   async createQr(
@@ -1594,8 +1700,13 @@ export class TelegramQrBotService {
 
   async cancel(config: TelegramBot, ctx: Context) {
     if (!ctx.from) return;
+    const state = this.states.get(this.stateKey(config, ctx.from.id));
     this.resetUserFlows(config, ctx);
-    await ctx.reply("Создание обмена отменено.");
+    await ctx.reply(
+      state?.createMode === "usdt"
+        ? await this.telegramMessage.renderTemplate("QR_USDT_CREATION_CANCELED")
+        : "Создание обмена отменено.",
+    );
     await this.sendCreateExchangeMenu(config, ctx);
   }
 
@@ -1622,14 +1733,20 @@ export class TelegramQrBotService {
         this.isUsdtCurrency(normalizeCurrencyCode(currency)),
       )
     ) {
-      await this.answerCallbackQuerySafe(ctx, "Сделка не найдена");
+      await this.answerCallbackQuerySafe(
+        ctx,
+        await this.telegramMessage.renderTemplate("QR_USDT_NOT_FOUND"),
+      );
       return;
     }
     if (
       exchange.statusExchange === STATUS_EXCHANGE.OK ||
       exchange.statusExchange === STATUS_EXCHANGE.CANCELED
     ) {
-      await this.answerCallbackQuerySafe(ctx, "Сделка уже завершена");
+      await this.answerCallbackQuerySafe(
+        ctx,
+        await this.telegramMessage.renderTemplate("QR_USDT_ALREADY_COMPLETED"),
+      );
       return;
     }
 
@@ -1670,11 +1787,11 @@ export class TelegramQrBotService {
     if (chatId) {
       await ctx.telegram.sendMessage(
         chatId,
-        [
-          `<b>Результат операции по сделке #${shortId(exchange.id)}</b>`,
-          `Действие: ${action === "cancel" ? "отмена" : "закрытие"}`,
-          `Статус: <b>${status}</b>`,
-        ].join("\n"),
+        await this.telegramMessage.renderTemplate("QR_USDT_OPERATION_RESULT", {
+          exchangeId: shortId(exchange.id),
+          action: action === "cancel" ? "отмена" : "закрытие",
+          status,
+        }),
         {
           parse_mode: "HTML",
           ...(threadId ? { message_thread_id: threadId } : {}),
@@ -1683,7 +1800,9 @@ export class TelegramQrBotService {
     }
     await this.answerCallbackQuerySafe(
       ctx,
-      action === "cancel" ? "Сделка отменена" : "Сделка закрыта",
+      await this.telegramMessage.renderTemplate(
+        action === "cancel" ? "QR_USDT_CANCELED" : "QR_USDT_COMPLETED",
+      ),
     );
   }
 

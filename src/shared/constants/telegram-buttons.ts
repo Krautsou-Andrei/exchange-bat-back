@@ -16,6 +16,46 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     url: string;
   }
 > = {
+  QR_USDT_CREATE: {
+    label: "QR-бот USDT: создать обмен",
+    text: "Создать USDT",
+    url: "",
+  },
+  QR_USDT_CANCEL: {
+    label: "QR-бот USDT: отменить создание",
+    text: "Отменить USDT",
+    url: "",
+  },
+  QR_USDT_REVERSE: {
+    label: "QR-бот USDT: обратный обмен",
+    text: "Обратный обмен",
+    url: "",
+  },
+  QR_USDT_CONFIRM: {
+    label: "QR-бот USDT: подтвердить создание",
+    text: "Создать обмен",
+    url: "",
+  },
+  QR_USDT_EDIT_FROM: {
+    label: "QR-бот USDT: изменить сумму отдачи",
+    text: "Изменить сумму отдачи",
+    url: "",
+  },
+  QR_USDT_EDIT_TO: {
+    label: "QR-бот USDT: изменить сумму получения",
+    text: "Изменить сумму получения",
+    url: "",
+  },
+  QR_USDT_CLOSE: {
+    label: "QR-бот USDT: закрыть сделку",
+    text: "Закрыть сделку",
+    url: "",
+  },
+  QR_USDT_CANCEL_DEAL: {
+    label: "QR-бот USDT: отменить сделку",
+    text: "Отменить сделку",
+    url: "",
+  },
   OPEN_MINI_APP: {
     label: "Главное меню: открыть mini app",
     text: "ex88",
