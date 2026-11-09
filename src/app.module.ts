@@ -18,6 +18,7 @@ import { ExchangeModule } from "./exchange/exchange.module";
 import { ExternalPaymentsModule } from "./external-payments/external-payments.module";
 import { TransactionModule } from "./transaction/transaction.module";
 import { SupportChatModule } from "./support-chat/support-chat.module";
+import { TelegramOfflineCashModule } from "./telegram-offline-cash/telegram-offline-cash.module";
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { SupportChatModule } from "./support-chat/support-chat.module";
     ReferralModule,
     TransactionModule,
     SupportChatModule,
+    TelegramOfflineCashModule,
   ],
   controllers: [AppController],
   providers: [AppService, PrismaService],

@@ -202,6 +202,45 @@ export class TelegramMessageService {
       defaults,
       exchangeCreatedAdminTemplateVersionKey,
     );
+    await this.seedOfflineCashTemplatesOnce(defaults);
+  }
+
+  private async seedOfflineCashTemplatesOnce(
+    defaults: typeof TELEGRAM_MESSAGE_CATALOG,
+  ) {
+    const versionKey = "__OFFLINE_CASH_TEMPLATES_VERSION_20261107_1__";
+    const version = await this.prisma.telegramMessage.findUnique({
+      where: { key: versionKey },
+      select: { key: true },
+    });
+    if (version) return;
+
+    const template = defaults.find(
+      (value) => value.key === "OFFLINE_CASH_NOT_ASSIGNED",
+    );
+    if (!template) return;
+
+    await this.prisma.$transaction([
+      this.prisma.telegramMessage.updateMany({
+        where: {
+          key: template.key,
+          text: "Вам не назначена активная касса. Обратитесь к администратору.",
+        },
+        data: {
+          text: template.text,
+          label: template.label,
+        },
+      }),
+      this.prisma.telegramMessage.upsert({
+        where: { key: versionKey },
+        create: {
+          key: versionKey,
+          label: "Offline cash templates version",
+          text: "2026-11-07.1",
+        },
+        update: {},
+      }),
+    ]);
   }
 
   private async seedLanguageTemplatesOnce(

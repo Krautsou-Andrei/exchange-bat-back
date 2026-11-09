@@ -6,7 +6,10 @@ export class SendMessagesDto {
   buttonAdmin?: InlineKeyboardButton[][];
   buttonUser?:
     | InlineKeyboardButton[][]
-    | ((language?: string) => InlineKeyboardButton[][] | Promise<InlineKeyboardButton[][]>);
+    | ((
+        language?: string,
+      ) => InlineKeyboardButton[][] | Promise<InlineKeyboardButton[][]>);
   telegramIds?: string[];
   userIds?: string[];
+  adminTelegramIds?: string[];
 }

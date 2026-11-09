@@ -26,6 +26,7 @@ import { TelegramQrBotService } from "src/telegram-qr/telegram-qr-bot.service";
 import { TelegramQrStaffService } from "src/telegram-qr/telegram-qr-staff.service";
 import { TelegramThaiNamesService } from "src/telegram-thai-name/telegram-thai-names.service";
 import { TelegramP2pOrdersBotService } from "src/telegram-p2p-orders/telegram-p2p-orders-bot.service";
+import { TelegramOfflineCashBotService } from "src/telegram-offline-cash/telegram-offline-cash-bot.service";
 import {
   QrStaffPayload,
   QrStaffUpdatePayload,
@@ -51,6 +52,7 @@ export class TelegramBotRegistryService
     private readonly thaiNames: TelegramThaiNamesService,
     private readonly balancesBot: TelegramBalancesBotService,
     private readonly p2pOrdersBot: TelegramP2pOrdersBotService,
+    private readonly offlineCashBot: TelegramOfflineCashBotService,
   ) {}
 
   async onModuleInit() {
@@ -112,7 +114,9 @@ export class TelegramBotRegistryService
   async create(dto: CreateTelegramBotDto) {
     this.qrBot.assertRequiredChannel(dto);
     await this.checkToken(dto.botToken, dto.botUsername);
-    await this.checkForumAccess(dto.botToken, dto.adminChatId);
+    if (dto.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR) {
+      await this.checkForumAccess(dto.botToken, dto.adminChatId);
+    }
     const item = await this.prisma.telegramBot.create({
       data: this.clean(dto),
     });
@@ -131,10 +135,15 @@ export class TelegramBotRegistryService
         dto.botUsername || current.botUsername,
       );
     }
-    await this.checkForumAccess(
-      dto.botToken || this.secretCrypto.decrypt(current.botToken)!,
-      dto.adminChatId === undefined ? current.adminChatId : dto.adminChatId,
-    );
+    if (
+      (dto.functionality || current.functionality) ===
+      TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR
+    ) {
+      await this.checkForumAccess(
+        dto.botToken || this.secretCrypto.decrypt(current.botToken)!,
+        dto.adminChatId === undefined ? current.adminChatId : dto.adminChatId,
+      );
+    }
     this.stop(id);
     const item = await this.prisma.telegramBot.update({
       where: { id },
@@ -165,6 +174,10 @@ export class TelegramBotRegistryService
     );
     bot.start(async (ctx) => {
       await this.users.findOrCreateUser(String(ctx.from.id), ctx.from.username);
+      if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.OFFLINE_CASH) {
+        await this.offlineCashBot.onStart(config, ctx);
+        return;
+      }
       const keyboard = await this.createMainKeyboard(config, ctx);
       const message =
         config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_BALANCES
@@ -267,6 +280,158 @@ export class TelegramBotRegistryService
         this.qrBot.editToAmount(config, ctx),
       );
       bot.on("text", (ctx) => this.qrBot.onText(config, ctx));
+    }
+    if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.OFFLINE_CASH) {
+      bot.command("shift", (ctx) =>
+        this.offlineCashBot.beginOpenShift(config, ctx),
+      );
+      bot.action("offline_cash:shift:open", (ctx) =>
+        this.offlineCashBot.confirmOpenShift(config, ctx),
+      );
+      bot.action("offline_cash:shift:close", (ctx) =>
+        this.offlineCashBot.confirmCloseShift(config, ctx),
+      );
+      bot.action("offline_cash:shift:close:cancel", (ctx) =>
+        this.offlineCashBot.cancelCloseShift(config, ctx),
+      );
+      bot.action(/^offline_cash:admin:stop:desk:(.+)$/, (ctx) =>
+        this.offlineCashBot.chooseDeskToStop(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action("offline_cash:admin:stop:confirm", (ctx) =>
+        this.offlineCashBot.confirmStopDesk(config, ctx),
+      );
+      bot.action("offline_cash:admin:stop:cancel", (ctx) =>
+        this.offlineCashBot.cancelStopDesk(config, ctx),
+      );
+      bot.action("offline_cash:admin:desk:create:confirm", (ctx) =>
+        this.offlineCashBot.confirmDeskCreation(config, ctx),
+      );
+      bot.action("offline_cash:admin:desk:create:cancel", (ctx) =>
+        this.offlineCashBot.cancelDeskCreation(config, ctx),
+      );
+      bot.action(
+        /^offline_cash:movement:desk:(DEPOSIT|WITHDRAWAL):(.+)$/,
+        (ctx) =>
+          this.offlineCashBot.chooseMovementDesk(
+            config,
+            ctx,
+            (ctx.match as RegExpExecArray)[1] as "DEPOSIT" | "WITHDRAWAL",
+            (ctx.match as RegExpExecArray)[2],
+          ),
+      );
+      bot.action(
+        /^offline_cash:movement:currency:(DEPOSIT|WITHDRAWAL):([^:]+):(.+)$/,
+        (ctx) =>
+          this.offlineCashBot.chooseMovementCurrency(
+            config,
+            ctx,
+            (ctx.match as RegExpExecArray)[1] as "DEPOSIT" | "WITHDRAWAL",
+            (ctx.match as RegExpExecArray)[2],
+            (ctx.match as RegExpExecArray)[3],
+          ),
+      );
+      bot.action(/^offline_cash:movement:admin-confirm:(.+)$/, (ctx) =>
+        this.offlineCashBot.confirmMovementByAdmin(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^offline_cash:movement:cancel(?::(.+))?$/, (ctx) =>
+        this.offlineCashBot.cancelMovement(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^offline_cash:movement:cashier-confirm:(.+)$/, (ctx) =>
+        this.offlineCashBot.confirmMovementByCashier(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^offline_cash:movement:receipt:(.+)$/, (ctx) =>
+        this.offlineCashBot.confirmWithdrawalReceipt(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^offline_cash:exchange:pair:(.+)$/, (ctx) =>
+        this.offlineCashBot.chooseDirection(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action("offline_cash:exchange:create", (ctx) =>
+        this.offlineCashBot.confirmExchange(config, ctx),
+      );
+      bot.action("offline_cash:exchange:cancel", (ctx) =>
+        this.offlineCashBot.cancelExchange(config, ctx),
+      );
+      bot.action(/^offline_cash:exchange:kyc:(.+)$/, (ctx) =>
+        this.offlineCashBot.startExchangeKyc(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^offline_cash:exchange:complete:(.+)$/, (ctx) =>
+        this.offlineCashBot.completeCreatedExchange(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^offline_cash:exchange:cancel-created:(.+)$/, (ctx) =>
+        this.offlineCashBot.cancelCreatedExchange(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.on("text", async (ctx) => {
+        if (await this.offlineCashBot.handleAdminButton(config, ctx)) {
+          return;
+        }
+        if (
+          await this.offlineCashBot.isButton(
+            config,
+            ctx,
+            "OFFLINE_CASH_OPEN_SHIFT",
+          )
+        ) {
+          await this.offlineCashBot.beginOpenShift(config, ctx);
+          return;
+        }
+        if (
+          await this.offlineCashBot.isButton(
+            config,
+            ctx,
+            "OFFLINE_CASH_CREATE_EXCHANGE",
+          )
+        ) {
+          await this.offlineCashBot.beginExchange(config, ctx);
+          return;
+        }
+        if (
+          await this.offlineCashBot.isButton(
+            config,
+            ctx,
+            "OFFLINE_CASH_CLOSE_SHIFT",
+          )
+        ) {
+          await this.offlineCashBot.beginCloseShift(config, ctx);
+          return;
+        }
+        await this.offlineCashBot.onText(config, ctx);
+      });
     }
     if (this.postBot.isPostingBot(config)) {
       bot.command("posts", (ctx) =>
@@ -395,25 +560,33 @@ export class TelegramBotRegistryService
                 },
                 { command: "check", description: "Проверить P2P-ордера" },
               ]
-            : config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES
+            : config.functionality === TELEGRAM_BOT_FUNCTIONALITY.OFFLINE_CASH
               ? [
                   {
                     command: "start",
-                    description: "Регистрация или авторизация",
+                    description: "Открыть меню кассы",
                   },
-                  {
-                    command: "generate",
-                    description: "Сгенерировать список имен",
-                  },
-                  { command: "cancel", description: "Отменить генерацию" },
+                  { command: "shift", description: "Открыть смену" },
                 ]
-              : [
-                  {
-                    command: "start",
-                    description: "Регистрация или авторизация",
-                  },
-                  { command: "posts", description: "Отправить посты" },
-                ],
+              : config.functionality === TELEGRAM_BOT_FUNCTIONALITY.THAI_NAMES
+                ? [
+                    {
+                      command: "start",
+                      description: "Регистрация или авторизация",
+                    },
+                    {
+                      command: "generate",
+                      description: "Сгенерировать список имен",
+                    },
+                    { command: "cancel", description: "Отменить генерацию" },
+                  ]
+                : [
+                    {
+                      command: "start",
+                      description: "Регистрация или авторизация",
+                    },
+                    { command: "posts", description: "Отправить посты" },
+                  ],
     );
     await this.p2pOrdersBot.start(config, bot);
     void bot.launch().catch((error) => {
@@ -576,6 +749,10 @@ export class TelegramBotRegistryService
   private async createMainKeyboard(config: TelegramBot, ctx?: Context) {
     if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR) {
       return this.qrBot.createMainKeyboard(config, ctx);
+    }
+
+    if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.OFFLINE_CASH) {
+      return this.offlineCashBot.createMainKeyboard(config, ctx);
     }
 
     const rows: string[][] = [];

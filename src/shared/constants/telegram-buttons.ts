@@ -16,6 +16,141 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     url: string;
   }
 > = {
+  OFFLINE_CASH_ADMIN_ADD_CASHIER: {
+    label: "Офлайн-касса: добавить кассира",
+    text: "Добавить кассира",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_REMOVE_CASHIER: {
+    label: "Офлайн-касса: удалить кассира",
+    text: "Удалить кассира",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_DEPOSIT: {
+    label: "Офлайн-касса: пополнить кассу",
+    text: "Пополнить кассу",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_WITHDRAWAL: {
+    label: "Офлайн-касса: снять кассу",
+    text: "Снять кассу",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_CONFIRM_MOVEMENT: {
+    label: "Офлайн-касса: подтвердить движение",
+    text: "Подтвердить",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_CANCEL_MOVEMENT: {
+    label: "Офлайн-касса: отменить движение",
+    text: "Отменить",
+    url: "",
+  },
+  OFFLINE_CASH_CASHIER_CONFIRM_MOVEMENT: {
+    label: "Офлайн-касса: подтвердить движение кассиром",
+    text: "Подтвердить",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_CONFIRM_RECEIPT: {
+    label: "Офлайн-касса: подтвердить получение вывода",
+    text: "Подтвердить получение",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_EDIT_PAIRS: {
+    label: "Офлайн-касса: изменить пары",
+    text: "Изменить пары",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_REPORTS: {
+    label: "Офлайн-касса: выгрузить отчётность",
+    text: "Выгрузить отчётность",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_RECOUNT: {
+    label: "Офлайн-касса: запросить пересчёт",
+    text: "Запросить пересчёт",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_STOP_DESK: {
+    label: "Офлайн-касса: остановить работу кассы",
+    text: "Остановить кассу",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_CONFIRM_STOP_DESK: {
+    label: "Офлайн-касса: подтвердить остановку кассы",
+    text: "Подтвердить остановку",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_CANCEL_STOP_DESK: {
+    label: "Офлайн-касса: отменить остановку кассы",
+    text: "Отменить",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_CONFIRM_CREATE_DESK: {
+    label: "Офлайн-касса: подтвердить создание кассы",
+    text: "Создать кассу",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_CANCEL_CREATE_DESK: {
+    label: "Офлайн-касса: отменить создание кассы",
+    text: "Отменить",
+    url: "",
+  },
+  OFFLINE_CASH_OPEN_SHIFT: {
+    label: "Офлайн-касса: открыть смену",
+    text: "Открыть смену",
+    url: "",
+  },
+  OFFLINE_CASH_CONFIRM_OPEN_SHIFT: {
+    label: "Офлайн-касса: подтвердить открытие смены",
+    text: "Подтвердить сумму",
+    url: "",
+  },
+  OFFLINE_CASH_CLOSE_SHIFT: {
+    label: "Офлайн-касса: закрыть смену",
+    text: "Закрыть смену",
+    url: "",
+  },
+  OFFLINE_CASH_CREATE_EXCHANGE: {
+    label: "Офлайн-касса: совершить обмен",
+    text: "Совершить обмен",
+    url: "",
+  },
+  OFFLINE_CASH_CONFIRM_EXCHANGE: {
+    label: "Офлайн-касса: создать черновик обмена",
+    text: "Произвести обмен",
+    url: "",
+  },
+  OFFLINE_CASH_START_KYC: {
+    label: "Офлайн-касса: начать KYC сделки",
+    text: "Начать верификацию клиента",
+    url: "",
+  },
+  OFFLINE_CASH_COMPLETE_EXCHANGE: {
+    label: "Офлайн-касса: завершить сделку",
+    text: "Завершить сделку",
+    url: "",
+  },
+  OFFLINE_CASH_CANCEL_CREATED_EXCHANGE: {
+    label: "Офлайн-касса: отменить созданную сделку",
+    text: "Отменить сделку",
+    url: "",
+  },
+  OFFLINE_CASH_CANCEL_EXCHANGE: {
+    label: "Офлайн-касса: отменить черновик обмена",
+    text: "Отменить обмен",
+    url: "",
+  },
+  OFFLINE_CASH_CONFIRM_CLOSE_SHIFT: {
+    label: "Офлайн-касса: подтвердить закрытие смены",
+    text: "Подтвердить закрытие смены",
+    url: "",
+  },
+  OFFLINE_CASH_CANCEL_CLOSE_SHIFT: {
+    label: "Офлайн-касса: отменить закрытие смены",
+    text: "Отменить закрытие",
+    url: "",
+  },
   QR_USDT_CREATE: {
     label: "QR-бот USDT: создать обмен",
     text: "Создать USDT",

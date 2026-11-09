@@ -10,6 +10,166 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     textZh?: string;
   }
 > = {
+  OFFLINE_CASH_ADMIN_WELCOME: {
+    label: "Офлайн-касса: приветствие администратора",
+    text: "<b>Управление офлайн-кассами</b>\nВыберите действие в меню.",
+  },
+  OFFLINE_CASH_ADMIN_STOP_DESK_SELECT: {
+    label: "Офлайн-касса: выбор кассы для остановки",
+    text: "Выберите кассу, работу которой нужно остановить.",
+  },
+  OFFLINE_CASH_ADMIN_STOP_DESK_ENTER_REASON: {
+    label: "Офлайн-касса: причина остановки кассы",
+    text: "Укажите причину остановки кассы {{deskTitle}}.",
+  },
+  OFFLINE_CASH_ADMIN_STOP_DESK_CONFIRM: {
+    label: "Офлайн-касса: подтверждение остановки кассы",
+    text: "<b>Остановить кассу {{deskTitle}}?</b>\nПричина: {{reason}}\n\nНовые смены и обмены будут заблокированы. Открытую смену можно только корректно закрыть.",
+  },
+  OFFLINE_CASH_ADMIN_DESK_STOPPED: {
+    label: "Офлайн-касса: касса остановлена",
+    text: "Касса <b>{{deskTitle}}</b> остановлена. Причина: {{reason}}",
+  },
+  OFFLINE_CASH_DESK_STOPPED_CASHIER: {
+    label: "Офлайн-касса: уведомление кассиру об остановке",
+    text: "Работа кассы <b>{{deskTitle}}</b> остановлена администратором. Причина: {{reason}}. Новые операции недоступны; при открытой смене выполните её закрытие.",
+  },
+  OFFLINE_CASH_ADMIN_NO_ACTIVE_DESKS: {
+    label: "Офлайн-касса: нет активных касс для остановки",
+    text: "Нет активных касс, которые можно остановить.",
+  },
+  OFFLINE_CASH_ADMIN_CREATE_DESK_ENTER_TITLE: {
+    label: "Офлайн-касса: ввод названия кассы",
+    text: "Введите название новой кассы.",
+  },
+  OFFLINE_CASH_ADMIN_CREATE_DESK_ENTER_TELEGRAM_ID: {
+    label: "Офлайн-касса: ввод Telegram ID кассира",
+    text: "Введите Telegram ID кассира для кассы <b>{{title}}</b>. Пользователь должен предварительно нажать /start в этом боте.",
+  },
+  OFFLINE_CASH_ADMIN_CREATE_DESK_INVALID_TELEGRAM_ID: {
+    label: "Офлайн-касса: неверный Telegram ID кассира",
+    text: "Введите Telegram ID только цифрами, без @ и пробелов.",
+  },
+  OFFLINE_CASH_ADMIN_CREATE_DESK_CONFIRM: {
+    label: "Офлайн-касса: подтверждение создания кассы",
+    text: "<b>Создать кассу?</b>\nНазвание: <b>{{title}}</b>\nTelegram ID кассира: <code>{{telegramId}}</code>",
+  },
+  OFFLINE_CASH_ADMIN_CREATE_DESK_SUCCESS: {
+    label: "Офлайн-касса: касса создана",
+    text: "Касса <b>{{deskTitle}}</b> создана и назначена кассиру <code>{{telegramId}}</code>.",
+  },
+  OFFLINE_CASH_CASHIER_ASSIGNED: {
+    label: "Офлайн-касса: уведомление о назначении кассиром",
+    text: "Вы назначены кассиром кассы <b>{{deskTitle}}</b>. Нажмите /start, чтобы открыть меню кассы.",
+  },
+  OFFLINE_CASH_WELCOME: {
+    label: "Офлайн-касса: приветствие кассира",
+    text: "Вы назначены кассиром {{deskTitle}}. Выберите действие в меню.",
+  },
+  OFFLINE_CASH_NOT_ASSIGNED: {
+    label: "Офлайн-касса: доступ не назначен",
+    text: "Вам не назначена активная касса.\n\nВаш Telegram ID: <code>{{telegramId}}</code>\n\nЧтобы администратор назначил вам кассу, отправьте ему этот Telegram ID.",
+  },
+  OFFLINE_CASH_MOVEMENT_REVIEW: {
+    label: "Офлайн-касса: подтверждение движения",
+    text: "Подтвердить {{movementType}}: <b>{{amount}} {{currency}}</b>?",
+  },
+  OFFLINE_CASH_MOVEMENT_SENT: {
+    label: "Офлайн-касса: движение отправлено кассиру",
+    text: "Операция отправлена кассиру для подтверждения.",
+  },
+  OFFLINE_CASH_MOVEMENT_CASHIER_CONFIRM: {
+    label: "Офлайн-касса: подтверждение движения кассиром",
+    text: "Подтвердите {{movementType}}: <b>{{amount}} {{currency}}</b>.",
+  },
+  OFFLINE_CASH_DEPOSIT_POSTED: {
+    label: "Офлайн-касса: пополнение проведено",
+    text: "Пополнение подтверждено и зачислено в остаток кассы.",
+  },
+  OFFLINE_CASH_WITHDRAWAL_WAITING_RECEIPT: {
+    label: "Офлайн-касса: вывод ожидает подтверждения",
+    text: "Вывод подтверждён. Ожидается подтверждение получения денег администратором.",
+  },
+  OFFLINE_CASH_ADMIN_RECEIPT_REVIEW: {
+    label: "Офлайн-касса: подтверждение получения вывода",
+    text: "Кассир подтвердил выдачу: <b>{{amount}} {{currency}}</b>. Подтвердите получение денег.",
+  },
+  OFFLINE_CASH_WITHDRAWAL_POSTED: {
+    label: "Офлайн-касса: вывод проведён",
+    text: "Получение подтверждено: <b>{{amount}} {{currency}}</b>. Остаток кассы обновлён.",
+  },
+  OFFLINE_CASH_WITHDRAWAL_COMPLETED_CASHIER: {
+    label: "Офлайн-касса: вывод завершён для кассира",
+    text: "Администратор подтвердил получение денег. Вывод завершён.",
+  },
+  OFFLINE_CASH_MOVEMENT_CANCELED: {
+    label: "Офлайн-касса: движение отменено",
+    text: "Операция отменена.",
+  },
+  OFFLINE_CASH_OPEN_SHIFT_REVIEW: {
+    label: "Офлайн-касса: сверка перед открытием смены",
+    text: "<b>Открытие смены</b>\nКасса: <b>{{deskTitle}}</b>\n\nРасчётные остатки:\n{{balances}}\n\nПересчитайте наличные и подтвердите сумму.",
+  },
+  OFFLINE_CASH_SHIFT_OPENED: {
+    label: "Офлайн-касса: смена открыта",
+    text: "Смена по кассе <b>{{deskTitle}}</b> открыта.",
+  },
+  OFFLINE_CASH_SHIFT_ALREADY_OPEN: {
+    label: "Офлайн-касса: смена уже открыта",
+    text: "Смена уже открыта. Продолжайте работу по кассе {{deskTitle}}.",
+  },
+  OFFLINE_CASH_UNAVAILABLE: {
+    label: "Офлайн-касса: касса недоступна",
+    text: "Касса временно недоступна. Обратитесь к администратору.",
+  },
+  OFFLINE_CASH_SELECT_DIRECTION: {
+    label: "Офлайн-касса: выбор направления",
+    text: "Выберите направление обмена.",
+  },
+  OFFLINE_CASH_ENTER_AMOUNT: {
+    label: "Офлайн-касса: запрос суммы",
+    text: "Введите сумму, которую клиент отдаёт, в {{currency}}.",
+  },
+  OFFLINE_CASH_QUOTE: {
+    label: "Офлайн-касса: расчёт обмена",
+    text: "<b>Расчёт обмена</b>\n\nОтдаёт: <b>{{fromAmount}} {{fromCurrency}}</b>\nПолучает: <b>{{toAmount}} {{toCurrency}}</b>\nКурс: <b>{{rate}}</b>",
+  },
+  OFFLINE_CASH_INVALID_AMOUNT: {
+    label: "Офлайн-касса: неверная сумма",
+    text: "Введите положительное число.",
+  },
+  OFFLINE_CASH_EXCHANGE_DRAFT_CREATED: {
+    label: "Офлайн-касса: черновик обмена создан",
+    text: "Черновик сделки <code>{{exchangeId}}</code> создан. Для продолжения выберите проверку клиента.",
+  },
+  OFFLINE_CASH_KYC_LINK: {
+    label: "Офлайн-касса: ссылка Didit для клиента",
+    text: "Передайте клиенту ссылку для верификации:\n{{url}}\n\nПосле одобрения Didit нажмите «Завершить сделку».",
+  },
+  OFFLINE_CASH_EXCHANGE_COMPLETED: {
+    label: "Офлайн-касса: сделка завершена",
+    text: "Сделка <code>{{exchangeId}}</code> проведена. Остатки кассы обновлены.",
+  },
+  OFFLINE_CASH_CLOSE_SELECT_CURRENCY: {
+    label: "Офлайн-касса: выбор валюты при закрытии",
+    text: "Укажите фактические остатки. Внесено валют: {{completed}} из {{total}}.",
+  },
+  OFFLINE_CASH_CLOSE_ENTER_AMOUNT: {
+    label: "Офлайн-касса: ввод остатка валюты",
+    text: "Введите фактический остаток в {{currency}}.",
+  },
+  OFFLINE_CASH_CLOSE_REVIEW: {
+    label: "Офлайн-касса: сверка закрытия смены",
+    text: "<b>Закрытие смены</b>\n\n{{balances}}\n\nПодтвердите закрытие смены.",
+  },
+  OFFLINE_CASH_SHIFT_CLOSED: {
+    label: "Офлайн-касса: смена закрыта",
+    text: "Смена по кассе <b>{{deskTitle}}</b> закрыта.",
+  },
+  OFFLINE_CASH_SHIFT_DISCREPANCY: {
+    label: "Офлайн-касса: кассовый разрыв",
+    text: "Остатки не совпали. Смена не закрыта. Обратитесь к администратору для решения расхождения.",
+  },
   TWO_CAN_PHONE_NEW: {
     label: "2can: телефон без сохраненного номера",
     text: "Укажите номер телефона, с которого будет произведена оплата по QR. Он должен совпадать с номером плательщика.",

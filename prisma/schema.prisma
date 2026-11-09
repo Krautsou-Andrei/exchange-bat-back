@@ -40,6 +40,11 @@ model TelegramBot {
   updatedAt                 DateTime                   @updatedAt
   posts                     TelegramPost[]
   qrStaff                   QrBotStaff[]
+  offlineCashiers           OfflineCashier[]
+  offlineCashDesks          OfflineCashDesk[]
+  offlineCustomers          OfflineCustomer[]
+  offlineExchanges          OfflineExchange[]
+  offlineSettings           OfflineBotSettings?
 }
 
 model QrBotStaff {
@@ -229,6 +234,7 @@ enum EXTERNAL_PAYMENT_STATUS {
 
 enum TELEGRAM_BOT_FUNCTIONALITY {
   EXCHANGE_QR
+  OFFLINE_CASH
   EXCHANGE_BALANCES
   THAI_NAMES
   CHANNEL_POSTING
@@ -395,29 +401,34 @@ model Office {
 }
 
 model CurrencyRate {
-  id                String   @id
-  fromCountry       String
-  fromCurrency      String
-  toCountry         String
-  toCurrency        String
-  fromRate          String
-  toRate            String
-  rateFromAmount    String   @default("1")
-  rateToAmount      String   @default("1")
-  rangeUpdateMode   RATE_RANGE_UPDATE_MODE @default(PERCENT)
-  order             Int      @default(0)
-  paymentMethodIds  String[] @default([])
-  receiveMethodIds  String[] @default([])
-  receiveMethodId   String?
-  exchangeMinAmount Float    @default(0)
-  minAmount         Float    @default(0)
-  maxAmount         Float?
-  rounded           Boolean  @default(false)
-  roundingStep      Float    @default(100)
-  showInQrBot       Boolean  @default(false)
-  hiddenInMiniApp   Boolean  @default(false)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  id                      String                 @id
+  fromCountry             String
+  fromCurrency            String
+  toCountry               String
+  toCurrency              String
+  fromRate                String
+  toRate                  String
+  rateFromAmount          String                 @default("1")
+  rateToAmount            String                 @default("1")
+  rangeUpdateMode         RATE_RANGE_UPDATE_MODE @default(PERCENT)
+  order                   Int                    @default(0)
+  paymentMethodIds        String[]               @default([])
+  receiveMethodIds        String[]               @default([])
+  receiveMethodId         String?
+  exchangeMinAmount       Float                  @default(0)
+  minAmount               Float                  @default(0)
+  maxAmount               Float?
+  rounded                 Boolean                @default(false)
+  roundingStep            Float                  @default(100)
+  showInQrBot             Boolean                @default(false)
+  hiddenInMiniApp         Boolean                @default(false)
+  offlineCashEnabled      Boolean                @default(false)
+  offlineCashSuspended    Boolean                @default(false)
+  offlineRoundingFromStep Float                  @default(0)
+  offlineRoundingToStep   Float                  @default(0)
+  offlineCostRate         Float?
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
 
   @@index([order, fromCurrency, toCurrency, minAmount])
   @@index([fromCurrency, toCurrency, minAmount])
@@ -814,4 +825,305 @@ enum PhoneAuthCodeStatus {
   VERIFIED
   EXPIRED
   CANCELED
+}
+
+enum OFFLINE_CASHIER_STATUS {
+  ACTIVE
+  DEACTIVATED
+}
+
+enum OFFLINE_SHIFT_STATUS {
+  OPEN
+  CLOSING
+  DISCREPANCY_PENDING
+  CLOSED
+  CANCELED
+}
+
+enum OFFLINE_MOVEMENT_TYPE {
+  OPEN_SHIFT
+  DEPOSIT
+  WITHDRAWAL
+  EXCHANGE
+  ADJUSTMENT
+  CLOSE_SHIFT
+}
+
+enum OFFLINE_MOVEMENT_STATUS {
+  DRAFT
+  ADMIN_CONFIRMED
+  CASHIER_PENDING
+  CASHIER_CONFIRMED
+  ADMIN_RECEIPT_PENDING
+  POSTED
+  CANCELED
+}
+
+enum OFFLINE_EXCHANGE_STATUS {
+  DRAFT
+  AWAITING_ADMIN_APPROVAL
+  KYC_PENDING
+  KYC_APPROVED
+  APPROVED
+  COMPLETED
+  REJECTED
+  KYC_FAILED
+  CANCELED
+}
+
+enum OFFLINE_KYC_STATUS {
+  NOT_STARTED
+  PENDING
+  VERIFIED
+  REJECTED
+  MANUAL_REVIEW
+  FAILED
+}
+
+model OfflineBotSettings {
+  id                   String   @id @default(cuid())
+  botId                String   @unique
+  documentChatId       String?
+  adminChatId          String?
+  diditApiKey          String?
+  diditWebhookSecret   String?
+  diditWorkflowId      String?
+  diditApplicationId   String?
+  diditKycValidityDays Int      @default(0)
+  driveCredentials     String?
+  driveSharedDriveId   String?
+  driveFolderId        String?
+  driveExportEnabled   Boolean  @default(false)
+  taxPercent           Float    @default(0)
+  reportCurrency       String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  bot TelegramBot @relation(fields: [botId], references: [id], onDelete: Cascade)
+}
+
+model OfflineCashier {
+  id          String                 @id @default(cuid())
+  botId       String
+  telegramId  String
+  username    String?
+  displayName String
+  status      OFFLINE_CASHIER_STATUS @default(ACTIVE)
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+
+  bot       TelegramBot           @relation(fields: [botId], references: [id], onDelete: Cascade)
+  desks     OfflineCashDesk[]     @relation("OfflineDeskCashier")
+  shifts    OfflineShift[]
+  movements OfflineCashMovement[]
+  exchanges OfflineExchange[]
+
+  @@unique([botId, telegramId])
+  @@index([botId, status])
+}
+
+model OfflineCashDesk {
+  id                String    @id @default(cuid())
+  botId             String
+  title             String
+  assignedCashierId String?
+  isActive          Boolean   @default(true)
+  isStopped         Boolean   @default(false)
+  stoppedReason     String?
+  stoppedAt         DateTime?
+  stoppedByAdminId  String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  bot             TelegramBot               @relation(fields: [botId], references: [id], onDelete: Cascade)
+  assignedCashier OfflineCashier?           @relation("OfflineDeskCashier", fields: [assignedCashierId], references: [id], onDelete: SetNull)
+  currencies      OfflineCashDeskCurrency[]
+  shifts          OfflineShift[]
+  movements       OfflineCashMovement[]
+  exchanges       OfflineExchange[]
+
+  @@index([botId, isActive])
+  @@index([assignedCashierId])
+}
+
+model OfflineCashDeskCurrency {
+  id               String   @id @default(cuid())
+  deskId           String
+  currency         String
+  removalRequested Boolean  @default(false)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  desk OfflineCashDesk @relation(fields: [deskId], references: [id], onDelete: Cascade)
+
+  @@unique([deskId, currency])
+  @@index([deskId, isActive])
+}
+
+model OfflineShift {
+  id                   String               @id @default(cuid())
+  deskId               String
+  cashierId            String
+  status               OFFLINE_SHIFT_STATUS @default(OPEN)
+  activeDeskKey        String?              @unique
+  activeCashierKey     String?              @unique
+  openingBalances      Json
+  closingBalances      Json?
+  actualBalances       Json?
+  discrepancy          Json?
+  openedAt             DateTime             @default(now())
+  closedAt             DateTime?
+  forceClosedByAdminId String?
+  forceCloseReason     String?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+
+  desk      OfflineCashDesk       @relation(fields: [deskId], references: [id], onDelete: Restrict)
+  cashier   OfflineCashier        @relation(fields: [cashierId], references: [id], onDelete: Restrict)
+  movements OfflineCashMovement[]
+  exchanges OfflineExchange[]
+
+  @@index([deskId, status])
+  @@index([cashierId, status])
+  @@index([openedAt])
+}
+
+model OfflineCashMovement {
+  id                     String                  @id @default(cuid())
+  deskId                 String
+  cashierId              String?
+  shiftId                String?
+  exchangeId             String?
+  type                   OFFLINE_MOVEMENT_TYPE
+  status                 OFFLINE_MOVEMENT_STATUS @default(DRAFT)
+  currency               String
+  amount                 Float
+  reason                 String?
+  rateSnapshot           Json?
+  costSnapshot           Json?
+  roundingRuleSnapshot   Json?
+  correctionOfMovementId String?
+  idempotencyKey         String                  @unique
+  correlationId          String
+  postedAt               DateTime?
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+
+  desk     OfflineCashDesk  @relation(fields: [deskId], references: [id], onDelete: Restrict)
+  cashier  OfflineCashier?  @relation(fields: [cashierId], references: [id], onDelete: SetNull)
+  shift    OfflineShift?    @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  exchange OfflineExchange? @relation(fields: [exchangeId], references: [id], onDelete: SetNull)
+
+  @@index([deskId, currency, status])
+  @@index([shiftId, status])
+  @@index([exchangeId])
+  @@index([correlationId])
+}
+
+model OfflineCustomer {
+  id                 String             @id @default(cuid())
+  botId              String
+  internalReference  String             @unique @default(cuid())
+  fullName           String?
+  phone              String?
+  documentNumberHash String?
+  nationality        String?
+  diditSessionId     String?
+  diditDecisionId    String?
+  diditVerifiedAt    DateTime?
+  kycStatus          OFFLINE_KYC_STATUS @default(NOT_STARTED)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  bot       TelegramBot       @relation(fields: [botId], references: [id], onDelete: Cascade)
+  exchanges OfflineExchange[]
+
+  @@index([botId, kycStatus])
+  @@index([botId, documentNumberHash])
+}
+
+model OfflineExchange {
+  id                   String                  @id @default(cuid())
+  botId                String
+  deskId               String
+  cashierId            String
+  shiftId              String?
+  customerId           String?
+  status               OFFLINE_EXCHANGE_STATUS @default(DRAFT)
+  kycStatus            OFFLINE_KYC_STATUS      @default(NOT_STARTED)
+  fromCurrency         String
+  toCurrency           String
+  fromAmount           Float
+  toAmount             Float
+  enteredCurrency      String
+  rateId               String?
+  rateSnapshot         Json
+  costSnapshot         Json?
+  roundingRuleSnapshot Json?
+  margin               Float?
+  taxAmount            Float?
+  netProfit            Float?
+  diditSessionId       String?
+  diditDecisionId      String?
+  approvedByAdminId    String?
+  approvedAt           DateTime?
+  completedAt          DateTime?
+  canceledAt           DateTime?
+  cancellationReason   String?
+  correlationId        String                  @unique
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+
+  bot       TelegramBot               @relation(fields: [botId], references: [id], onDelete: Restrict)
+  desk      OfflineCashDesk           @relation(fields: [deskId], references: [id], onDelete: Restrict)
+  cashier   OfflineCashier            @relation(fields: [cashierId], references: [id], onDelete: Restrict)
+  shift     OfflineShift?             @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  customer  OfflineCustomer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  movements OfflineCashMovement[]
+  auditLogs OfflineAuditLog[]
+  documents OfflineExchangeDocument[]
+
+  @@index([botId, status])
+  @@index([deskId, createdAt])
+  @@index([cashierId, status])
+  @@index([customerId])
+}
+
+model OfflineExchangeDocument {
+  id             String    @id @default(cuid())
+  exchangeId     String
+  kind           String
+  fileName       String
+  driveFileId    String    @unique
+  checksum       String?
+  telegramSentAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  exchange OfflineExchange @relation(fields: [exchangeId], references: [id], onDelete: Cascade)
+
+  @@unique([exchangeId, kind, driveFileId])
+  @@index([exchangeId])
+}
+
+model OfflineAuditLog {
+  id            String   @id @default(cuid())
+  botId         String
+  exchangeId    String?
+  actorKind     String
+  actorId       String?
+  event         String
+  entityKind    String
+  entityId      String
+  beforeState   Json?
+  afterState    Json?
+  correlationId String?
+  createdAt     DateTime @default(now())
+
+  exchange OfflineExchange? @relation(fields: [exchangeId], references: [id], onDelete: SetNull)
+
+  @@index([botId, createdAt])
+  @@index([entityKind, entityId])
+  @@index([exchangeId])
 }

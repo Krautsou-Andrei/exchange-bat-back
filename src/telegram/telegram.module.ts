@@ -29,6 +29,7 @@ import { TelegramP2pOrdersModule } from "src/telegram-p2p-orders/telegram-p2p-or
 import { ExchangeApiAccountsModule } from "src/exchange-api-accounts/exchange-api-accounts.module";
 import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-api-accounts.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import { TelegramOfflineCashModule } from "src/telegram-offline-cash/telegram-offline-cash.module";
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
     TelegramP2pOrdersModule,
     TelegramThaiNameModule,
     TelegramPostModule,
+    TelegramOfflineCashModule,
     forwardRef(() => SupportChatModule),
     TelegrafModule.forRootAsync({
       imports: [ConfigModule],

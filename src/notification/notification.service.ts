@@ -719,6 +719,7 @@ export class NotificationService {
     user: User,
     options?: { telegramIds?: string[]; userIds?: string[] },
   ) {
+    const adminTelegramIds = await this.getVerificationAdminTelegramIds();
     await this.sendMessages({
       messageAdmin:
         await this.telegramMessageService.updateAdminMessageVerification(
@@ -735,7 +736,21 @@ export class NotificationService {
         this.telegramButtonService.goToAppProfile(language),
       telegramIds: options?.telegramIds,
       userIds: options?.userIds,
+      adminTelegramIds,
     });
+  }
+
+  private async getVerificationAdminTelegramIds() {
+    const admins = await this.prisma.admin.findMany({
+      where: {
+        telegramId: { not: null },
+        role: { in: ["ADMIN", "SUPER_ADMIN"] },
+      },
+      select: { telegramId: true },
+    });
+    return admins
+      .map((admin) => admin.telegramId)
+      .filter((id): id is string => Boolean(id));
   }
 
   async withdrawalRequest(
@@ -785,6 +800,7 @@ export class NotificationService {
     buttonUser,
     telegramIds,
     userIds,
+    adminTelegramIds,
   }: SendMessagesDto) {
     const users = userIds?.length
       ? await this.prisma.user.findMany({
@@ -810,7 +826,10 @@ export class NotificationService {
       (id, index, self): id is string =>
         id !== undefined && self.indexOf(id) === index,
     );
-    const adminRecipients = [this.superAdminTelegramID].filter(
+    const adminRecipients = [
+      this.superAdminTelegramID,
+      ...(adminTelegramIds || []),
+    ].filter(
       (id, index, self): id is string =>
         id !== undefined &&
         !userRecipients.includes(id) &&

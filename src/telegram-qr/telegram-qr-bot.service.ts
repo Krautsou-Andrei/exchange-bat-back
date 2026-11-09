@@ -2388,7 +2388,7 @@ export class TelegramQrBotService {
     }
     const staffIds = await this.getVisibleQrStaffIds(config.id, access);
     const staffWhere =
-      access.level === "ADMIN" && !access.adminId
+      access.level === "ADMIN"
         ? {}
         : { qrBotStaffId: { in: staffIds.length ? staffIds : ["__none__"] } };
     const report = await this.qrStaff.buildSalesReport(config.id, staffWhere);

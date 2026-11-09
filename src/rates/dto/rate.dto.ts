@@ -131,6 +131,31 @@ export class UpsertRateDto {
   hiddenInMiniApp?: boolean;
 
   @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  offlineCashEnabled?: boolean;
+
+  @IsOptional()
+  @Type(() => Boolean)
+  @IsBoolean()
+  offlineCashSuspended?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  offlineRoundingFromStep?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  offlineRoundingToStep?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  offlineCostRate?: number | null;
+
+  @IsOptional()
   @Type(() => Number)
   @IsNumber()
   roundingStep?: number;

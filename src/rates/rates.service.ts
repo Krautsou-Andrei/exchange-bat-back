@@ -57,6 +57,11 @@ type RatePairResponse = {
   roundingStep: number;
   showInQrBot: boolean;
   hiddenInMiniApp: boolean;
+  offlineCashEnabled: boolean;
+  offlineCashSuspended: boolean;
+  offlineRoundingFromStep: number;
+  offlineRoundingToStep: number;
+  offlineCostRate: number | null;
   rate: string;
 };
 
@@ -239,6 +244,11 @@ export class RatesService {
       roundingStep: rate.roundingStep,
       showInQrBot: rate.showInQrBot,
       hiddenInMiniApp: rate.hiddenInMiniApp,
+      offlineCashEnabled: rate.offlineCashEnabled,
+      offlineCashSuspended: rate.offlineCashSuspended,
+      offlineRoundingFromStep: rate.offlineRoundingFromStep,
+      offlineRoundingToStep: rate.offlineRoundingToStep,
+      offlineCostRate: rate.offlineCostRate,
     }));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
@@ -286,6 +296,26 @@ export class RatesService {
           roundingStep: this.numberCell(row, "roundingStep", 100),
           showInQrBot: this.booleanCell(row, "showInQrBot", false),
           hiddenInMiniApp: this.booleanCell(row, "hiddenInMiniApp", false),
+          offlineCashEnabled: this.booleanCell(
+            row,
+            "offlineCashEnabled",
+            false,
+          ),
+          offlineCashSuspended: this.booleanCell(
+            row,
+            "offlineCashSuspended",
+            false,
+          ),
+          offlineRoundingFromStep: this.numberCell(
+            row,
+            "offlineRoundingFromStep",
+            0,
+          ),
+          offlineRoundingToStep: this.numberCell(
+            row,
+            "offlineRoundingToStep",
+            0,
+          ),
           ranges: [],
         } as UpsertRateDto);
       dto.ranges.push({
@@ -768,6 +798,15 @@ export class RatesService {
         roundingStep: this.normalizeRoundingStep(dto.roundingStep),
         showInQrBot: dto.showInQrBot ?? false,
         hiddenInMiniApp: dto.hiddenInMiniApp ?? false,
+        offlineCashEnabled: dto.offlineCashEnabled ?? false,
+        offlineCashSuspended: dto.offlineCashSuspended ?? false,
+        offlineRoundingFromStep: this.normalizeOfflineRoundingStep(
+          dto.offlineRoundingFromStep,
+        ),
+        offlineRoundingToStep: this.normalizeOfflineRoundingStep(
+          dto.offlineRoundingToStep,
+        ),
+        offlineCostRate: this.normalizeOfflineCostRate(dto.offlineCostRate),
       };
     });
   }
@@ -873,6 +912,11 @@ export class RatesService {
         roundingStep: first.roundingStep,
         showInQrBot: first.showInQrBot,
         hiddenInMiniApp: first.hiddenInMiniApp,
+        offlineCashEnabled: first.offlineCashEnabled,
+        offlineCashSuspended: first.offlineCashSuspended,
+        offlineRoundingFromStep: first.offlineRoundingFromStep,
+        offlineRoundingToStep: first.offlineRoundingToStep,
+        offlineCostRate: first.offlineCostRate,
         paymentMethodIds: first.paymentMethodIds,
         receiveMethodIds: first.receiveMethodIds,
         paymentMethods: this.resolveMethods(
@@ -968,6 +1012,29 @@ export class RatesService {
       return 100;
     }
 
+    return numericValue;
+  }
+
+  private normalizeOfflineRoundingStep(value?: number | null) {
+    const numericValue = Number(value ?? 0);
+
+    if (!Number.isFinite(numericValue) || numericValue < 0) {
+      return 0;
+    }
+
+    return numericValue;
+  }
+
+  private normalizeOfflineCostRate(value?: number | null) {
+    if (value === undefined || value === null || value === ("" as never)) {
+      return null;
+    }
+    const numericValue = Number(value);
+    if (!Number.isFinite(numericValue) || numericValue <= 0) {
+      throw new BadRequestException(
+        "Себестоимость офлайн-направления должна быть положительным числом",
+      );
+    }
     return numericValue;
   }
 
