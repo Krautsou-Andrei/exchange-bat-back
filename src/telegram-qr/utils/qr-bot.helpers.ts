@@ -39,7 +39,8 @@ export function shortId(id?: string | null) {
 }
 
 export function formatQrStaffLine(staff: QrStaffDisplay) {
-  const role = staff.role === QR_BOT_STAFF_ROLE.MANAGER ? "Менеджер" : "Продавец";
+  const role =
+    staff.role === QR_BOT_STAFF_ROLE.MANAGER ? "Менеджер" : "Продавец";
   const name = staff.username ? `@${staff.username}` : staff.telegramId;
 
   return `${role}: ${name} (${staff.telegramId}), плюс ${formatAmount(
@@ -51,7 +52,9 @@ export function formatQrStaffButtonName(staff: {
   telegramId: string;
   username?: string | null;
 }) {
-  return staff.username ? `@${staff.username} (${staff.telegramId})` : staff.telegramId;
+  return staff.username
+    ? `@${staff.username} (${staff.telegramId})`
+    : staff.telegramId;
 }
 
 export function formatQrRateButtonTitle(
@@ -73,7 +76,9 @@ export function formatAmount(value: number) {
 }
 
 export function normalizeCurrencyCode(value: string) {
-  return String(value || "").replace(/[\s_-]+/g, "").toUpperCase();
+  return String(value || "")
+    .replace(/[\s_-]+/g, "")
+    .toUpperCase();
 }
 
 export function isAmountInRange(
@@ -90,7 +95,9 @@ export function trimRateNumber(value: number) {
   return Number(value.toFixed(8)).toString();
 }
 
-export function getExchangeRate(range: Pick<CurrencyRate, "fromRate" | "toRate">) {
+export function getExchangeRate(
+  range: Pick<CurrencyRate, "fromRate" | "toRate">,
+) {
   const fromRateAmount = Number(range.fromRate);
   const toRateAmount = Number(range.toRate);
 
@@ -140,7 +147,7 @@ export function roundCalculatedAmount(
     }
   }
 
-  return Math.round(value);
+  return Number(value.toFixed(2));
 }
 
 export function roundCalculatedAmountDown(
@@ -155,7 +162,7 @@ export function roundCalculatedAmountDown(
     }
   }
 
-  return Math.floor(value);
+  return Number(value.toFixed(2));
 }
 
 export function roundCalculatedAmountUp(
@@ -170,7 +177,7 @@ export function roundCalculatedAmountUp(
     }
   }
 
-  return Math.ceil(value);
+  return Number(value.toFixed(2));
 }
 
 export function roundCalculatedAmountForQrStaff(
