@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import {
   OFFLINE_CASHIER_STATUS,
+  OFFLINE_CASH_OPERATION_STATUS,
   OFFLINE_MOVEMENT_STATUS,
   OFFLINE_MOVEMENT_TYPE,
   OFFLINE_KYC_STATUS,
@@ -190,6 +191,34 @@ export class OfflineCashService {
     });
 
     return { data, total: data.length };
+  }
+
+  async listAssignableCashierCandidates(botId: string, page = 1) {
+    const limit = 30;
+    const activeCashiers = await this.prisma.offlineCashier.findMany({
+      where: { botId, status: OFFLINE_CASHIER_STATUS.ACTIVE },
+      select: { telegramId: true },
+    });
+    const assignedTelegramIds = activeCashiers.map(
+      (cashier) => cashier.telegramId,
+    );
+    const where = {
+      telegramId:
+        assignedTelegramIds.length > 0
+          ? { notIn: assignedTelegramIds }
+          : { not: null },
+    };
+    const [data, total] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        select: { id: true, telegramId: true, username: true, firstName: true },
+        orderBy: { updatedAt: "desc" },
+        skip: Math.max(page - 1, 0) * limit,
+        take: limit,
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+    return { data, total, page, limit };
   }
 
   async getCashierForTelegram(botId: string, telegramId: string) {
@@ -857,6 +886,7 @@ export class OfflineCashService {
           botId: input.botId,
           title,
           assignedCashierId: cashier.id,
+          assignedByAdminId: input.actorId || null,
           currencies: {
             create: currencies.map((currency) => ({ currency })),
           },
@@ -958,6 +988,7 @@ export class OfflineCashService {
           botId: dto.botId,
           title: dto.title.trim(),
           assignedCashierId: dto.assignedCashierId || null,
+          assignedByAdminId: dto.assignedCashierId ? actorId || null : null,
         },
       });
       if (currencies.length) {
@@ -990,7 +1021,10 @@ export class OfflineCashService {
         ...(dto.title === undefined ? {} : { title: dto.title.trim() }),
         ...(dto.assignedCashierId === undefined
           ? {}
-          : { assignedCashierId: dto.assignedCashierId || null }),
+          : {
+              assignedCashierId: dto.assignedCashierId || null,
+              assignedByAdminId: dto.assignedCashierId ? actorId || null : null,
+            }),
         ...(dto.isActive === undefined ? {} : { isActive: dto.isActive }),
         ...(dto.isStopped === undefined
           ? {}
@@ -1062,6 +1096,55 @@ export class OfflineCashService {
     return balances.get(deskId) || {};
   }
 
+  async getLastClosedShiftBalances(deskId: string): Promise<Balance | null> {
+    const shift = await this.prisma.offlineShift.findFirst({
+      where: { deskId, status: OFFLINE_SHIFT_STATUS.CLOSED },
+      orderBy: { closedAt: "desc" },
+      select: { actualBalances: true, closingBalances: true },
+    });
+    const balances = shift?.actualBalances || shift?.closingBalances;
+    if (!balances || typeof balances !== "object" || Array.isArray(balances)) {
+      return null;
+    }
+    return Object.entries(balances).reduce<Balance>(
+      (result, [currency, value]) => {
+        if (typeof value === "number" && Number.isFinite(value)) {
+          result[currency] = value;
+        }
+        return result;
+      },
+      {},
+    );
+  }
+
+  async getAssignedAdminTelegramId(deskId: string) {
+    const desk = await this.prisma.offlineCashDesk.findUnique({
+      where: { id: deskId },
+      select: { assignedByAdminId: true },
+    });
+    if (!desk) return null;
+    const assignmentAudit = desk.assignedByAdminId
+      ? null
+      : await this.prisma.offlineAuditLog.findFirst({
+          where: {
+            entityKind: "desk",
+            entityId: deskId,
+            event: "CASHIER_AND_DESK_CREATED",
+            actorId: { not: null },
+          },
+          orderBy: { createdAt: "desc" },
+          select: { actorId: true },
+        });
+    const adminId = desk.assignedByAdminId || assignmentAudit?.actorId;
+    if (!adminId) return null;
+    return (
+      await this.prisma.admin.findUnique({
+        where: { id: adminId },
+        select: { telegramId: true },
+      })
+    )?.telegramId;
+  }
+
   async openShift(deskId: string, cashierId: string, actorId?: string) {
     const desk = await this.prisma.offlineCashDesk.findUnique({
       where: { id: deskId },
@@ -1094,6 +1177,97 @@ export class OfflineCashService {
         desk.botId,
         actorId || cashierId,
         "SHIFT_OPENED",
+        "shift",
+        shift.id,
+      );
+      return shift;
+    } catch (error) {
+      if (this.isUniqueConstraint(error)) {
+        throw new ConflictException(
+          "У кассы или кассира уже есть открытая смена",
+        );
+      }
+      throw error;
+    }
+  }
+
+  async openShiftWithApprovedBalances(
+    deskId: string,
+    cashierId: string,
+    actualBalances: Balance,
+    actorId?: string,
+  ) {
+    const [desk, cashier, expectedBalances] = await Promise.all([
+      this.prisma.offlineCashDesk.findUnique({ where: { id: deskId } }),
+      this.prisma.offlineCashier.findUnique({ where: { id: cashierId } }),
+      this.getDeskBalances(deskId),
+    ]);
+    if (!desk || !desk.isActive || desk.isStopped) {
+      throw new BadRequestException("Касса недоступна для открытия смены");
+    }
+    if (
+      desk.assignedCashierId !== cashierId ||
+      !cashier ||
+      cashier.status !== OFFLINE_CASHIER_STATUS.ACTIVE
+    ) {
+      throw new BadRequestException("Кассир не назначен на эту кассу");
+    }
+    const currencies = new Set([
+      ...Object.keys(expectedBalances),
+      ...Object.keys(actualBalances),
+    ]);
+    const corrections = [...currencies]
+      .map((currency) => ({
+        currency,
+        amount: Number(
+          (
+            (actualBalances[currency] ?? 0) - (expectedBalances[currency] ?? 0)
+          ).toFixed(8),
+        ),
+      }))
+      .filter((item) => item.amount !== 0);
+    try {
+      const shift = await this.prisma.$transaction(async (tx) => {
+        const openingBalances = { ...expectedBalances };
+        for (const correction of corrections) {
+          openingBalances[correction.currency] = Number(
+            (
+              (openingBalances[correction.currency] ?? 0) + correction.amount
+            ).toFixed(8),
+          );
+        }
+        const created = await tx.offlineShift.create({
+          data: {
+            deskId,
+            cashierId,
+            activeDeskKey: deskId,
+            activeCashierKey: cashierId,
+            openingBalances: openingBalances as Prisma.InputJsonValue,
+          },
+        });
+        if (corrections.length) {
+          await tx.offlineCashMovement.createMany({
+            data: corrections.map((correction) => ({
+              deskId,
+              cashierId,
+              shiftId: created.id,
+              type: OFFLINE_MOVEMENT_TYPE.ADJUSTMENT,
+              status: OFFLINE_MOVEMENT_STATUS.POSTED,
+              currency: correction.currency,
+              amount: correction.amount,
+              reason: "OPENING_BALANCE_CONFIRMED_BY_ADMIN",
+              idempotencyKey: randomUUID(),
+              correlationId: created.id,
+              postedAt: new Date(),
+            })),
+          });
+        }
+        return created;
+      });
+      await this.audit(
+        desk.botId,
+        actorId || cashierId,
+        "SHIFT_OPENED_WITH_APPROVED_BALANCES",
         "shift",
         shift.id,
       );
@@ -1176,6 +1350,360 @@ export class OfflineCashService {
       shift.id,
     );
     return shift;
+  }
+
+  async createMovementOperation(input: {
+    deskId: string;
+    type: "DEPOSIT" | "WITHDRAWAL";
+    actorId?: string;
+  }) {
+    const desk = await this.prisma.offlineCashDesk.findUnique({
+      where: { id: input.deskId },
+      include: { assignedCashier: true },
+    });
+    if (!desk || !desk.isActive || desk.isStopped) {
+      throw new BadRequestException("Касса недоступна");
+    }
+    if (!desk.assignedCashier) {
+      throw new BadRequestException("У кассы не назначен кассир");
+    }
+    const pending = await this.prisma.offlineCashOperation.findFirst({
+      where: {
+        deskId: desk.id,
+        status: {
+          in: [
+            OFFLINE_CASH_OPERATION_STATUS.DRAFT,
+            OFFLINE_CASH_OPERATION_STATUS.CASHIER_PENDING,
+            OFFLINE_CASH_OPERATION_STATUS.ADMIN_RECEIPT_PENDING,
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    if (pending) {
+      throw new ConflictException(
+        "Сначала завершите или отмените ожидающую операцию кассы",
+      );
+    }
+    const operation = await this.prisma.offlineCashOperation.create({
+      data: {
+        botId: desk.botId,
+        deskId: desk.id,
+        cashierId: desk.assignedCashier.id,
+        createdByAdminId: input.actorId || null,
+        type: input.type,
+        correlationId: randomUUID(),
+      },
+      include: { desk: true, cashier: true, movements: true },
+    });
+    await this.audit(
+      desk.botId,
+      input.actorId,
+      "MOVEMENT_OPERATION_CREATED",
+      "movementOperation",
+      operation.id,
+    );
+    return operation;
+  }
+
+  async addMovementOperationAmount(
+    operationId: string,
+    currencyValue: string,
+    amountValue: string,
+    actorId?: string,
+  ) {
+    const operation = await this.prisma.offlineCashOperation.findUnique({
+      where: { id: operationId },
+      include: {
+        desk: { include: { currencies: true } },
+        movements: true,
+      },
+    });
+    if (
+      !operation ||
+      operation.status !== OFFLINE_CASH_OPERATION_STATUS.DRAFT
+    ) {
+      throw new BadRequestException("Операция недоступна для изменения");
+    }
+    const currency = this.normalizeCurrency(currencyValue);
+    if (
+      !operation.desk.currencies.some(
+        (item) => item.isActive && item.currency === currency,
+      )
+    ) {
+      throw new BadRequestException("Валюта не включена для этой кассы");
+    }
+    const amount = this.parsePositiveAmount(amountValue);
+    const signedAmount =
+      operation.type === OFFLINE_MOVEMENT_TYPE.WITHDRAWAL ? -amount : amount;
+    const existing = operation.movements.find(
+      (movement) => movement.currency === currency,
+    );
+    if (existing) {
+      await this.prisma.offlineCashMovement.update({
+        where: { id: existing.id },
+        data: { amount: signedAmount },
+      });
+    } else {
+      await this.prisma.offlineCashMovement.create({
+        data: {
+          operationId: operation.id,
+          deskId: operation.deskId,
+          cashierId: operation.cashierId,
+          type: operation.type,
+          currency,
+          amount: signedAmount,
+          idempotencyKey: randomUUID(),
+          correlationId: operation.correlationId,
+        },
+      });
+    }
+    await this.audit(
+      operation.botId,
+      actorId,
+      "MOVEMENT_OPERATION_AMOUNT_SET",
+      "movementOperation",
+      operation.id,
+    );
+    return this.getMovementOperation(operation.id);
+  }
+
+  async getMovementOperation(id: string) {
+    const operation = await this.prisma.offlineCashOperation.findUnique({
+      where: { id },
+      include: {
+        desk: true,
+        cashier: true,
+        movements: { orderBy: { currency: "asc" } },
+      },
+    });
+    if (!operation) throw new NotFoundException("Операция кассы не найдена");
+    return operation;
+  }
+
+  async setMovementOperationReviewMessage(
+    id: string,
+    chatId: string,
+    messageId: number,
+  ) {
+    await this.prisma.offlineCashOperation.update({
+      where: { id },
+      data: { reviewChatId: chatId, reviewMessageId: messageId },
+    });
+  }
+
+  async confirmMovementOperationByAdmin(id: string, actorId?: string) {
+    const operation = await this.getMovementOperation(id);
+    if (operation.status === OFFLINE_CASH_OPERATION_STATUS.CASHIER_PENDING) {
+      return operation;
+    }
+    if (
+      operation.status !== OFFLINE_CASH_OPERATION_STATUS.DRAFT ||
+      operation.movements.length === 0
+    ) {
+      throw new BadRequestException("Операция недоступна для подтверждения");
+    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const transition = await tx.offlineCashOperation.updateMany({
+        where: { id, status: OFFLINE_CASH_OPERATION_STATUS.DRAFT },
+        data: { status: OFFLINE_CASH_OPERATION_STATUS.CASHIER_PENDING },
+      });
+      if (!transition.count) return null;
+      await tx.offlineCashMovement.updateMany({
+        where: { operationId: id, status: OFFLINE_MOVEMENT_STATUS.DRAFT },
+        data: { status: OFFLINE_MOVEMENT_STATUS.CASHIER_PENDING },
+      });
+      return tx.offlineCashOperation.findUniqueOrThrow({
+        where: { id },
+        include: {
+          desk: true,
+          cashier: true,
+          movements: { orderBy: { currency: "asc" } },
+        },
+      });
+    });
+    if (!updated) return this.getMovementOperation(id);
+    await this.audit(
+      operation.botId,
+      actorId,
+      "MOVEMENT_OPERATION_SENT_TO_CASHIER",
+      "movementOperation",
+      id,
+    );
+    return updated;
+  }
+
+  async confirmMovementOperationByCashier(id: string, cashierId: string) {
+    const operation = await this.getMovementOperation(id);
+    if (operation.cashierId !== cashierId) {
+      throw new BadRequestException("Операция недоступна для подтверждения");
+    }
+    if (
+      operation.status === OFFLINE_CASH_OPERATION_STATUS.POSTED ||
+      operation.status === OFFLINE_CASH_OPERATION_STATUS.ADMIN_RECEIPT_PENDING
+    ) {
+      return operation;
+    }
+    if (operation.status !== OFFLINE_CASH_OPERATION_STATUS.CASHIER_PENDING) {
+      throw new BadRequestException("Операция недоступна для подтверждения");
+    }
+    if (operation.type === OFFLINE_MOVEMENT_TYPE.WITHDRAWAL) {
+      const balances = await this.getDeskBalances(operation.deskId);
+      for (const movement of operation.movements) {
+        if ((balances[movement.currency] || 0) < Math.abs(movement.amount)) {
+          throw new BadRequestException(
+            `Недостаточно средств в кассе: доступно ${balances[movement.currency] || 0} ${movement.currency}`,
+          );
+        }
+      }
+    }
+    const status =
+      operation.type === OFFLINE_MOVEMENT_TYPE.WITHDRAWAL
+        ? OFFLINE_CASH_OPERATION_STATUS.ADMIN_RECEIPT_PENDING
+        : OFFLINE_CASH_OPERATION_STATUS.POSTED;
+    const movementStatus =
+      operation.type === OFFLINE_MOVEMENT_TYPE.WITHDRAWAL
+        ? OFFLINE_MOVEMENT_STATUS.ADMIN_RECEIPT_PENDING
+        : OFFLINE_MOVEMENT_STATUS.POSTED;
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const transition = await tx.offlineCashOperation.updateMany({
+        where: {
+          id,
+          cashierId,
+          status: OFFLINE_CASH_OPERATION_STATUS.CASHIER_PENDING,
+        },
+        data: {
+          status,
+          postedAt:
+            status === OFFLINE_CASH_OPERATION_STATUS.POSTED ? new Date() : null,
+        },
+      });
+      if (!transition.count) return null;
+      await tx.offlineCashMovement.updateMany({
+        where: {
+          operationId: id,
+          status: OFFLINE_MOVEMENT_STATUS.CASHIER_PENDING,
+        },
+        data: {
+          status: movementStatus,
+          postedAt:
+            movementStatus === OFFLINE_MOVEMENT_STATUS.POSTED
+              ? new Date()
+              : null,
+        },
+      });
+      return tx.offlineCashOperation.findUniqueOrThrow({
+        where: { id },
+        include: {
+          desk: true,
+          cashier: true,
+          movements: { orderBy: { currency: "asc" } },
+        },
+      });
+    });
+    if (!updated) return this.getMovementOperation(id);
+    await this.audit(
+      operation.botId,
+      cashierId,
+      "MOVEMENT_OPERATION_CONFIRMED_BY_CASHIER",
+      "movementOperation",
+      id,
+    );
+    return updated;
+  }
+
+  async confirmMovementOperationWithdrawalReceipt(
+    id: string,
+    actorId?: string,
+  ) {
+    const operation = await this.getMovementOperation(id);
+    if (operation.status === OFFLINE_CASH_OPERATION_STATUS.POSTED)
+      return operation;
+    if (
+      operation.status !== OFFLINE_CASH_OPERATION_STATUS.ADMIN_RECEIPT_PENDING
+    ) {
+      throw new BadRequestException(
+        "Вывод недоступен для подтверждения получения",
+      );
+    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const transition = await tx.offlineCashOperation.updateMany({
+        where: {
+          id,
+          status: OFFLINE_CASH_OPERATION_STATUS.ADMIN_RECEIPT_PENDING,
+        },
+        data: {
+          status: OFFLINE_CASH_OPERATION_STATUS.POSTED,
+          postedAt: new Date(),
+        },
+      });
+      if (!transition.count) return null;
+      await tx.offlineCashMovement.updateMany({
+        where: {
+          operationId: id,
+          status: OFFLINE_MOVEMENT_STATUS.ADMIN_RECEIPT_PENDING,
+        },
+        data: { status: OFFLINE_MOVEMENT_STATUS.POSTED, postedAt: new Date() },
+      });
+      return tx.offlineCashOperation.findUniqueOrThrow({
+        where: { id },
+        include: {
+          desk: true,
+          cashier: true,
+          movements: { orderBy: { currency: "asc" } },
+        },
+      });
+    });
+    if (!updated) return this.getMovementOperation(id);
+    await this.audit(
+      operation.botId,
+      actorId,
+      "MOVEMENT_OPERATION_WITHDRAWAL_RECEIVED_BY_ADMIN",
+      "movementOperation",
+      id,
+    );
+    return updated;
+  }
+
+  async cancelMovementOperation(id: string, actorId?: string) {
+    const operation = await this.getMovementOperation(id);
+    if (
+      operation.status === OFFLINE_CASH_OPERATION_STATUS.POSTED ||
+      operation.status === OFFLINE_CASH_OPERATION_STATUS.ADMIN_RECEIPT_PENDING
+    ) {
+      throw new BadRequestException("Операцию уже нельзя отменить");
+    }
+    if (operation.status === OFFLINE_CASH_OPERATION_STATUS.CANCELED)
+      return operation;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.offlineCashOperation.update({
+        where: { id },
+        data: {
+          status: OFFLINE_CASH_OPERATION_STATUS.CANCELED,
+          canceledAt: new Date(),
+        },
+      });
+      await tx.offlineCashMovement.updateMany({
+        where: {
+          operationId: id,
+          status: {
+            notIn: [
+              OFFLINE_MOVEMENT_STATUS.POSTED,
+              OFFLINE_MOVEMENT_STATUS.CANCELED,
+            ],
+          },
+        },
+        data: { status: OFFLINE_MOVEMENT_STATUS.CANCELED },
+      });
+    });
+    await this.audit(
+      operation.botId,
+      actorId,
+      "MOVEMENT_OPERATION_CANCELED",
+      "movementOperation",
+      id,
+    );
+    return this.getMovementOperation(id);
   }
 
   async createMovement(dto: CreateOfflineMovementDto, actorId?: string) {
@@ -1407,10 +1935,23 @@ export class OfflineCashService {
   }
 
   async hasPendingMovement(deskId: string) {
-    return Boolean(
-      await this.prisma.offlineCashMovement.findFirst({
+    const [operation, movement] = await Promise.all([
+      this.prisma.offlineCashOperation.findFirst({
         where: {
           deskId,
+          status: {
+            in: [
+              OFFLINE_CASH_OPERATION_STATUS.CASHIER_PENDING,
+              OFFLINE_CASH_OPERATION_STATUS.ADMIN_RECEIPT_PENDING,
+            ],
+          },
+        },
+        select: { id: true },
+      }),
+      this.prisma.offlineCashMovement.findFirst({
+        where: {
+          deskId,
+          operationId: null,
           status: {
             in: [
               OFFLINE_MOVEMENT_STATUS.CASHIER_PENDING,
@@ -1420,7 +1961,8 @@ export class OfflineCashService {
         },
         select: { id: true },
       }),
-    );
+    ]);
+    return Boolean(operation || movement);
   }
 
   async listMovements(params: {

@@ -74,6 +74,34 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Офлайн-касса: подтверждение движения",
     text: "Подтвердить {{movementType}}: <b>{{amount}} {{currency}}</b>?",
   },
+  OFFLINE_CASH_MOVEMENT_OPERATION_REVIEW: {
+    label: "Офлайн-касса: подтверждение операции с несколькими валютами",
+    text: "<b>{{movementType}}</b>\n\nСуммы операции:\n{{balances}}\n\nОстатки после проведения:\n{{resultingBalances}}",
+  },
+  OFFLINE_CASH_MOVEMENT_SELECT_DESK: {
+    label: "Офлайн-касса: выбор кассы для пополнения или вывода",
+    text: "Выберите кассу.",
+  },
+  OFFLINE_CASH_MOVEMENT_SELECT_CURRENCY: {
+    label: "Офлайн-касса: выбор валюты для пополнения или вывода",
+    text: "Выберите валюту.",
+  },
+  OFFLINE_CASH_MOVEMENT_ENTER_AMOUNT: {
+    label: "Офлайн-касса: ввод суммы пополнения или вывода",
+    text: "Введите сумму в {{currency}}.",
+  },
+  OFFLINE_CASH_PENDING_MOVEMENT_BLOCKED: {
+    label: "Офлайн-касса: блокировка действий до подтверждения движения",
+    text: "Сначала подтвердите ожидающее движение кассы. {{action}} временно недоступно.",
+  },
+  OFFLINE_CASH_MOVEMENT_OPERATION_CASHIER_CONFIRM: {
+    label: "Офлайн-касса: подтверждение операции кассиром",
+    text: "<b>{{movementType}}</b> подтверждено администратором. Пересчитайте кассу и подтвердите суммы:\n\n{{balances}}",
+  },
+  OFFLINE_CASH_MOVEMENT_OPERATION_POSTED: {
+    label: "Офлайн-касса: завершённая операция и остатки",
+    text: "Операция завершена. Текущие остатки кассы:\n\n{{balances}}",
+  },
   OFFLINE_CASH_MOVEMENT_SENT: {
     label: "Офлайн-касса: движение отправлено кассиру",
     text: "Операция отправлена кассиру для подтверждения.",
@@ -94,6 +122,10 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Офлайн-касса: подтверждение получения вывода",
     text: "Кассир подтвердил выдачу: <b>{{amount}} {{currency}}</b>. Подтвердите получение денег.",
   },
+  OFFLINE_CASH_WITHDRAWAL_OPERATION_RECEIPT_REVIEW: {
+    label: "Офлайн-касса: подтверждение получения вывода по нескольким валютам",
+    text: "Кассир подтвердил выдачу. Получите деньги и подтвердите получение:\n\n{{balances}}",
+  },
   OFFLINE_CASH_WITHDRAWAL_POSTED: {
     label: "Офлайн-касса: вывод проведён",
     text: "Получение подтверждено: <b>{{amount}} {{currency}}</b>. Остаток кассы обновлён.",
@@ -108,7 +140,39 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
   },
   OFFLINE_CASH_OPEN_SHIFT_REVIEW: {
     label: "Офлайн-касса: сверка перед открытием смены",
-    text: "<b>Открытие смены</b>\nКасса: <b>{{deskTitle}}</b>\n\nРасчётные остатки:\n{{balances}}\n\nПересчитайте наличные и подтвердите сумму.",
+    text: "<b>Открытие смены</b>\nКасса: <b>{{deskTitle}}</b>\n\nОстатки после предыдущей закрытой смены:\n{{balances}}\n\nПересчитайте наличные и подтвердите сумму.",
+  },
+  OFFLINE_CASH_OPENING_BALANCES_REVIEW: {
+    label: "Офлайн-касса: фактические остатки перед открытием смены",
+    text: "<b>Фактические остатки</b>\n\n{{balances}}",
+  },
+  OFFLINE_CASH_OPENING_SELECT_CURRENCY: {
+    label: "Офлайн-касса: выбор валюты для сверки открытия смены",
+    text: "Выберите валюту, остаток которой нужно изменить.",
+  },
+  OFFLINE_CASH_OPENING_ENTER_BALANCE: {
+    label: "Офлайн-касса: ввод фактического остатка перед открытием смены",
+    text: "Введите фактический остаток в {{currency}}.",
+  },
+  OFFLINE_CASH_OPENING_ADMIN_REVIEW: {
+    label: "Офлайн-касса: остатки на подтверждение администратору",
+    text: "<b>Открытие смены: требуется подтверждение</b>\n\nКасса: <b>{{deskTitle}}</b>\n\nОстатки до и после пересчёта кассиром:\n{{balances}}",
+  },
+  OFFLINE_CASH_OPENING_APPROVED_FOR_CASHIER: {
+    label: "Офлайн-касса: подтверждённые остатки перед открытием смены",
+    text: "<b>Сумма принята. Можете открыть смену.</b>\n\n{{balances}}\n\nПодтвердите начало смены или продолжите изменения.",
+  },
+  OFFLINE_CASH_OPENING_SENT_FOR_APPROVAL: {
+    label: "Офлайн-касса: остатки отправлены администратору на согласование",
+    text: "Отправлено на согласование. Ожидайте подтверждения.",
+  },
+  OFFLINE_CASH_OPENING_SENT_TO_CASHIER: {
+    label: "Офлайн-касса: остатки отправлены кассиру на подтверждение",
+    text: "Изменённые остатки отправлены кассиру для подтверждения.",
+  },
+  OFFLINE_CASH_OPENING_ACCEPTED_BY_CASHIER: {
+    label: "Офлайн-касса: кассир подтвердил остатки и открыл смену",
+    text: "Кассир подтвердил остатки кассы <b>{{deskTitle}}</b>. Смена открыта.\n\n{{balances}}",
   },
   OFFLINE_CASH_SHIFT_OPENED: {
     label: "Офлайн-касса: смена открыта",

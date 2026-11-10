@@ -46,6 +46,11 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     text: "Отменить",
     url: "",
   },
+  OFFLINE_CASH_ADD_MOVEMENT_CURRENCY: {
+    label: "Офлайн-касса: добавить валюту в пополнение или вывод",
+    text: "Внести другую валюту",
+    url: "",
+  },
   OFFLINE_CASH_CASHIER_CONFIRM_MOVEMENT: {
     label: "Офлайн-касса: подтвердить движение кассиром",
     text: "Подтвердить",
@@ -104,6 +109,36 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
   OFFLINE_CASH_CONFIRM_OPEN_SHIFT: {
     label: "Офлайн-касса: подтвердить открытие смены",
     text: "Подтвердить сумму",
+    url: "",
+  },
+  OFFLINE_CASH_EDIT_OPENING_BALANCE: {
+    label: "Офлайн-касса: изменить остатки перед открытием смены",
+    text: "Изменить сумму",
+    url: "",
+  },
+  OFFLINE_CASH_ADD_OPENING_CURRENCY: {
+    label: "Офлайн-касса: изменить другую валюту перед открытием смены",
+    text: "Внести другую валюту",
+    url: "",
+  },
+  OFFLINE_CASH_SEND_OPENING_TO_ADMIN: {
+    label: "Офлайн-касса: отправить остатки администратору",
+    text: "Отправить админу",
+    url: "",
+  },
+  OFFLINE_CASH_SEND_OPENING_TO_CASHIER: {
+    label: "Офлайн-касса: отправить изменённые остатки кассиру",
+    text: "Отправить кассиру",
+    url: "",
+  },
+  OFFLINE_CASH_CANCEL_OPENING_EDIT: {
+    label: "Офлайн-касса: отменить изменение остатков перед открытием смены",
+    text: "Отменить",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_CONFIRM_OPENING: {
+    label: "Офлайн-касса: подтвердить остатки кассиру",
+    text: "Подтвердить суммы",
     url: "",
   },
   OFFLINE_CASH_CLOSE_SHIFT: {

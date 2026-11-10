@@ -80,3 +80,36 @@ describe("TelegramOfflineCashBotService administrator access", () => {
     );
   });
 });
+
+describe("TelegramOfflineCashBotService movement callbacks", () => {
+  it("keeps movement-currency callback data within Telegram's 64-byte limit", async () => {
+    const { service } = createService();
+    (service as any).offlineCash.createMovementOperation = jest
+      .fn()
+      .mockResolvedValue({ id: "cmz7xw71y00019ph2y19aujib" });
+    (service as any).offlineCash.getMovementOperation = jest
+      .fn()
+      .mockResolvedValue({
+        id: "cmz7xw71y00019ph2y19aujib",
+        deskId: "cmz7xw71y00019ph2y19aujib",
+        type: "WITHDRAWAL",
+      });
+    (service as any).offlineCash.getDesk = jest.fn().mockResolvedValue({
+      currencies: [{ currency: "USD ONLINE", isActive: true }],
+    });
+    (service as any).prisma.admin.findUnique.mockResolvedValue({ id: "admin" });
+    const reply = jest.fn();
+
+    await service.chooseMovementDesk(
+      { id: "offline-bot" } as never,
+      { from: { id: 42 }, reply } as never,
+      "WITHDRAWAL",
+      "cmz7xw71y00019ph2y19aujib",
+    );
+
+    const callbackData = reply.mock.calls[0][1].reply_markup
+      .inline_keyboard[0][0].callback_data as string;
+    expect(callbackData).toBe("oc:mc:W:cmz7xw71y00019ph2y19aujib:USD ONLINE");
+    expect(Buffer.byteLength(callbackData, "utf8")).toBeLessThanOrEqual(64);
+  });
+});

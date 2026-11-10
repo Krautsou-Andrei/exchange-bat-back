@@ -288,6 +288,41 @@ export class TelegramBotRegistryService
       bot.action("offline_cash:shift:open", (ctx) =>
         this.offlineCashBot.confirmOpenShift(config, ctx),
       );
+      bot.action("oc:so:edit", (ctx) =>
+        this.offlineCashBot.beginEditOpeningBalance(config, ctx),
+      );
+      bot.action(/^oc:so:c:(.+)$/, (ctx) =>
+        this.offlineCashBot.chooseOpeningBalanceCurrency(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action("oc:so:send", (ctx) =>
+        this.offlineCashBot.sendOpeningBalancesToAdmin(config, ctx),
+      );
+      bot.action("oc:so:cancel", (ctx) =>
+        this.offlineCashBot.cancelOpeningEdit(config, ctx),
+      );
+      bot.action("oc:so:final", (ctx) =>
+        this.offlineCashBot.confirmOpeningAfterAdmin(config, ctx),
+      );
+      bot.action(/^oa:e:([^:]+):([^:]+)$/, (ctx) =>
+        this.offlineCashBot.beginAdminEditOpening(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+          (ctx.match as RegExpExecArray)[2],
+        ),
+      );
+      bot.action(/^oa:c:([^:]+):([^:]+)$/, (ctx) =>
+        this.offlineCashBot.confirmOpeningByAdmin(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+          (ctx.match as RegExpExecArray)[2],
+        ),
+      );
       bot.action("offline_cash:shift:close", (ctx) =>
         this.offlineCashBot.confirmCloseShift(config, ctx),
       );
@@ -313,6 +348,13 @@ export class TelegramBotRegistryService
       bot.action("offline_cash:admin:desk:create:cancel", (ctx) =>
         this.offlineCashBot.cancelDeskCreation(config, ctx),
       );
+      bot.action(/^oc:dc:(.+)$/, (ctx) =>
+        this.offlineCashBot.chooseCashierForDeskCreation(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
       bot.action(
         /^offline_cash:movement:desk:(DEPOSIT|WITHDRAWAL):(.+)$/,
         (ctx) =>
@@ -323,16 +365,45 @@ export class TelegramBotRegistryService
             (ctx.match as RegExpExecArray)[2],
           ),
       );
-      bot.action(
-        /^offline_cash:movement:currency:(DEPOSIT|WITHDRAWAL):([^:]+):(.+)$/,
-        (ctx) =>
-          this.offlineCashBot.chooseMovementCurrency(
-            config,
-            ctx,
-            (ctx.match as RegExpExecArray)[1] as "DEPOSIT" | "WITHDRAWAL",
-            (ctx.match as RegExpExecArray)[2],
-            (ctx.match as RegExpExecArray)[3],
-          ),
+      bot.action(/^oc:mc:(D|W):([^:]+):(.+)$/, (ctx) =>
+        this.offlineCashBot.chooseMovementCurrency(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1] === "D" ? "DEPOSIT" : "WITHDRAWAL",
+          (ctx.match as RegExpExecArray)[2],
+          (ctx.match as RegExpExecArray)[3],
+        ),
+      );
+      bot.action("oc:mo:add", (ctx) =>
+        this.offlineCashBot.addMovementOperationCurrency(config, ctx),
+      );
+      bot.action(/^oc:mo:confirm:(.+)$/, (ctx) =>
+        this.offlineCashBot.confirmMovementOperationByAdmin(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^oc:mo:cancel:(.+)$/, (ctx) =>
+        this.offlineCashBot.cancelMovementOperation(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^oc:mo:cashier:(.+)$/, (ctx) =>
+        this.offlineCashBot.confirmMovementOperationByCashier(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^oc:mo:receipt:(.+)$/, (ctx) =>
+        this.offlineCashBot.confirmMovementOperationWithdrawalReceipt(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
       );
       bot.action(/^offline_cash:movement:admin-confirm:(.+)$/, (ctx) =>
         this.offlineCashBot.confirmMovementByAdmin(

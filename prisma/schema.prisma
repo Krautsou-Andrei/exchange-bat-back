@@ -859,6 +859,14 @@ enum OFFLINE_MOVEMENT_STATUS {
   CANCELED
 }
 
+enum OFFLINE_CASH_OPERATION_STATUS {
+  DRAFT
+  CASHIER_PENDING
+  ADMIN_RECEIPT_PENDING
+  POSTED
+  CANCELED
+}
+
 enum OFFLINE_EXCHANGE_STATUS {
   DRAFT
   AWAITING_ADMIN_APPROVAL
@@ -912,11 +920,12 @@ model OfflineCashier {
   createdAt   DateTime               @default(now())
   updatedAt   DateTime               @updatedAt
 
-  bot       TelegramBot           @relation(fields: [botId], references: [id], onDelete: Cascade)
-  desks     OfflineCashDesk[]     @relation("OfflineDeskCashier")
-  shifts    OfflineShift[]
-  movements OfflineCashMovement[]
-  exchanges OfflineExchange[]
+  bot                   TelegramBot            @relation(fields: [botId], references: [id], onDelete: Cascade)
+  desks                 OfflineCashDesk[]      @relation("OfflineDeskCashier")
+  shifts                OfflineShift[]
+  movements             OfflineCashMovement[]
+  exchanges             OfflineExchange[]
+  offlineCashOperations OfflineCashOperation[]
 
   @@unique([botId, telegramId])
   @@index([botId, status])
@@ -927,6 +936,7 @@ model OfflineCashDesk {
   botId             String
   title             String
   assignedCashierId String?
+  assignedByAdminId String?
   isActive          Boolean   @default(true)
   isStopped         Boolean   @default(false)
   stoppedReason     String?
@@ -940,10 +950,12 @@ model OfflineCashDesk {
   currencies      OfflineCashDeskCurrency[]
   shifts          OfflineShift[]
   movements       OfflineCashMovement[]
+  operations      OfflineCashOperation[]
   exchanges       OfflineExchange[]
 
   @@index([botId, isActive])
   @@index([assignedCashierId])
+  @@index([assignedByAdminId])
 }
 
 model OfflineCashDeskCurrency {
@@ -992,6 +1004,7 @@ model OfflineShift {
 model OfflineCashMovement {
   id                     String                  @id @default(cuid())
   deskId                 String
+  operationId            String?
   cashierId              String?
   shiftId                String?
   exchangeId             String?
@@ -1010,15 +1023,43 @@ model OfflineCashMovement {
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
 
-  desk     OfflineCashDesk  @relation(fields: [deskId], references: [id], onDelete: Restrict)
-  cashier  OfflineCashier?  @relation(fields: [cashierId], references: [id], onDelete: SetNull)
-  shift    OfflineShift?    @relation(fields: [shiftId], references: [id], onDelete: SetNull)
-  exchange OfflineExchange? @relation(fields: [exchangeId], references: [id], onDelete: SetNull)
+  desk      OfflineCashDesk       @relation(fields: [deskId], references: [id], onDelete: Restrict)
+  operation OfflineCashOperation? @relation(fields: [operationId], references: [id], onDelete: Cascade)
+  cashier   OfflineCashier?       @relation(fields: [cashierId], references: [id], onDelete: SetNull)
+  shift     OfflineShift?         @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  exchange  OfflineExchange?      @relation(fields: [exchangeId], references: [id], onDelete: SetNull)
 
+  @@unique([operationId, currency])
   @@index([deskId, currency, status])
   @@index([shiftId, status])
   @@index([exchangeId])
   @@index([correlationId])
+  @@index([operationId])
+}
+
+model OfflineCashOperation {
+  id               String                        @id @default(cuid())
+  botId            String
+  deskId           String
+  cashierId        String
+  createdByAdminId String?
+  type             OFFLINE_MOVEMENT_TYPE
+  status           OFFLINE_CASH_OPERATION_STATUS @default(DRAFT)
+  correlationId    String                        @unique
+  reviewChatId     String?
+  reviewMessageId  Int?
+  postedAt         DateTime?
+  canceledAt       DateTime?
+  createdAt        DateTime                      @default(now())
+  updatedAt        DateTime                      @updatedAt
+
+  desk      OfflineCashDesk       @relation(fields: [deskId], references: [id], onDelete: Restrict)
+  cashier   OfflineCashier        @relation(fields: [cashierId], references: [id], onDelete: Restrict)
+  movements OfflineCashMovement[]
+
+  @@index([botId, status])
+  @@index([deskId, status])
+  @@index([cashierId, status])
 }
 
 model OfflineCustomer {

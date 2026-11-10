@@ -68,13 +68,15 @@ exchange, creator, confirming actor and timestamps. The current expected cash
 balance is derived from posted movements; it is never the result of changing a
 balance field in place.
 
-Each administrator transfer is an operation with a state machine, not two
-independent balance edits:
+Each administrator transfer is an `OfflineCashOperation` containing one or
+more currency movements. Amounts stay in its draft and do not affect balances
+until the full operation is confirmed:
 
 ```text
 DRAFT -> CASHIER_PENDING -> POSTED
-          |                 |
-       CANCELED          immutable
+  |          |
+  |       CANCELED
+  └---- CANCELED
 
 Withdrawal: DRAFT -> CASHIER_PENDING -> ADMIN_RECEIPT_PENDING -> POSTED
 ```
@@ -95,10 +97,14 @@ currency list from every globally enabled pair at runtime.
 
 One desk has at most one active shift; a cashier has at most one active shift.
 A cashier opens a shift by reviewing the expected closing balance from the
-last successfully closed shift and confirming every currency. A mismatch
-creates an administrator reconciliation request and keeps the shift unopened.
-The administrator changes the expected amount through a recorded correction;
-the cashier confirms the new amounts before the shift becomes `OPEN`.
+last successfully closed shift and confirming the displayed amounts. If a
+physical count differs, the cashier selects each changed currency, enters its
+actual amount and sends the complete count to the administrator. The
+administrator can confirm that count or revise it through the same
+currency-by-currency flow. A final cashier confirmation is required after the
+administrator's decision; only then does the shift become `OPEN`. The approved
+difference is recorded as a ledger adjustment rather than by overwriting a
+cash balance.
 
 Closing a shift collects an actual count for every desk currency. The UI shows
 progress and, per currency, expected amount, actual amount and difference.
