@@ -9,7 +9,9 @@ describe("NotificationService", () => {
           { id: "user-without-telegram", telegramId: null },
         ]),
       },
-      supportMessage: { create: jest.fn().mockResolvedValue({ id: "message" }) },
+      supportMessage: {
+        create: jest.fn().mockResolvedValue({ id: "message" }),
+      },
       userSupportTopic: { findFirst: jest.fn().mockResolvedValue(null) },
     };
 
@@ -23,6 +25,7 @@ describe("NotificationService", () => {
       {} as never,
       {} as never,
       { emitSupportMessage: jest.fn() } as never,
+      {} as never,
       {} as never,
       {} as never,
     );
@@ -71,6 +74,7 @@ describe("NotificationService", () => {
       } as never,
       { goToAppHistory: jest.fn().mockResolvedValue([]) } as never,
       { emitSupportMessage: jest.fn() } as never,
+      {} as never,
       {} as never,
       qrImages as never,
     );

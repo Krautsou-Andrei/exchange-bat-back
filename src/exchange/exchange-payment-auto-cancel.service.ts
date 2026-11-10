@@ -19,12 +19,14 @@ import { ExchangeService } from "./exchange.service";
 const NSPK_AUTO_CANCEL_AFTER_MS = 12 * 60 * 1000;
 const ARBIPAY_AUTO_CANCEL_AFTER_MS = 30 * 60 * 1000;
 const MULTIFLOW_AUTO_CANCEL_AFTER_MS = 15 * 60 * 1000;
+const DOVERKAPAY_AUTO_CANCEL_AFTER_MS = 15 * 60 * 1000;
 const PROVIDER_RECONCILE_AFTER_MS = 12 * 60 * 1000;
 // ARBIPAY webhooks are the fast path, but a missed webhook must not leave a
 // paid exchange waiting for the 12-minute legacy reconciliation window.
 const ARBIPAY_RECONCILE_AFTER_MS = 2 * 60 * 1000;
 const TWO_CAN_RECONCILE_AFTER_MS = 2 * 60 * 1000;
 const MULTIFLOW_RECONCILE_AFTER_MS = 2 * 60 * 1000;
+const DOVERKAPAY_RECONCILE_AFTER_MS = 2 * 60 * 1000;
 const NSPK_AUTO_CANCEL_TICK_MS = 2 * 60 * 1000;
 
 type PaymentWithExchange = Prisma.PaymentGetPayload<{
@@ -72,6 +74,7 @@ export class ExchangePaymentAutoCancelService
       const arbipayCutoff = new Date(now - ARBIPAY_RECONCILE_AFTER_MS);
       const twoCanCutoff = new Date(now - TWO_CAN_RECONCILE_AFTER_MS);
       const multiflowCutoff = new Date(now - MULTIFLOW_RECONCILE_AFTER_MS);
+      const doverkaPayCutoff = new Date(now - DOVERKAPAY_RECONCILE_AFTER_MS);
       const payments = await this.prisma.payment.findMany({
         where: {
           statusPayment: {
@@ -89,6 +92,10 @@ export class ExchangePaymentAutoCancelService
             {
               provider: PAYMENT_PROVIDERS.RUB_MULTIFLOW,
               updatedAt: { lte: multiflowCutoff },
+            },
+            {
+              provider: PAYMENT_PROVIDERS.RUB_DOVERKAPAY,
+              updatedAt: { lte: doverkaPayCutoff },
             },
             {
               provider: PAYMENT_PROVIDERS.RUB_NSPK,
@@ -137,6 +144,8 @@ export class ExchangePaymentAutoCancelService
     const isTwoCan = currentPayment.provider === PAYMENT_PROVIDERS.RUB_2CAN;
     const isMultiflow =
       currentPayment.provider === PAYMENT_PROVIDERS.RUB_MULTIFLOW;
+    const isDoverkaPay =
+      currentPayment.provider === PAYMENT_PROVIDERS.RUB_DOVERKAPAY;
     const providerStatus = isArbipay
       ? await this.rubPaymentProvider.getArbipayPaymentStatus(
           currentPayment.providerPaymentId || currentPayment.paymentId || "",
@@ -152,12 +161,24 @@ export class ExchangePaymentAutoCancelService
                 "",
               this.getMultiflowPaymentTestMode(currentPayment.providerPayload),
             )
-          : await this.rubPaymentProvider.getNspkPaymentStatus(
-              currentPayment.externalId,
-            );
+          : isDoverkaPay
+            ? await this.rubPaymentProvider.getDoverkaPayPaymentStatus(
+                currentPayment.externalId,
+              )
+            : await this.rubPaymentProvider.getNspkPaymentStatus(
+                currentPayment.externalId,
+              );
     const status = this.mapProviderStatus(providerStatus);
 
     if (status === STATUS_EXCHANGE.OK) {
+      if (isArbipay || isDoverkaPay) {
+        await this.exchangeService.moveProviderPaymentToManualReview(
+          currentPayment,
+          providerStatus?.raw || {},
+          providerStatus?.id || providerStatus?.providerPaymentId || undefined,
+        );
+        return;
+      }
       await this.applyPaymentStatus(currentPayment, status, {
         status: providerStatus?.raw || null,
       });
@@ -181,15 +202,17 @@ export class ExchangePaymentAutoCancelService
     // a still-pending QR as canceled after NSPK's 12-minute cutoff.
     const pendingLifetimeMs = isMultiflow
       ? MULTIFLOW_AUTO_CANCEL_AFTER_MS
-      : ARBIPAY_AUTO_CANCEL_AFTER_MS;
+      : isDoverkaPay
+        ? DOVERKAPAY_AUTO_CANCEL_AFTER_MS
+        : ARBIPAY_AUTO_CANCEL_AFTER_MS;
     if (
-      (isArbipay || isTwoCan || isMultiflow) &&
+      (isArbipay || isTwoCan || isMultiflow || isDoverkaPay) &&
       Date.now() - currentPayment.updatedAt.getTime() < pendingLifetimeMs
     ) {
       return;
     }
 
-    if (isArbipay || isTwoCan || isMultiflow) {
+    if (isArbipay || isTwoCan || isMultiflow || isDoverkaPay) {
       await this.applyPaymentStatus(
         currentPayment,
         STATUS_EXCHANGE.TIMEOUT,
@@ -197,9 +220,11 @@ export class ExchangePaymentAutoCancelService
           status: providerStatus?.raw || null,
           reason: isMultiflow
             ? "multiflow_timeout_after_15_minutes"
-            : isTwoCan
-              ? "2can_timeout_after_30_minutes"
-              : "arbipay_timeout_after_30_minutes",
+            : isDoverkaPay
+              ? "doverkapay_timeout_after_15_minutes"
+              : isTwoCan
+                ? "2can_timeout_after_30_minutes"
+                : "arbipay_timeout_after_30_minutes",
         },
         providerStatus?.id || currentPayment.providerPaymentId || undefined,
       );

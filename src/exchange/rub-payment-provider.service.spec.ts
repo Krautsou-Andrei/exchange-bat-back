@@ -192,7 +192,8 @@ describe("RubPaymentProviderService ARBIPAY", () => {
     process.env.TWO_CAN_SHOP_ID = "shop-id";
     process.env.TWO_CAN_SECRET_KEY = "secret-key";
     process.env.TWO_CAN_RETURN_URL = "https://app.example/payment-return";
-    process.env.RUB_PAYMENT_CALLBACK_URL = "https://api.example/payment/callback";
+    process.env.RUB_PAYMENT_CALLBACK_URL =
+      "https://api.example/payment/callback";
     delete process.env.TWO_CAN_CALLBACK_URL;
     process.env.TWO_CAN_TEST_MODE = "true";
     const post = jest.spyOn(axios, "post").mockResolvedValue({
@@ -306,5 +307,106 @@ describe("RubPaymentProviderService ARBIPAY", () => {
       rawBodyAvailable: true,
       matchingAlgorithm: "raw-body",
     });
+  });
+});
+
+describe("RubPaymentProviderService DoverkaPay", () => {
+  const originalEnv = { ...process.env };
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    jest.restoreAllMocks();
+  });
+
+  it("creates an SBP QR with the locally calculated RUB amount", async () => {
+    process.env.DOVERKAPAY_API_URL = "https://api.doverkapay.test";
+    process.env.DOVERKAPAY_API_KEY = "dpk_test_key";
+    const post = jest.spyOn(axios, "post").mockResolvedValue({
+      data: {
+        id: 42,
+        order_transaction_id: "order-doverka",
+        link: "https://qr.nspk.ru/doverka",
+        public_link: "https://doverkapay.example/pay/42",
+        status: "PENDING",
+        requires_verification: false,
+      },
+    } as never);
+    const service = new RubPaymentProviderService({} as never);
+
+    const result = await service.createPayment({
+      externalId: "order-doverka",
+      amount: 1500.5,
+      callbackUrl: "https://api.example/callback",
+      provider: "DOVERKAPAY",
+      rateSource: "CBR",
+    });
+
+    expect(result).toMatchObject({
+      provider: "doverkapay",
+      providerPaymentId: "42",
+      qrUrl: "https://qr.nspk.ru/doverka",
+    });
+    expect(post).toHaveBeenCalledWith(
+      "https://api.doverkapay.test/v1/payments",
+      expect.objectContaining({
+        currency_id: 1,
+        amount_rub: "1500.50",
+        order_transaction_id: "order-doverka",
+        require_verification: false,
+        payment_method: "SBP",
+      }),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer dpk_test_key",
+        }),
+      }),
+    );
+    const request = post.mock.calls[0][1] as Record<string, unknown>;
+    expect(request).not.toHaveProperty("amount");
+  });
+
+  it("rejects a provider response that requires DoverkaPay KYC", async () => {
+    process.env.DOVERKAPAY_API_KEY = "dpk_test_key";
+    jest.spyOn(axios, "post").mockResolvedValue({
+      data: {
+        id: 43,
+        status: "PENDING",
+        requires_verification: true,
+      },
+    } as never);
+    const service = new RubPaymentProviderService({} as never);
+
+    await expect(
+      service.createPayment({
+        externalId: "order-requires-kyc",
+        amount: 1,
+        callbackUrl: "https://api.example/callback",
+        provider: "DOVERKAPAY",
+      }),
+    ).rejects.toThrow("DoverkaPay KYC is enabled");
+  });
+
+  it("requests a full refund by local order transaction id", async () => {
+    process.env.DOVERKAPAY_API_URL = "https://api.doverkapay.test";
+    process.env.DOVERKAPAY_API_KEY = "dpk_test_key";
+    const post = jest.spyOn(axios, "post").mockResolvedValue({
+      status: 202,
+      data: { id: "refund-1", status: "PENDING" },
+    } as never);
+    const service = new RubPaymentProviderService({} as never);
+
+    await expect(
+      service.createDoverkaPayRefund("order-doverka"),
+    ).resolves.toEqual({ id: "refund-1", status: "PENDING" });
+
+    expect(post).toHaveBeenCalledWith(
+      "https://api.doverkapay.test/v1/refunds",
+      { order_transaction_id: "order-doverka" },
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer dpk_test_key",
+        }),
+      }),
+    );
   });
 });

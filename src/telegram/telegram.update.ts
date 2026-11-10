@@ -18,7 +18,7 @@ import { TelegramButtonService } from "src/shared/services/telegram-button.servi
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
 import { PrismaService } from "src/prisma/prisma.service";
 import { UserService } from "src/user/user.service";
-import { Context, Telegraf } from "telegraf";
+import { Context, Markup, Telegraf } from "telegraf";
 import { TelegramService } from "./telegram.service";
 import { SupportChatService } from "src/support-chat/support-chat.service";
 import { ADMIN_ROLES, STATUS_EXCHANGE } from "@prisma/client";
@@ -1242,6 +1242,153 @@ export class TelegramUpdate implements OnModuleInit {
     await this.answerCallbackQuerySafe(ctx, "Отправлено");
   }
 
+  @Action(/^payrev:(confirm|admin|admin-confirm|admin-cancel):(.+)$/)
+  async onProviderPaymentReview(@Ctx() ctx: Context) {
+    const callbackData = (ctx.callbackQuery as { data?: string } | undefined)
+      ?.data;
+    const match = callbackData?.match(
+      /^payrev:(confirm|admin|admin-confirm|admin-cancel):(.+)$/,
+    );
+    if (!match || !ctx.from) return;
+    const [, action, paymentId] = match;
+
+    if (
+      !(await this.authService.canAccessAdminByTelegramId(
+        ctx.from.id.toString(),
+      ))
+    ) {
+      await this.answerCallbackQuerySafe(ctx, "Недостаточно прав");
+      return;
+    }
+
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { exchange: true },
+    });
+    if (!payment || payment.statusPayment !== STATUS_EXCHANGE.HOLD) {
+      await this.answerCallbackQuerySafe(
+        ctx,
+        "Платёж уже обработан или не ожидает проверки",
+      );
+      return;
+    }
+
+    if (action === "confirm" || action === "admin-confirm") {
+      await this.exchangeService.confirmManualProviderPayment(payment.id);
+      await this.removeActionButtons(ctx);
+      await this.answerCallbackQuerySafe(ctx, "Платёж подтверждён");
+      return;
+    }
+
+    if (action === "admin-cancel") {
+      if (payment.provider !== "doverkapay") {
+        await this.answerCallbackQuerySafe(
+          ctx,
+          "Отмена этого платежа недоступна",
+        );
+        return;
+      }
+      await this.exchangeService.requestDoverkaPayRefund(payment.id);
+      await this.removeActionButtons(ctx);
+      await this.answerCallbackQuerySafe(ctx, "Возврат платежа запрошен");
+      return;
+    }
+
+    const callbackMessage = (ctx.callbackQuery as { message?: any }).message;
+    const chatId = callbackMessage?.chat?.id;
+    if (!chatId) {
+      await this.answerCallbackQuerySafe(
+        ctx,
+        "Не удалось определить админский чат",
+      );
+      return;
+    }
+    const text = await this.renderManualPaymentReviewMessage(payment);
+    const confirm = await this.telegramButtonService.callbackButton(
+      "PAYMENT_MANUAL_REVIEW_CONFIRM",
+      `payrev:admin-confirm:${payment.id}`,
+    );
+    const cancel =
+      payment.provider === "doverkapay"
+        ? await this.telegramButtonService.callbackButton(
+            "PAYMENT_MANUAL_REVIEW_CANCEL",
+            `payrev:admin-cancel:${payment.id}`,
+          )
+        : null;
+    await ctx.telegram.sendMessage(chatId, text, {
+      parse_mode: "HTML",
+      ...(callbackMessage?.message_thread_id
+        ? { message_thread_id: callbackMessage.message_thread_id }
+        : {}),
+      reply_markup: Markup.inlineKeyboard([
+        [confirm],
+        ...(cancel ? [[cancel]] : []),
+      ]).reply_markup,
+    });
+    await this.removeActionButtons(ctx);
+    await this.answerCallbackQuerySafe(ctx, "Платёж отправлен администратору");
+  }
+
+  private async renderManualPaymentReviewMessage(payment: {
+    id: string;
+    externalId: string;
+    userId: string;
+    provider: string | null;
+    fromAmount: number;
+    fromCurrency: string;
+    callbackPayload: unknown;
+    exchange: any;
+  }) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: payment.userId },
+      select: { firstName: true, lastName: true },
+    });
+    const callback = this.asObject(payment.callbackPayload);
+    const payer = this.asObject(callback?.payer);
+    const expectedPayerName =
+      [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
+      "не указано";
+    const payerName =
+      (payment.provider === "arbipay"
+        ? this.firstString(callback, ["payer_name"]) ||
+          this.firstString(payer, ["provider_name", "declared_name"])
+        : this.firstString(callback, ["payer_name"]) ||
+          this.firstString(payer, ["name"])) || "не передано";
+    const payerPhone =
+      this.firstString(callback, ["payer_phone"]) ||
+      this.firstString(payer, ["provider_contact", "declared_phone"]) ||
+      "не передан";
+    return this.telegramMessageService.renderTemplate(
+      "PAYMENT_MANUAL_REVIEW_REQUIRED",
+      {
+        provider: payment.provider === "arbipay" ? "ArbiPay" : "DoverkaPay",
+        paymentId: this.escapeTelegramHtml(payment.externalId),
+        amount: this.escapeTelegramHtml(
+          `${payment.fromAmount} ${payment.fromCurrency}`,
+        ),
+        expectedPayerName: this.escapeTelegramHtml(expectedPayerName),
+        payerName: this.escapeTelegramHtml(payerName),
+        payerPhone: this.escapeTelegramHtml(payerPhone),
+      },
+    );
+  }
+
+  private asObject(value: unknown): Record<string, unknown> | null {
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  }
+
+  private firstString(value: Record<string, unknown> | null, keys: string[]) {
+    for (const key of keys) {
+      const candidate = value?.[key];
+      if (typeof candidate === "string" && candidate.trim()) {
+        return candidate.trim();
+      }
+    }
+    return undefined;
+  }
+
   private async sendQrAdminNotice(
     userId: string,
     success: boolean,
@@ -1781,7 +1928,7 @@ export class TelegramUpdate implements OnModuleInit {
 
   @Action(
     new RegExp(
-      "^admin_rates:qr-provider:(admin|staff):(CBR|RAPIRA|ARBIPAY|TWO_CAN|MULTIFLOW)$",
+      "^admin_rates:qr-provider:(admin|staff):(CBR|RAPIRA|ARBIPAY|TWO_CAN|MULTIFLOW|DOVERKAPAY)$",
     ),
   )
   async adminRatesQrProvider(@Ctx() ctx: Context) {

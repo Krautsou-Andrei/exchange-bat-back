@@ -305,7 +305,7 @@ export class TelegramQrBotService {
     }
 
     if (
-      /^admin_rates:qr-provider:(admin|staff):(CBR|RAPIRA|ARBIPAY|TWO_CAN|MULTIFLOW)$/.test(
+      /^admin_rates:qr-provider:(admin|staff):(CBR|RAPIRA|ARBIPAY|TWO_CAN|MULTIFLOW|DOVERKAPAY)$/.test(
         data,
       )
     ) {
@@ -433,6 +433,122 @@ export class TelegramQrBotService {
     }
 
     return null;
+  }
+
+  async handleProviderPaymentReviewAction(config: TelegramBot, ctx: Context) {
+    if (!ctx.from) return;
+    const data = (ctx.callbackQuery as { data?: string } | undefined)?.data;
+    const match = data?.match(
+      /^payrev:(confirm|admin|admin-confirm|admin-cancel):(.+)$/,
+    );
+    if (!match) return;
+    const [, action, paymentId] = match;
+    const access = await this.getQrAccess(config, ctx);
+    if (!access?.canCreateQr) {
+      await this.answerCallbackQuerySafe(ctx, "Недостаточно прав");
+      return;
+    }
+
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { exchange: true },
+    });
+    if (!payment || payment.statusPayment !== STATUS_EXCHANGE.HOLD) {
+      await this.answerCallbackQuerySafe(
+        ctx,
+        "Платёж уже обработан или не ожидает проверки",
+      );
+      return;
+    }
+
+    const isAdmin = access.level === "ADMIN";
+    const isCreator =
+      Boolean(access.staff) &&
+      payment.exchange?.qrBotStaffId === access.staff?.id;
+    if (!isAdmin && !isCreator) {
+      await this.answerCallbackQuerySafe(ctx, "Недостаточно прав");
+      return;
+    }
+
+    if (action === "confirm" || action === "admin-confirm") {
+      if (action === "admin-confirm" && !isAdmin) {
+        await this.answerCallbackQuerySafe(
+          ctx,
+          "Подтверждение доступно только администратору",
+        );
+        return;
+      }
+      await this.exchange.confirmManualProviderPayment(payment.id);
+      await ctx
+        .editMessageReplyMarkup({ inline_keyboard: [] })
+        .catch(() => undefined);
+      await this.answerCallbackQuerySafe(
+        ctx,
+        await this.telegramMessage.renderTemplate(
+          "PAYMENT_MANUAL_REVIEW_CONFIRMED",
+        ),
+      );
+      return;
+    }
+
+    if (action === "admin-cancel") {
+      if (!isAdmin || payment.provider !== "doverkapay") {
+        await this.answerCallbackQuerySafe(
+          ctx,
+          "Отмена этого платежа недоступна",
+        );
+        return;
+      }
+      await this.exchange.requestDoverkaPayRefund(payment.id);
+      await ctx
+        .editMessageReplyMarkup({ inline_keyboard: [] })
+        .catch(() => undefined);
+      await this.answerCallbackQuerySafe(
+        ctx,
+        await this.telegramMessage.renderTemplate(
+          "PAYMENT_MANUAL_REVIEW_REFUND_REQUESTED",
+        ),
+      );
+      return;
+    }
+
+    if (!config.adminChatId?.trim()) {
+      await this.answerCallbackQuerySafe(ctx, "Админский канал не настроен");
+      return;
+    }
+    const text =
+      await this.notification.renderPaymentManualReviewMessage(payment);
+    const confirm = await this.telegramButton.callbackButton(
+      "PAYMENT_MANUAL_REVIEW_CONFIRM",
+      `payrev:admin-confirm:${payment.id}`,
+    );
+    const cancel =
+      payment.provider === "doverkapay"
+        ? await this.telegramButton.callbackButton(
+            "PAYMENT_MANUAL_REVIEW_CANCEL",
+            `payrev:admin-cancel:${payment.id}`,
+          )
+        : null;
+    await ctx.telegram.sendMessage(
+      this.normalizeGroupChatId(config.adminChatId),
+      text,
+      {
+        parse_mode: "HTML",
+        reply_markup: Markup.inlineKeyboard([
+          [confirm],
+          ...(cancel ? [[cancel]] : []),
+        ]).reply_markup,
+      },
+    );
+    await ctx
+      .editMessageReplyMarkup({ inline_keyboard: [] })
+      .catch(() => undefined);
+    await this.answerCallbackQuerySafe(
+      ctx,
+      await this.telegramMessage.renderTemplate(
+        "PAYMENT_MANUAL_REVIEW_SENT_TO_ADMIN",
+      ),
+    );
   }
 
   private async canEditQrRates(config: TelegramBot, ctx: Context) {

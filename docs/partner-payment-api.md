@@ -22,11 +22,12 @@ https://ex-88.pro/api/partner/payments
 1. Откройте раздел `Внешние платежи` и создайте сервис.
 2. Выберите тип `API для стороннего сервиса`, включите `Сервис подключен` и
    задайте понятное название, например `QR API партнёров`.
-3. Выберите провайдер QR: `RAPIRA` для NSPK/Rapira, `CBR` для SBP Business либо
-   `ARBIPAY` для SBP в RUB. Это определяет, через какого внутреннего провайдера
+3. Выберите провайдер QR: `RAPIRA` для NSPK/Rapira, `CBR` для SBP Business,
+   `ARBIPAY` для SBP в RUB или `DOVERKAPAY` для DoverkaPay. Это определяет, через какого внутреннего провайдера
    EX88 будет создавать QR для всех партнёров данного сервиса. Для `ARBIPAY`
-   курс, себестоимость и маржа остаются по существующей логике Rapira; endpoint
-   `/api/rates` ARBIPAY не используется.
+   курс, себестоимость и маржа остаются по существующей логике EX88; endpoint
+   `/api/rates` провайдера не используется. DoverkaPay получает только уже
+   рассчитанную EX88 сумму в RUB.
 4. Для сервиса типа API поля `Seller ID`, `ID способа оплаты в Digiseller` и
    разрешённые IP не заполняйте. Внутренний секрет сервиса должен быть случайной
    строкой и остаётся только в EX88: партнёру его не передают.
@@ -51,6 +52,13 @@ EX88. Для `CBR` требуются `EXTERNAL_RUB_PAYMENT_API_URL`,
 настроен на `ARBIPAY_CALLBACK_URL` (по умолчанию
 `/api/exchange/payment/arbipay/callback`). Это секреты backend: они не вносятся
 в карточку партнёра и ему не передаются.
+
+Для `DOVERKAPAY` требуются `DOVERKAPAY_API_URL`, `DOVERKAPAY_API_KEY`,
+`DOVERKAPAY_RUB_CURRENCY_ID` и
+`DOVERKAPAY_CALLBACK_URL` (по умолчанию
+`/api/exchange/payment/doverkapay/callback`). На ключе DoverkaPay должна быть
+выключена их KYC-верификация: EX88 использует собственную проверку. Курс
+DoverkaPay не используется.
 
 ## Заголовки
 

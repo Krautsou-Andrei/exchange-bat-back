@@ -55,12 +55,24 @@ export class CreateExternalPaymentServiceDto {
   rubPaymentTerminalKey?: string;
 
   @IsOptional()
-  @IsIn(["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW"])
-  rubPaymentRateSource?: "CBR" | "RAPIRA" | "ARBIPAY" | "TWO_CAN" | "MULTIFLOW";
+  @IsIn(["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW", "DOVERKAPAY"])
+  rubPaymentRateSource?:
+    | "CBR"
+    | "RAPIRA"
+    | "ARBIPAY"
+    | "TWO_CAN"
+    | "MULTIFLOW"
+    | "DOVERKAPAY";
 
   @IsOptional()
-  @IsIn(["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW"])
-  rubPaymentProvider?: "CBR" | "RAPIRA" | "ARBIPAY" | "TWO_CAN" | "MULTIFLOW";
+  @IsIn(["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW", "DOVERKAPAY"])
+  rubPaymentProvider?:
+    | "CBR"
+    | "RAPIRA"
+    | "ARBIPAY"
+    | "TWO_CAN"
+    | "MULTIFLOW"
+    | "DOVERKAPAY";
   @IsOptional() @IsString() multiflowKycUserId?: string | null;
 
   @IsOptional()
@@ -126,12 +138,26 @@ export class UpdateExternalPaymentServiceDto {
   rubPaymentTerminalKey?: string | null;
 
   @IsOptional()
-  @IsIn(["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW"])
-  rubPaymentRateSource?: "CBR" | "RAPIRA" | "ARBIPAY" | "TWO_CAN" | "MULTIFLOW" | null;
+  @IsIn(["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW", "DOVERKAPAY"])
+  rubPaymentRateSource?:
+    | "CBR"
+    | "RAPIRA"
+    | "ARBIPAY"
+    | "TWO_CAN"
+    | "MULTIFLOW"
+    | "DOVERKAPAY"
+    | null;
 
   @IsOptional()
-  @IsIn(["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW"])
-  rubPaymentProvider?: "CBR" | "RAPIRA" | "ARBIPAY" | "TWO_CAN" | "MULTIFLOW" | null;
+  @IsIn(["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW", "DOVERKAPAY"])
+  rubPaymentProvider?:
+    | "CBR"
+    | "RAPIRA"
+    | "ARBIPAY"
+    | "TWO_CAN"
+    | "MULTIFLOW"
+    | "DOVERKAPAY"
+    | null;
   @IsOptional() @IsString() multiflowKycUserId?: string | null;
 
   @IsOptional()

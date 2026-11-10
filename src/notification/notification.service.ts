@@ -20,6 +20,7 @@ import { Markup, Telegraf } from "telegraf";
 import type { InlineKeyboardButton } from "telegraf/types";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { QrImageService } from "src/shared/services/qr-image.service";
+import { SupportChatService } from "src/support-chat/support-chat.service";
 
 @Injectable()
 export class NotificationService {
@@ -30,6 +31,7 @@ export class NotificationService {
     private readonly telegramMessageService: TelegramMessageService,
     private readonly telegramButtonService: TelegramButtonService,
     private readonly supportChatGateway: SupportChatGateway,
+    private readonly supportChatService: SupportChatService,
     private readonly secretCrypto: SecretCryptoService,
     private readonly qrImages: QrImageService,
   ) {}
@@ -161,6 +163,97 @@ export class NotificationService {
             );
       await this.createUserSupportTopic(statusUser, messageAdmin, keyboard);
     }
+  }
+
+  async renderPaymentManualReviewMessage(
+    payment: Payment & {
+      exchange: Exchange | null;
+    },
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: payment.userId },
+      select: { firstName: true, lastName: true },
+    });
+    const callback = this.asObject(payment.callbackPayload);
+    const expectedPayerName =
+      [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
+      "не указано";
+    const payerName =
+      this.firstString(
+        callback,
+        payment.provider === "arbipay"
+          ? ["payer_name", "payer.provider_name", "payer.declared_name"]
+          : ["payer_name", "payer.name"],
+      ) || "не передано";
+    const payerPhone =
+      this.firstString(callback, [
+        "payer_phone",
+        "payer.provider_contact",
+        "payer.declared_phone",
+      ]) || "не передан";
+    const provider = payment.provider === "arbipay" ? "ArbiPay" : "DoverkaPay";
+    const amount = `${payment.fromAmount} ${payment.fromCurrency}`;
+
+    return this.telegramMessageService.renderTemplate(
+      "PAYMENT_MANUAL_REVIEW_REQUIRED",
+      {
+        provider: this.escapeTelegramHtml(provider),
+        paymentId: this.escapeTelegramHtml(payment.externalId),
+        amount: this.escapeTelegramHtml(amount),
+        expectedPayerName: this.escapeTelegramHtml(expectedPayerName),
+        payerName: this.escapeTelegramHtml(payerName),
+        payerPhone: this.escapeTelegramHtml(payerPhone),
+      },
+    );
+  }
+
+  async paymentManualReviewRequired(
+    payment: Payment & {
+      exchange: Exchange | null;
+    },
+  ) {
+    const [message, confirmButton, sendToAdminButton] = await Promise.all([
+      this.renderPaymentManualReviewMessage(payment),
+      this.telegramButtonService.callbackButton(
+        "PAYMENT_MANUAL_REVIEW_CONFIRM",
+        `payrev:confirm:${payment.id}`,
+      ),
+      this.telegramButtonService.callbackButton(
+        "PAYMENT_MANUAL_REVIEW_SEND_TO_ADMIN",
+        `payrev:admin:${payment.id}`,
+      ),
+    ]);
+    const keyboard = [[confirmButton], [sendToAdminButton]];
+    const exchangeRoute = payment.exchange
+      ? await this.getBotExchangeRoute(payment.exchange)
+      : null;
+
+    if (exchangeRoute) {
+      await this.sendBotExchangeTopic(exchangeRoute, message, keyboard);
+      return;
+    }
+
+    await this.supportChatService.sendAdminTopicNotice(
+      payment.userId,
+      message,
+      keyboard,
+    );
+  }
+
+  private asObject(value: unknown): Record<string, unknown> | null {
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  }
+
+  private firstString(object: Record<string, unknown> | null, paths: string[]) {
+    for (const path of paths) {
+      const value = path.split(".").reduce<unknown>((current, key) => {
+        return this.asObject(current)?.[key];
+      }, object);
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+    return undefined;
   }
 
   private escapeTelegramHtml(value: string) {

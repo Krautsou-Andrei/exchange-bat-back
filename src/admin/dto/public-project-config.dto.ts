@@ -108,20 +108,20 @@ export class PublicProjectConfigResponseDto {
 
   @ApiProperty({
     example: "CBR",
-    enum: ["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW"],
+    enum: ["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW", "DOVERKAPAY"],
   })
   rubPaymentProvider!: string;
 
   @ApiProperty({
     example: "ARBIPAY",
-    enum: ["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW"],
+    enum: ["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW", "DOVERKAPAY"],
     description: "Провайдер QR, созданного администратором.",
   })
   adminQrPaymentProvider!: string;
 
   @ApiProperty({
-    example: "MULTIFLOW",
-    enum: ["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW"],
+    example: "DOVERKAPAY",
+    enum: ["CBR", "RAPIRA", "ARBIPAY", "TWO_CAN", "MULTIFLOW", "DOVERKAPAY"],
     description: "Провайдер QR менеджера, продавца и пользователя Mini App.",
   })
   staffQrPaymentProvider!: string;

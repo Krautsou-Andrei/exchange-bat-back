@@ -958,6 +958,7 @@ export class TelegramRateControlService {
     if (source === "ARBIPAY") return "ARBIPAY / SBP RUB";
     if (source === "TWO_CAN") return "2can / SBP RUB";
     if (source === "MULTIFLOW") return "MultiFlow / SBP RUB";
+    if (source === "DOVERKAPAY") return "DoverkaPay / SBP RUB";
     return source === "RAPIRA" ? "Rapira / NSPK" : "ЦБ / SBP";
   }
 

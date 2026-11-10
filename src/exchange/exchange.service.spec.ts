@@ -5,6 +5,122 @@ jest.mock("uuid", () => ({ v4: () => "test-uuid" }));
 import { ExchangeService } from "./exchange.service";
 
 describe("ExchangeService external payment status reconciliation", () => {
+  it("holds an ArbiPay PAID callback until payer identity is confirmed", async () => {
+    const payment = {
+      id: "payment-id",
+      externalId: "order-id",
+      paymentId: "provider-id",
+      providerPaymentId: "provider-id",
+      provider: "arbipay",
+      userId: "user-id",
+      exchangeId: "exchange-id",
+      statusPayment: STATUS_EXCHANGE.WAIT_BANK,
+      exchange: { id: "exchange-id" },
+    };
+    const updatedPayment = {
+      ...payment,
+      statusPayment: STATUS_EXCHANGE.HOLD,
+      callbackPayload: { payment_status: "SUCCESS" },
+      exchange: payment.exchange,
+    };
+    const prisma = {
+      payment: {
+        findFirst: jest.fn().mockResolvedValue(payment),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(updatedPayment),
+      },
+      exchange: {
+        update: jest.fn().mockResolvedValue({
+          ...payment.exchange,
+          statusExchange: STATUS_EXCHANGE.HOLD,
+        }),
+      },
+    };
+    const notification = {
+      paymentManualReviewRequired: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new ExchangeService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      notification as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.handlePaymentCallback({
+        metadata: { order_id: "order-id" },
+        payment_status: "SUCCESS",
+        payer: { provider_name: "Ivan Petrov" },
+      }),
+    ).resolves.toMatchObject({
+      manualReview: true,
+      status: STATUS_EXCHANGE.HOLD,
+    });
+
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ statusPayment: STATUS_EXCHANGE.HOLD }),
+      }),
+    );
+    expect(notification.paymentManualReviewRequired).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks a held provider payment as paid only after explicit confirmation", async () => {
+    const payment = {
+      id: "payment-id",
+      externalId: "order-id",
+      provider: "doverkapay",
+      userId: "user-id",
+      exchangeId: "exchange-id",
+      statusPayment: STATUS_EXCHANGE.HOLD,
+      exchange: { id: "exchange-id" },
+    };
+    const updatedPayment = {
+      ...payment,
+      statusPayment: STATUS_EXCHANGE.OK,
+    };
+    const prisma = {
+      payment: {
+        findUnique: jest.fn().mockResolvedValue(payment),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(updatedPayment),
+      },
+      exchange: {
+        update: jest.fn().mockResolvedValue({
+          ...payment.exchange,
+          statusExchange: STATUS_EXCHANGE.OK,
+        }),
+      },
+      externalPaymentInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const notification = { updatePaymentByStatus: jest.fn() };
+    const service = new ExchangeService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      notification as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await service.confirmManualProviderPayment(payment.id);
+
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { statusPayment: STATUS_EXCHANGE.OK },
+      }),
+    );
+    expect(notification.updatePaymentByStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      STATUS_EXCHANGE.OK,
+      { userIds: [payment.userId] },
+    );
+  });
+
   it("rejects a 2can QR without the payer phone before calling the provider", async () => {
     const rubPaymentProvider = {
       getCallbackUrl: jest

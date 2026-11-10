@@ -42,9 +42,10 @@ type SupportWorkingHoursConfig = {
 
 @Injectable()
 export class SupportChatService {
-  private workingHoursCache:
-    | { expiresAt: number; value: SupportWorkingHoursConfig }
-    | null = null;
+  private workingHoursCache: {
+    expiresAt: number;
+    value: SupportWorkingHoursConfig;
+  } | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -292,7 +293,11 @@ export class SupportChatService {
     return message;
   }
 
-  async sendAdminTopicNotice(userId: string, text: string) {
+  async sendAdminTopicNotice(
+    userId: string,
+    text: string,
+    keyboard?: InlineKeyboardButton[][],
+  ) {
     const user = await this.assertUser(userId);
 
     if (!user.telegramId) {
@@ -304,6 +309,7 @@ export class SupportChatService {
       user,
       topic,
       text,
+      keyboard,
     );
 
     return { sentMessage, topic: freshTopic };

@@ -10,6 +10,22 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     textZh?: string;
   }
 > = {
+  PAYMENT_MANUAL_REVIEW_REQUIRED: {
+    label: "Платёж: ручная проверка ФИО плательщика",
+    text: "<b>Требуется проверка платежа</b>\n\nПровайдер: <b>{{provider}}</b>\nПлатёж: <code>{{paymentId}}</code>\nСумма: <b>{{amount}}</b>\nФИО, для которого создан QR: <b>{{expectedPayerName}}</b>\nФИО плательщика: <b>{{payerName}}</b>\nТелефон плательщика: <b>{{payerPhone}}</b>\n\nПроверьте, что ФИО, для которого создан QR, совпадает с ФИО плательщика. Самостоятельно подтверждая платёж, вы берёте ответственность на себя.",
+  },
+  PAYMENT_MANUAL_REVIEW_SENT_TO_ADMIN: {
+    label: "Платёж: отправлен администратору на проверку",
+    text: "Платёж отправлен администратору для проверки ФИО.",
+  },
+  PAYMENT_MANUAL_REVIEW_CONFIRMED: {
+    label: "Платёж: подтверждён после ручной проверки",
+    text: "Платёж подтверждён.",
+  },
+  PAYMENT_MANUAL_REVIEW_REFUND_REQUESTED: {
+    label: "Платёж: возврат запрошен",
+    text: "Возврат платежа запрошен у провайдера. Итоговый статус будет обновлён после callback.",
+  },
   OFFLINE_CASH_ADMIN_WELCOME: {
     label: "Офлайн-касса: приветствие администратора",
     text: "<b>Управление офлайн-кассами</b>\nВыберите действие в меню.",

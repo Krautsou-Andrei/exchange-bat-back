@@ -594,6 +594,10 @@ export class TelegramButtonService {
         button("admin", "MULTIFLOW", "Админ: MultiFlow"),
         button("staff", "MULTIFLOW", "Сотрудники: MultiFlow"),
       ],
+      [
+        button("admin", "DOVERKAPAY", "Админ: DoverkaPay"),
+        button("staff", "DOVERKAPAY", "Сотрудники: DoverkaPay"),
+      ],
     ];
   }
 

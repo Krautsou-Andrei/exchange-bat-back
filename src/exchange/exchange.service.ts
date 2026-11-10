@@ -410,8 +410,10 @@ export class ExchangeService {
     const payload = this.getPaymentCallbackPayload(body);
     const order =
       this.getObject(body, "order") || this.getObject(payload, "order");
+    const metadata =
+      this.getObject(body, "metadata") || this.getObject(payload, "metadata");
     const lookupId = this.firstStringFromSources(
-      [payload, order],
+      [payload, order, metadata],
       [
         "id_order",
         "idOrder",
@@ -425,6 +427,8 @@ export class ExchangeService {
         "external_payment_id",
         "transaction_id",
         "transactionId",
+        "order_transaction_id",
+        "orderTransactionId",
         "uid",
         "tracking_id",
         "trackingId",
@@ -473,6 +477,53 @@ export class ExchangeService {
 
     if (!payment) {
       throw new BadRequestException("Payment was not found");
+    }
+
+    if (
+      status === STATUS_EXCHANGE.OK &&
+      this.requiresPayerIdentityReview(payment.provider)
+    ) {
+      return this.moveProviderPaymentToManualReview(
+        payment,
+        body,
+        this.firstStringFromSources(
+          [order, payload],
+          [
+            "id_order_glob",
+            "providerPaymentId",
+            "payment_id",
+            "paymentId",
+            "transaction_id",
+            "transactionId",
+            "uid",
+            "id",
+          ],
+        ),
+      );
+    }
+    // A DoverkaPay refund can emit an intermediate PENDING callback. It is not
+    // a new payment attempt and must not release the manual-review hold.
+    if (
+      payment.statusPayment === STATUS_EXCHANGE.HOLD &&
+      this.requiresPayerIdentityReview(payment.provider) &&
+      status === STATUS_EXCHANGE.WAIT_BANK
+    ) {
+      await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: {
+          callbackPayload: this.toJsonInput(
+            this.mergeManualCallbackPayload(payment.callbackPayload, body),
+          ),
+        },
+      });
+      return {
+        success: true,
+        duplicate: true,
+        manualReview: true,
+        status: STATUS_EXCHANGE.HOLD,
+        paymentId: payment.id,
+        exchangeId: payment.exchangeId,
+      };
     }
 
     const isMultiflow = payment.provider === PAYMENT_PROVIDERS.RUB_MULTIFLOW;
@@ -636,6 +687,198 @@ export class ExchangeService {
       paymentId: updatedPayment.id,
       exchangeId: updatedPayment.exchangeId,
     };
+  }
+
+  /**
+   * ArbiPay and DoverkaPay expose the payer identity only after payment. Keep
+   * the payment on hold until a human has compared it with the QR recipient.
+   */
+  private requiresPayerIdentityReview(provider?: string | null) {
+    return (
+      provider === PAYMENT_PROVIDERS.RUB_ARBIPAY ||
+      provider === PAYMENT_PROVIDERS.RUB_DOVERKAPAY
+    );
+  }
+
+  async moveProviderPaymentToManualReview(
+    payment: {
+      id: string;
+      userId: string;
+      exchangeId: string;
+      paymentId: string | null;
+      providerPaymentId: string | null;
+      statusPayment: STATUS_EXCHANGE;
+      exchange: any;
+    },
+    callbackPayload: PaymentCallbackBody | Record<string, unknown>,
+    providerPaymentId?: string,
+  ) {
+    const update = await this.prisma.payment.updateMany({
+      where: {
+        id: payment.id,
+        statusPayment: {
+          in: [STATUS_EXCHANGE.IN_PROGRESS, STATUS_EXCHANGE.WAIT_BANK],
+        },
+      },
+      data: {
+        statusPayment: STATUS_EXCHANGE.HOLD,
+        callbackPayload: this.toJsonInput(callbackPayload),
+        ...(providerPaymentId
+          ? { paymentId: providerPaymentId, providerPaymentId }
+          : {}),
+      },
+    });
+
+    if (update.count === 0) {
+      const duplicate = await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: {
+          callbackPayload: this.toJsonInput(
+            this.mergeManualCallbackPayload(
+              (payment as { callbackPayload?: unknown }).callbackPayload,
+              callbackPayload,
+            ),
+          ),
+          ...(providerPaymentId
+            ? { paymentId: providerPaymentId, providerPaymentId }
+            : {}),
+        },
+      });
+      return {
+        success: true,
+        duplicate: true,
+        manualReview: duplicate.statusPayment === STATUS_EXCHANGE.HOLD,
+        status: duplicate.statusPayment,
+        paymentId: duplicate.id,
+        exchangeId: duplicate.exchangeId,
+      };
+    }
+
+    const updatedPayment = await this.prisma.payment.findUniqueOrThrow({
+      where: { id: payment.id },
+      include: { exchange: true },
+    });
+    const updatedExchange = updatedPayment.exchange
+      ? await this.prisma.exchange.update({
+          where: { id: updatedPayment.exchange.id },
+          data: { statusExchange: STATUS_EXCHANGE.HOLD },
+        })
+      : null;
+
+    await this.notification
+      .paymentManualReviewRequired({
+        ...updatedPayment,
+        exchange: updatedExchange || updatedPayment.exchange,
+      })
+      .catch((error) => {
+        // A provider callback must be acknowledged even when Telegram is
+        // temporarily unavailable; the payment remains visible in HOLD.
+        console.error("[payment-manual-review] notification failed", {
+          paymentId: updatedPayment.id,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      });
+
+    return {
+      success: true,
+      manualReview: true,
+      status: STATUS_EXCHANGE.HOLD,
+      paymentId: updatedPayment.id,
+      exchangeId: updatedPayment.exchangeId,
+    };
+  }
+
+  private mergeManualCallbackPayload(
+    previous: unknown,
+    callback: PaymentCallbackBody | Record<string, unknown>,
+  ) {
+    const previousObject =
+      previous && typeof previous === "object" && !Array.isArray(previous)
+        ? (previous as Record<string, unknown>)
+        : {};
+    return {
+      ...previousObject,
+      latestCallback: callback,
+    };
+  }
+
+  async confirmManualProviderPayment(paymentId: string) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { exchange: true },
+    });
+    if (!payment || !this.requiresPayerIdentityReview(payment.provider)) {
+      throw new NotFoundException(
+        "Payment awaiting manual review was not found",
+      );
+    }
+    if (payment.statusPayment !== STATUS_EXCHANGE.HOLD) {
+      throw new BadRequestException("Payment is not awaiting manual review");
+    }
+
+    const update = await this.prisma.payment.updateMany({
+      where: { id: payment.id, statusPayment: STATUS_EXCHANGE.HOLD },
+      data: { statusPayment: STATUS_EXCHANGE.OK },
+    });
+    if (update.count === 0) {
+      throw new BadRequestException("Payment status was changed concurrently");
+    }
+
+    const updatedPayment = await this.prisma.payment.findUniqueOrThrow({
+      where: { id: payment.id },
+    });
+    const updatedExchange = payment.exchange
+      ? await this.prisma.exchange.update({
+          where: { id: payment.exchange.id },
+          data: { statusExchange: STATUS_EXCHANGE.OK },
+        })
+      : null;
+    await this.notification.updatePaymentByStatus(
+      { ...updatedPayment, exchange: updatedExchange || payment.exchange },
+      STATUS_EXCHANGE.OK,
+      { userIds: [updatedPayment.userId] },
+    );
+    await this.syncExternalPaymentStatus(updatedPayment.id, STATUS_EXCHANGE.OK);
+    return updatedPayment;
+  }
+
+  async requestDoverkaPayRefund(paymentId: string) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+    });
+    if (
+      !payment ||
+      payment.provider !== PAYMENT_PROVIDERS.RUB_DOVERKAPAY ||
+      payment.statusPayment !== STATUS_EXCHANGE.HOLD
+    ) {
+      throw new BadRequestException(
+        "Only a DoverkaPay payment awaiting manual review can be refunded",
+      );
+    }
+    const payload =
+      payment.callbackPayload &&
+      typeof payment.callbackPayload === "object" &&
+      !Array.isArray(payment.callbackPayload)
+        ? (payment.callbackPayload as Record<string, unknown>)
+        : null;
+    const priorPayload = this.getObject(payload || {}, "refund");
+    if (priorPayload) {
+      return { alreadyRequested: true, response: priorPayload };
+    }
+    const response = await this.rubPaymentProvider.createDoverkaPayRefund(
+      payment.externalId,
+    );
+    await this.prisma.payment.update({
+      where: { id: payment.id },
+      data: {
+        callbackPayload: this.toJsonInput({
+          callback: payment.callbackPayload,
+          refund: response,
+          refundRequestedAt: new Date().toISOString(),
+        }),
+      },
+    });
+    return { alreadyRequested: false, response };
   }
 
   /**
@@ -953,7 +1196,8 @@ export class ExchangeService {
       (payment.provider !== PAYMENT_PROVIDERS.RUB_NSPK &&
         payment.provider !== PAYMENT_PROVIDERS.RUB_ARBIPAY &&
         payment.provider !== PAYMENT_PROVIDERS.RUB_2CAN &&
-        payment.provider !== PAYMENT_PROVIDERS.RUB_MULTIFLOW)
+        payment.provider !== PAYMENT_PROVIDERS.RUB_MULTIFLOW &&
+        payment.provider !== PAYMENT_PROVIDERS.RUB_DOVERKAPAY)
     ) {
       return payment?.statusPayment || null;
     }
@@ -979,15 +1223,31 @@ export class ExchangeService {
                 payment.providerPaymentId || payment.paymentId || "",
                 this.getMultiflowPaymentTestMode(payment.providerPayload),
               )
-            : await this.rubPaymentProvider.getNspkPaymentStatus(
-                payment.externalId,
-              );
+            : payment.provider === PAYMENT_PROVIDERS.RUB_DOVERKAPAY
+              ? await this.rubPaymentProvider.getDoverkaPayPaymentStatus(
+                  payment.externalId,
+                )
+              : await this.rubPaymentProvider.getNspkPaymentStatus(
+                  payment.externalId,
+                );
     const status =
       payment.provider === PAYMENT_PROVIDERS.RUB_ARBIPAY ||
       payment.provider === PAYMENT_PROVIDERS.RUB_2CAN ||
-      payment.provider === PAYMENT_PROVIDERS.RUB_MULTIFLOW
+      payment.provider === PAYMENT_PROVIDERS.RUB_MULTIFLOW ||
+      payment.provider === PAYMENT_PROVIDERS.RUB_DOVERKAPAY
         ? this.mapArbipayPaymentStatus(providerStatus)
         : this.mapNspkPaymentStatus(providerStatus);
+    if (
+      status === STATUS_EXCHANGE.OK &&
+      this.requiresPayerIdentityReview(payment.provider)
+    ) {
+      const review = await this.moveProviderPaymentToManualReview(
+        payment,
+        providerStatus?.raw || {},
+        providerStatus?.id || providerStatus?.providerPaymentId || undefined,
+      );
+      return review.status;
+    }
     const providerPaymentId =
       providerStatus?.id ||
       providerStatus?.providerPaymentId ||
@@ -1638,7 +1898,9 @@ export class ExchangeService {
             ? PAYMENT_PROVIDERS.RUB_2CAN
             : provider === "MULTIFLOW"
               ? PAYMENT_PROVIDERS.RUB_MULTIFLOW
-              : PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
+              : provider === "DOVERKAPAY"
+                ? PAYMENT_PROVIDERS.RUB_DOVERKAPAY
+                : PAYMENT_PROVIDERS.RUB_SBP_BUSINESS;
 
     let providerPayment: Awaited<
       ReturnType<RubPaymentProviderService["createPayment"]>
@@ -1665,6 +1927,9 @@ export class ExchangeService {
               source,
             })
           : undefined;
+
+      // DoverkaPay KYC is deliberately disabled. EX88's own verification,
+      // when required by the caller, is completed before this provider call.
 
       const useDedicatedQrIdentity =
         provider === "TWO_CAN" &&

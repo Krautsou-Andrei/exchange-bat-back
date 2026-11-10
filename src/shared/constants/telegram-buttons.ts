@@ -16,6 +16,21 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     url: string;
   }
 > = {
+  PAYMENT_MANUAL_REVIEW_CONFIRM: {
+    label: "Платёж: подтвердить после проверки ФИО",
+    text: "Подтвердить платёж",
+    url: "",
+  },
+  PAYMENT_MANUAL_REVIEW_SEND_TO_ADMIN: {
+    label: "Платёж: отправить администратору для проверки",
+    text: "Отправить админу для проверки",
+    url: "",
+  },
+  PAYMENT_MANUAL_REVIEW_CANCEL: {
+    label: "Платёж: отменить и вернуть",
+    text: "Отменить платёж",
+    url: "",
+  },
   OFFLINE_CASH_ADMIN_ADD_CASHIER: {
     label: "Офлайн-касса: добавить кассира",
     text: "Добавить кассира",

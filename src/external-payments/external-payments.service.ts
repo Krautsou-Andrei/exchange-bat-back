@@ -82,13 +82,22 @@ export class ExternalPaymentsService {
   async updateRubPaymentRateSource(source: ExternalRubPaymentRateSource) {
     const normalized = this.normalizeRubPaymentProvider(source);
     const rateSource =
-      normalized === "ARBIPAY" || normalized === "TWO_CAN" || normalized === "MULTIFLOW"
+      normalized === "ARBIPAY" ||
+      normalized === "TWO_CAN" ||
+      normalized === "MULTIFLOW"
         ? "RAPIRA"
-        : normalized;
+        : normalized === "DOVERKAPAY"
+          ? "CBR"
+          : normalized;
 
     // Reject an unavailable ARBIPAY before changing the global setting or
     // active services. Existing providers retain their legacy configuration.
-    if (normalized === "ARBIPAY" || normalized === "TWO_CAN" || normalized === "MULTIFLOW") {
+    if (
+      normalized === "ARBIPAY" ||
+      normalized === "TWO_CAN" ||
+      normalized === "MULTIFLOW" ||
+      normalized === "DOVERKAPAY"
+    ) {
       await this.rubPaymentProvider.validateConfiguration(normalized);
     }
 
@@ -139,7 +148,9 @@ export class ExternalPaymentsService {
           ? this.secretCrypto.encrypt(dto.rubPaymentTerminalKey)
           : null,
         rubPaymentRateSource:
-          provider === "ARBIPAY" || provider === "TWO_CAN" || provider === "MULTIFLOW"
+          provider === "ARBIPAY" ||
+          provider === "TWO_CAN" ||
+          provider === "MULTIFLOW"
             ? "RAPIRA"
             : this.normalizeRubPaymentRateSource(dto.rubPaymentRateSource),
         rubPaymentProvider: provider,
@@ -168,11 +179,15 @@ export class ExternalPaymentsService {
         ...(dto.title !== undefined ? { title: dto.title } : {}),
         ...(dto.type !== undefined ? { type: dto.type } : {}),
         ...(dto.apiKey !== undefined ? { apiKey: dto.apiKey || null } : {}),
-        ...(dto.sellerId !== undefined ? { sellerId: dto.sellerId || null } : {}),
+        ...(dto.sellerId !== undefined
+          ? { sellerId: dto.sellerId || null }
+          : {}),
         ...(dto.paymentMethodId !== undefined
           ? { paymentMethodId: dto.paymentMethodId || null }
           : {}),
-        ...(dto.secret ? { secret: this.secretCrypto.encrypt(dto.secret)! } : {}),
+        ...(dto.secret
+          ? { secret: this.secretCrypto.encrypt(dto.secret)! }
+          : {}),
         ...(dto.allowedIps !== undefined ? { allowedIps: dto.allowedIps } : {}),
         ...(dto.rubPaymentApiUrl !== undefined
           ? { rubPaymentApiUrl: dto.rubPaymentApiUrl || null }
@@ -200,11 +215,13 @@ export class ExternalPaymentsService {
               rubPaymentRateSource:
                 this.normalizeRubPaymentProvider(
                   dto.rubPaymentProvider || dto.rubPaymentRateSource,
-                ) ===
-                "ARBIPAY" ||
+                ) === "ARBIPAY" ||
                 this.normalizeRubPaymentProvider(
                   dto.rubPaymentProvider || dto.rubPaymentRateSource,
-                ) === "TWO_CAN" || this.normalizeRubPaymentProvider(dto.rubPaymentProvider || dto.rubPaymentRateSource) === "MULTIFLOW"
+                ) === "TWO_CAN" ||
+                this.normalizeRubPaymentProvider(
+                  dto.rubPaymentProvider || dto.rubPaymentRateSource,
+                ) === "MULTIFLOW"
                   ? "RAPIRA"
                   : this.normalizeRubPaymentRateSource(
                       dto.rubPaymentRateSource,
@@ -306,7 +323,9 @@ export class ExternalPaymentsService {
         ...(dto.serviceId !== undefined ? { serviceId: dto.serviceId } : {}),
         ...(dto.title !== undefined ? { title: dto.title } : {}),
         ...(dto.apiKey !== undefined ? { apiKey: dto.apiKey } : {}),
-        ...(dto.secret ? { secret: this.secretCrypto.encrypt(dto.secret)! } : {}),
+        ...(dto.secret
+          ? { secret: this.secretCrypto.encrypt(dto.secret)! }
+          : {}),
         ...(dto.allowedIps !== undefined ? { allowedIps: dto.allowedIps } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
@@ -361,20 +380,20 @@ export class ExternalPaymentsService {
           "ID заявки EX88": row.id,
           "Дата создания": row.createdAt,
           "Дата обновления": row.updatedAt,
-          "Сервис": row.serviceTitle,
+          Сервис: row.serviceTitle,
           "Тип сервиса": row.serviceType,
-          "Партнёр": row.partnerTitle,
+          Партнёр: row.partnerTitle,
           "API key партнёра": row.partnerApiKey,
           "ID заявки партнёра": row.partnerInvoiceId,
           "External ID партнёра": row.partnerExternalId,
           "Provider payment ID": row.providerPaymentId,
-          "Сумма": row.amount,
-          "Валюта": row.currency,
-          "Статус": row.status,
-          "Описание": row.description,
+          Сумма: row.amount,
+          Валюта: row.currency,
+          Статус: row.status,
+          Описание: row.description,
           "Payment URL": row.paymentUrl,
           "QR URL": row.qrUrl,
-          "Ошибка": row.lastStatusSendError,
+          Ошибка: row.lastStatusSendError,
         };
       }),
     );
@@ -455,7 +474,10 @@ export class ExternalPaymentsService {
 
     const invoiceId = this.requiredString(body.invoice_id, "invoice_id");
     const amountText = this.requiredString(body.amount, "amount");
-    const currency = this.requiredString(body.currency, "currency").toUpperCase();
+    const currency = this.requiredString(
+      body.currency,
+      "currency",
+    ).toUpperCase();
     const amount = Number(amountText.replace(",", "."));
 
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -501,23 +523,29 @@ export class ExternalPaymentsService {
         service.rubPaymentProvider || service.rubPaymentRateSource,
       );
       const rateSource =
-        provider === "ARBIPAY" || provider === "TWO_CAN" || provider === "MULTIFLOW"
+        provider === "ARBIPAY" ||
+        provider === "TWO_CAN" ||
+        provider === "MULTIFLOW"
           ? "RAPIRA"
           : this.normalizeRubPaymentRateSource(service.rubPaymentRateSource);
-      const payment = await this.exchangeService.createExternalRubQrPayment({
-        userId: user.id,
-        externalId: this.buildExternalOrderId(service.id, invoiceId),
-        amount,
-        description:
-          this.optionalString(body.description) || `Digiseller invoice ${invoiceId}`,
-      }, {
-        rubPaymentRateSource: rateSource,
-        rubPaymentProvider: provider,
-        externalPaymentServiceId: service.id,
-        externalPaymentCostPercent: service.rubPaymentCostPercent,
-        multiflowKycUserId: service.multiflowKycUserId,
-        externalPaymentMarginPercent: service.rubPaymentMarginPercent,
-      });
+      const payment = await this.exchangeService.createExternalRubQrPayment(
+        {
+          userId: user.id,
+          externalId: this.buildExternalOrderId(service.id, invoiceId),
+          amount,
+          description:
+            this.optionalString(body.description) ||
+            `Digiseller invoice ${invoiceId}`,
+        },
+        {
+          rubPaymentRateSource: rateSource,
+          rubPaymentProvider: provider,
+          externalPaymentServiceId: service.id,
+          externalPaymentCostPercent: service.rubPaymentCostPercent,
+          multiflowKycUserId: service.multiflowKycUserId,
+          externalPaymentMarginPercent: service.rubPaymentMarginPercent,
+        },
+      );
       const paymentData = payment.data as any;
 
       await this.prisma.externalPaymentInvoice.update({
@@ -578,8 +606,12 @@ export class ExternalPaymentsService {
     if (!invoice) {
       return this.buildDigisellerStatusResponse(secret, {
         invoice_id: invoiceId,
-        amount: this.formatAmount(Number(this.optionalString(query.amount) || 0)),
-        currency: (this.optionalString(query.currency) || CURRENCIES.RUB).toUpperCase(),
+        amount: this.formatAmount(
+          Number(this.optionalString(query.amount) || 0),
+        ),
+        currency: (
+          this.optionalString(query.currency) || CURRENCIES.RUB
+        ).toUpperCase(),
         status: "error",
         error: "Payment was not found",
       });
@@ -657,7 +689,10 @@ export class ExternalPaymentsService {
 
     const invoiceId = this.requiredString(payload.invoice_id, "invoice_id");
     const amountText = this.requiredString(payload.amount, "amount");
-    const currency = this.requiredString(payload.currency, "currency").toUpperCase();
+    const currency = this.requiredString(
+      payload.currency,
+      "currency",
+    ).toUpperCase();
     const amount = Number(amountText.replace(",", "."));
 
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -677,8 +712,11 @@ export class ExternalPaymentsService {
             email: this.optionalString(payload.email),
             lang: this.optionalString(payload.lang),
             digisellerPaymentId:
-              this.optionalString(payload.payment_id) || service.paymentMethodId,
-            returnUrl: this.getSafeHttpUrl(this.optionalString(payload.return_url)),
+              this.optionalString(payload.payment_id) ||
+              service.paymentMethodId,
+            returnUrl: this.getSafeHttpUrl(
+              this.optionalString(payload.return_url),
+            ),
             rawInitPayload: this.toJson(payload),
           },
         })
@@ -692,12 +730,19 @@ export class ExternalPaymentsService {
             email: this.optionalString(payload.email),
             lang: this.optionalString(payload.lang),
             digisellerPaymentId:
-              this.optionalString(payload.payment_id) || service.paymentMethodId,
-            returnUrl: this.getSafeHttpUrl(this.optionalString(payload.return_url)),
+              this.optionalString(payload.payment_id) ||
+              service.paymentMethodId,
+            returnUrl: this.getSafeHttpUrl(
+              this.optionalString(payload.return_url),
+            ),
             rawInitPayload: this.toJson(payload),
           },
         });
-    const token = this.buildStandaloneToken(secret, invoice.id, invoice.invoiceId);
+    const token = this.buildStandaloneToken(
+      secret,
+      invoice.id,
+      invoice.invoiceId,
+    );
 
     return {
       invoice: {
@@ -769,7 +814,8 @@ export class ExternalPaymentsService {
         providerPaymentId:
           this.optionalString(payload.providerPaymentId) ||
           invoice.providerPaymentId,
-        paymentUrl: this.optionalString(payload.paymentUrl) || invoice.paymentUrl,
+        paymentUrl:
+          this.optionalString(payload.paymentUrl) || invoice.paymentUrl,
         qrUrl: this.optionalString(payload.qrUrl) || invoice.qrUrl,
         providerStatus: providerStatus || invoice.providerStatus,
         providerPayload: this.toJson(payload.providerPayload || payload),
@@ -864,7 +910,8 @@ export class ExternalPaymentsService {
       "id",
     ]);
     const status =
-      this.toExternalPaymentStatusFromProvider(providerStatus) || invoice.status;
+      this.toExternalPaymentStatusFromProvider(providerStatus) ||
+      invoice.status;
     const updated = await this.prisma.externalPaymentInvoice.update({
       where: { id: invoice.id },
       data: {
@@ -1058,7 +1105,9 @@ export class ExternalPaymentsService {
             description: this.optionalString(body.description),
             email: this.optionalString(body.email),
             lang: this.optionalString(body.lang),
-            returnUrl: this.getSafeHttpUrl(this.optionalString(body.return_url)),
+            returnUrl: this.getSafeHttpUrl(
+              this.optionalString(body.return_url),
+            ),
             rawInitPayload: this.toJson({
               body,
               auth: {
@@ -1084,7 +1133,9 @@ export class ExternalPaymentsService {
             description: this.optionalString(body.description),
             email: this.optionalString(body.email),
             lang: this.optionalString(body.lang),
-            returnUrl: this.getSafeHttpUrl(this.optionalString(body.return_url)),
+            returnUrl: this.getSafeHttpUrl(
+              this.optionalString(body.return_url),
+            ),
             rawInitPayload: this.toJson({
               body,
               auth: {
@@ -1099,7 +1150,11 @@ export class ExternalPaymentsService {
             }),
           },
         });
-    const token = this.buildStandaloneToken(secret, invoice.id, invoice.invoiceId);
+    const token = this.buildStandaloneToken(
+      secret,
+      invoice.id,
+      invoice.invoiceId,
+    );
 
     return {
       invoice: {
@@ -1178,7 +1233,8 @@ export class ExternalPaymentsService {
         providerPaymentId:
           this.optionalString(payload.providerPaymentId) ||
           invoice.providerPaymentId,
-        paymentUrl: this.optionalString(payload.paymentUrl) || invoice.paymentUrl,
+        paymentUrl:
+          this.optionalString(payload.paymentUrl) || invoice.paymentUrl,
         qrUrl: this.optionalString(payload.qrUrl) || invoice.qrUrl,
         providerStatus: providerStatus || invoice.providerStatus,
         providerPayload: this.toJson(payload.providerPayload || payload),
@@ -1206,7 +1262,9 @@ export class ExternalPaymentsService {
     if (!invoice || invoice.service.type !== "API") {
       throw new NotFoundException("External payment invoice was not found");
     }
-    const secret = this.secretCrypto.decrypt(invoice.partner?.secret || invoice.service.secret)!;
+    const secret = this.secretCrypto.decrypt(
+      invoice.partner?.secret || invoice.service.secret,
+    )!;
     this.assertStandaloneToken(
       secret,
       invoice.id,
@@ -1255,7 +1313,9 @@ export class ExternalPaymentsService {
       service.rubPaymentProvider || service.rubPaymentRateSource,
     );
     const rateSource =
-      provider === "ARBIPAY" || provider === "TWO_CAN" || provider === "MULTIFLOW"
+      provider === "ARBIPAY" ||
+      provider === "TWO_CAN" ||
+      provider === "MULTIFLOW"
         ? "RAPIRA"
         : this.normalizeRubPaymentRateSource(service.rubPaymentRateSource);
     const payment = await this.exchangeService.createExternalRubQrPayment(
@@ -1408,7 +1468,8 @@ export class ExternalPaymentsService {
       "id",
     ]);
     const status =
-      this.toExternalPaymentStatusFromProvider(providerStatus) || invoice.status;
+      this.toExternalPaymentStatusFromProvider(providerStatus) ||
+      invoice.status;
     const updated = await this.prisma.externalPaymentInvoice.update({
       where: { id: invoice.id },
       data: {
@@ -1436,7 +1497,9 @@ export class ExternalPaymentsService {
     }
 
     const payment = invoice.paymentId
-      ? await this.prisma.payment.findUnique({ where: { id: invoice.paymentId } })
+      ? await this.prisma.payment.findUnique({
+          where: { id: invoice.paymentId },
+        })
       : null;
     const hasQr = Boolean(this.getPaymentQrValue(payment, invoice.qrUrl));
     const qrImageUrl = `/api/external-payments/digiseller/${encodeURIComponent(
@@ -1570,7 +1633,10 @@ export class ExternalPaymentsService {
     };
   }
 
-  private async getActiveDigisellerService(serviceId: string, request: Request) {
+  private async getActiveDigisellerService(
+    serviceId: string,
+    request: Request,
+  ) {
     const service = await this.prisma.externalPaymentService.findUnique({
       where: { id: serviceId },
     });
@@ -1672,7 +1738,11 @@ export class ExternalPaymentsService {
     invoiceId: string,
     token: string | null,
   ) {
-    const expected = this.buildStandaloneToken(secret, invoiceRecordId, invoiceId);
+    const expected = this.buildStandaloneToken(
+      secret,
+      invoiceRecordId,
+      invoiceId,
+    );
 
     if (!token || token.length !== expected.length || token !== expected) {
       throw new ForbiddenException("Invalid standalone payment token");
@@ -1695,9 +1765,10 @@ export class ExternalPaymentsService {
     }
 
     try {
-      const paymentStatus = await this.exchangeService.refreshExternalPaymentStatus(
-        invoice.paymentId,
-      );
+      const paymentStatus =
+        await this.exchangeService.refreshExternalPaymentStatus(
+          invoice.paymentId,
+        );
       const status = this.toExternalPaymentStatus(paymentStatus);
 
       if (!status || status === invoice.status) {
@@ -1801,7 +1872,10 @@ export class ExternalPaymentsService {
     serviceId: string,
     invoiceRecordId: string,
   ) {
-    return response.redirect(302, this.getPaymentPageUrl(serviceId, invoiceRecordId));
+    return response.redirect(
+      302,
+      this.getPaymentPageUrl(serviceId, invoiceRecordId),
+    );
   }
 
   private isDigisellerTestRequest(payload: Record<string, unknown>) {
@@ -1858,9 +1932,7 @@ export class ExternalPaymentsService {
 
   private maskService<
     T extends { secret?: string | null; id: string; type?: string | null },
-  >(
-    service: T,
-  ) {
+  >(service: T) {
     const publicApiUrl = this.getPublicApiUrl();
     const isApiService = service.type === "API";
 
@@ -1871,10 +1943,12 @@ export class ExternalPaymentsService {
       rubPaymentApiKeyAuth: null,
       rubPaymentTerminalKey: null,
       hasRubPaymentApiKeyAuth: Boolean(
-        (service as { rubPaymentApiKeyAuth?: string | null }).rubPaymentApiKeyAuth,
+        (service as { rubPaymentApiKeyAuth?: string | null })
+          .rubPaymentApiKeyAuth,
       ),
       hasRubPaymentTerminalKey: Boolean(
-        (service as { rubPaymentTerminalKey?: string | null }).rubPaymentTerminalKey,
+        (service as { rubPaymentTerminalKey?: string | null })
+          .rubPaymentTerminalKey,
       ),
       paymentUrl: isApiService
         ? `${publicApiUrl}/api/partner/payments`
@@ -1890,17 +1964,21 @@ export class ExternalPaymentsService {
     const normalized = String(value || "").toUpperCase();
     return normalized === "RAPIRA" ||
       normalized === "ARBIPAY" ||
-      normalized === "TWO_CAN" || normalized === "MULTIFLOW"
+      normalized === "TWO_CAN" ||
+      normalized === "MULTIFLOW"
       ? "RAPIRA"
       : "CBR";
   }
 
   private normalizeRubPaymentProvider(value: unknown): RubPaymentProvider {
-    const normalized = String(value || "").trim().toUpperCase();
+    const normalized = String(value || "")
+      .trim()
+      .toUpperCase();
 
     if (normalized === "ARBIPAY") return "ARBIPAY";
     if (normalized === "TWO_CAN" || normalized === "2CAN") return "TWO_CAN";
     if (normalized === "MULTIFLOW") return "MULTIFLOW";
+    if (normalized === "DOVERKAPAY") return "DOVERKAPAY";
     if (normalized === "RAPIRA") return "RAPIRA";
     return "CBR";
   }
@@ -1926,10 +2004,17 @@ export class ExternalPaymentsService {
         ? { invoiceId: { contains: invoiceId, mode: "insensitive" } }
         : {}),
       ...(externalId
-        ? { standaloneExternalId: { contains: externalId, mode: "insensitive" } }
+        ? {
+            standaloneExternalId: { contains: externalId, mode: "insensitive" },
+          }
         : {}),
       ...(providerPaymentId
-        ? { providerPaymentId: { contains: providerPaymentId, mode: "insensitive" } }
+        ? {
+            providerPaymentId: {
+              contains: providerPaymentId,
+              mode: "insensitive",
+            },
+          }
         : {}),
       ...(dateFrom || dateTo
         ? {
@@ -1941,9 +2026,7 @@ export class ExternalPaymentsService {
         : {}),
       ...(serviceType || apiKey
         ? {
-            ...(serviceType
-              ? { service: { is: { type: serviceType } } }
-              : {}),
+            ...(serviceType ? { service: { is: { type: serviceType } } } : {}),
             ...(apiKey
               ? {
                   partner: {
@@ -2366,13 +2449,11 @@ export class ExternalPaymentsService {
   }
 
   private getPaymentQrValue(
-    payment?:
-      | {
-          paymentUrl?: string | null;
-          qrUrl?: string | null;
-          providerPayload?: unknown;
-        }
-      | null,
+    payment?: {
+      paymentUrl?: string | null;
+      qrUrl?: string | null;
+      providerPayload?: unknown;
+    } | null,
     fallbackQrUrl?: string | null,
   ) {
     const directQr = this.optionalString(payment?.qrUrl);
@@ -2429,13 +2510,11 @@ export class ExternalPaymentsService {
   }
 
   private getPaymentQrImageSrc(
-    payment?:
-      | {
-          paymentUrl?: string | null;
-          qrUrl?: string | null;
-          providerPayload?: unknown;
-        }
-      | null,
+    payment?: {
+      paymentUrl?: string | null;
+      qrUrl?: string | null;
+      providerPayload?: unknown;
+    } | null,
     fallbackQrUrl?: string | null,
   ) {
     const qrValue = this.getPaymentQrValue(payment, fallbackQrUrl);
@@ -2463,7 +2542,6 @@ export class ExternalPaymentsService {
       ? (value as Record<string, unknown>)
       : null;
   }
-
 
   private getPublicApiUrl() {
     return (

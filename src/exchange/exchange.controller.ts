@@ -230,6 +230,9 @@ export class ExchangeController {
           ? body.payment_status
           : undefined,
     });
+    console.info(
+      "[arbipay:webhook] full payload\n" + JSON.stringify(body, null, 2),
+    );
     // ARBIPAY documents X-Signature. Accept the common aliases as well because
     // some proxies rename webhook headers while forwarding the request.
     const signature = [
@@ -242,5 +245,19 @@ export class ExchangeController {
       Array.isArray(signature) ? signature[0] : signature,
       req.rawBody?.toString("utf8"),
     );
+  }
+
+  @PublicRoute()
+  @Post("/payment/doverkapay/callback")
+  @ApiOperation({
+    summary: "Принять webhook статуса оплаты DoverkaPay",
+    description:
+      "Публичный endpoint для DoverkaPay. KYC DoverkaPay должен быть выключен на ключе провайдера; статус платежа сопоставляется по order_transaction_id.",
+  })
+  doverkaPayPaymentCallback(@Body() body: Record<string, unknown>) {
+    console.info(
+      "[doverkapay:webhook] full payload\n" + JSON.stringify(body, null, 2),
+    );
+    return this.exchangeService.handlePaymentCallback(body);
   }
 }

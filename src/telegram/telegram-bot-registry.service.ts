@@ -273,6 +273,10 @@ export class TelegramBotRegistryService
       bot.action(/^usdt-exchange:(complete|cancel):(.+)$/, (ctx) =>
         this.qrBot.handleUsdtExchangeAction(config, ctx),
       );
+      bot.action(
+        /^payrev:(confirm|admin|admin-confirm|admin-cancel):(.+)$/,
+        (ctx) => this.qrBot.handleProviderPaymentReviewAction(config, ctx),
+      );
       bot.action("create:edit-from", (ctx) =>
         this.qrBot.editFromAmount(config, ctx),
       );

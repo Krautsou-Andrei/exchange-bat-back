@@ -1947,6 +1947,7 @@ export class AdminService {
     if (normalized === "ARBIPAY") return "ARBIPAY";
     if (normalized === "TWO_CAN" || normalized === "2CAN") return "TWO_CAN";
     if (normalized === "MULTIFLOW") return "MULTIFLOW";
+    if (normalized === "DOVERKAPAY") return "DOVERKAPAY";
     if (normalized === "RAPIRA") return "RAPIRA";
     return "CBR";
   }
