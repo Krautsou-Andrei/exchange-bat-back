@@ -30,13 +30,25 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Платёж: отправлен администратору на проверку",
     text: "Платёж отправлен администратору для проверки ФИО.",
   },
+  PAYMENT_MANUAL_REVIEW_ADMIN_UNAVAILABLE: {
+    label: "Платёж: администратор недоступен в QR-боте",
+    text: "Не удалось отправить запрос администраторам QR-бота. Администратор должен начать диалог с ботом.",
+  },
   PAYMENT_MANUAL_REVIEW_CONFIRMED: {
     label: "Платёж: подтверждён после ручной проверки",
     text: "Платёж подтверждён.",
   },
+  PAYMENT_MANUAL_REVIEW_ADMIN_CONFIRMED_IN_CHAT: {
+    label: "Платёж: администратор подтвердил в чате сделки",
+    text: "Администратор подтвердил платёж <code>{{paymentId}}</code>.",
+  },
   PAYMENT_MANUAL_REVIEW_REFUND_REQUESTED: {
     label: "Платёж: возврат запрошен",
     text: "Возврат платежа запрошен у провайдера. Итоговый статус будет обновлён после callback.",
+  },
+  PAYMENT_MANUAL_REVIEW_ADMIN_REFUND_REQUESTED_IN_CHAT: {
+    label: "Платёж: администратор запросил возврат в чате сделки",
+    text: "Администратор отменил платёж <code>{{paymentId}}</code>. Возврат запрошен у провайдера; итоговый статус будет обновлён после callback.",
   },
   OFFLINE_CASH_ADMIN_WELCOME: {
     label: "Офлайн-касса: приветствие администратора",

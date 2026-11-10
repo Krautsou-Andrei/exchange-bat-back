@@ -528,6 +528,13 @@ export class TelegramQrBotService {
         return;
       }
       await this.exchange.confirmManualProviderPayment(payment.id);
+      if (action === "admin-confirm") {
+        await this.sendManualReviewDecisionToExchange(
+          ctx,
+          payment,
+          "PAYMENT_MANUAL_REVIEW_ADMIN_CONFIRMED_IN_CHAT",
+        );
+      }
       await ctx
         .editMessageReplyMarkup({ inline_keyboard: [] })
         .catch(() => undefined);
@@ -549,6 +556,11 @@ export class TelegramQrBotService {
         return;
       }
       await this.exchange.requestDoverkaPayRefund(payment.id);
+      await this.sendManualReviewDecisionToExchange(
+        ctx,
+        payment,
+        "PAYMENT_MANUAL_REVIEW_ADMIN_REFUND_REQUESTED_IN_CHAT",
+      );
       await ctx
         .editMessageReplyMarkup({ inline_keyboard: [] })
         .catch(() => undefined);
@@ -561,24 +573,41 @@ export class TelegramQrBotService {
       return;
     }
 
-    if (!config.adminChatId?.trim()) {
-      await this.answerCallbackQuerySafe(ctx, "Админский канал не настроен");
-      return;
-    }
     const text =
       await this.notification.renderPaymentManualReviewMessage(payment);
     const keyboard = await this.notification.paymentManualReviewKeyboard(
       payment,
       "admin",
     );
-    await ctx.telegram.sendMessage(
-      this.normalizeGroupChatId(config.adminChatId),
-      text,
-      {
-        parse_mode: "HTML",
-        reply_markup: Markup.inlineKeyboard(keyboard).reply_markup,
-      },
+    const adminTelegramIds = await this.getQrReviewAdminTelegramIds(config);
+    if (!adminTelegramIds.length) {
+      await ctx.reply(
+        await this.telegramMessage.renderTemplate(
+          "PAYMENT_MANUAL_REVIEW_ADMIN_UNAVAILABLE",
+        ),
+      );
+      return;
+    }
+    const deliveries = await Promise.allSettled(
+      adminTelegramIds.map((telegramId) =>
+        ctx.telegram.sendMessage(telegramId, text, {
+          parse_mode: "HTML",
+          reply_markup: Markup.inlineKeyboard(keyboard).reply_markup,
+        }),
+      ),
     );
+    if (!deliveries.some((result) => result.status === "fulfilled")) {
+      console.error("[payment-manual-review] QR admin delivery failed", {
+        paymentId: payment.id,
+        adminTelegramIds,
+      });
+      await ctx.reply(
+        await this.telegramMessage.renderTemplate(
+          "PAYMENT_MANUAL_REVIEW_ADMIN_UNAVAILABLE",
+        ),
+      );
+      return;
+    }
     await ctx
       .editMessageReplyMarkup({ inline_keyboard: [] })
       .catch(() => undefined);
@@ -588,6 +617,65 @@ export class TelegramQrBotService {
         "PAYMENT_MANUAL_REVIEW_SENT_TO_ADMIN",
       ),
     );
+  }
+
+  private async getQrReviewAdminTelegramIds(config: TelegramBot) {
+    const admins = await this.prisma.admin.findMany({
+      where: {
+        telegramId: { not: null },
+        OR: [
+          { id: { in: config.allowedAdminIds } },
+          { role: ADMIN_ROLES.SUPER_ADMIN },
+          { hasSuperAdminAccess: true },
+        ],
+      },
+      select: { telegramId: true },
+    });
+    return [
+      ...new Set(
+        admins
+          .map((admin) => admin.telegramId)
+          .filter((telegramId): telegramId is string => Boolean(telegramId)),
+      ),
+    ];
+  }
+
+  private async sendManualReviewDecisionToExchange(
+    ctx: Context,
+    payment: {
+      id: string;
+      exchange: {
+        id: string;
+        notificationChatId: string | null;
+        notificationThreadId: number | null;
+      } | null;
+    },
+    messageKey:
+      | "PAYMENT_MANUAL_REVIEW_ADMIN_CONFIRMED_IN_CHAT"
+      | "PAYMENT_MANUAL_REVIEW_ADMIN_REFUND_REQUESTED_IN_CHAT",
+  ) {
+    const exchange = payment.exchange;
+    if (!exchange?.notificationChatId) return;
+    await ctx.telegram
+      .sendMessage(
+        exchange.notificationChatId,
+        await this.telegramMessage.renderTemplate(messageKey, {
+          paymentId: shortId(payment.id),
+        }),
+        {
+          parse_mode: "HTML",
+          ...(exchange.notificationThreadId
+            ? { message_thread_id: exchange.notificationThreadId }
+            : {}),
+        },
+      )
+      .catch((error) => {
+        console.error("[payment-manual-review] result delivery failed", {
+          paymentId: payment.id,
+          exchangeId: exchange.id,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      });
   }
 
   private async canEditQrRates(config: TelegramBot, ctx: Context) {
