@@ -13,7 +13,7 @@ DoverkaPay подходит как очередной провайдер для 
 ```text
 DOVERKAPAY_API_URL=https://api.doverkapay.com
 DOVERKAPAY_API_KEY=dpk_<partner-api-key>
-DOVERKAPAY_RUB_CURRENCY_ID=1
+DOVERKAPAY_RUB_CURRENCY_ID=<ID валюты расчёта из GET /v1/currencies>
 DOVERKAPAY_CALLBACK_URL=https://<api-domain>/api/exchange/payment/doverkapay/callback
 ```
 
@@ -52,9 +52,13 @@ Content-Type: application/json
 }
 ```
 
-- `currency_id` обязателен. Его RUB ID фиксируется в
-  `DOVERKAPAY_RUB_CURRENCY_ID`, чтобы не читать список валют и курсы DoverkaPay
-  при создании QR. `amount` (в валюте) или `amount_rub` (в рублях)
+- `currency_id` обязателен. В `DOVERKAPAY_RUB_CURRENCY_ID` хранится ID валюты
+  расчёта, полученный через `GET /v1/currencies` именно для используемого
+  API-ключа. Несмотря на историческое имя переменной, это не обязательно RUB:
+  например, значение `1` может означать USDT и быть корректным, если эта
+  валюта доступна заведению DoverkaPay. ID нельзя угадывать или переносить от
+  другого ключа. После настройки он фиксируется и не требует чтения списка
+  валют при каждом создании QR. `amount` (в валюте) или `amount_rub` (в рублях)
   передаётся для суммы. Для RUB QR используется `amount_rub`.
 - Не следует включать KYC на ключе DoverkaPay и нельзя передавать
   `require_verification: true`: при KYC поле `link` будет `null` до внешней

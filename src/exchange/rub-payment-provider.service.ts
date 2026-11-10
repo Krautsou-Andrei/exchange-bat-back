@@ -954,6 +954,20 @@ export class RubPaymentProviderService {
     };
 
     try {
+      console.info(
+        "[rub-payment:doverkapay] create payment request\n" +
+          JSON.stringify(
+            {
+              url,
+              authorizationConfigured: Boolean(env.apiKey),
+              currencyId: env.rubCurrencyId,
+              returnUrlConfigured: Boolean(env.returnUrl),
+              request,
+            },
+            null,
+            2,
+          ),
+      );
       const response = await axios.post<Record<string, unknown>>(url, request, {
         headers: {
           Authorization: `Bearer ${env.apiKey}`,
@@ -961,16 +975,38 @@ export class RubPaymentProviderService {
         },
         timeout: this.getPaymentTimeoutMs(),
       });
+      console.info(
+        "[rub-payment:doverkapay] create payment response\n" +
+          JSON.stringify(
+            {
+              url,
+              httpStatus: response.status,
+              headers: this.extractDoverkaPayResponseHeaders(response.headers),
+              payload: response.data,
+            },
+            null,
+            2,
+          ),
+      );
       return this.normalizeDoverkaPayResponse(response.data);
     } catch (error) {
       if (error instanceof HttpException) throw error;
       const details = this.getProviderErrorDetails(error);
-      console.error("[rub-payment:doverkapay] create payment failed", {
-        url,
-        message: details.message,
-        code: details.code,
-        status: details.status,
-      });
+      console.error(
+        "[rub-payment:doverkapay] create payment failed\n" +
+          JSON.stringify(
+            {
+              url,
+              request,
+              message: details.message,
+              code: details.code,
+              status: details.status,
+              response: details.response,
+            },
+            null,
+            2,
+          ),
+      );
       throw new ServiceUnavailableException({
         message: "Failed to create DoverkaPay RUB payment",
         error: details.message,
@@ -1124,14 +1160,24 @@ export class RubPaymentProviderService {
   ): Promise<DoverkaPayPaymentStatusItem | null> {
     if (!orderTransactionId) return null;
     const env = this.getDoverkaPayEnv();
+    const url = `${env.apiUrl.replace(/\/$/, "")}/v1/payments/${encodeURIComponent(orderTransactionId)}`;
     try {
-      const response = await axios.get<Record<string, unknown>>(
-        `${env.apiUrl.replace(/\/$/, "")}/v1/payments/${encodeURIComponent(orderTransactionId)}`,
-        {
-          headers: { Authorization: `Bearer ${env.apiKey}` },
-          timeout: this.getPaymentTimeoutMs(),
-        },
+      console.info(
+        "[rub-payment:doverkapay] status request\n" +
+          JSON.stringify(
+            {
+              url,
+              orderTransactionId,
+              authorizationConfigured: Boolean(env.apiKey),
+            },
+            null,
+            2,
+          ),
       );
+      const response = await axios.get<Record<string, unknown>>(url, {
+        headers: { Authorization: `Bearer ${env.apiKey}` },
+        timeout: this.getPaymentTimeoutMs(),
+      });
       console.info(
         "[rub-payment:doverkapay] status response\n" +
           JSON.stringify(
@@ -1147,10 +1193,54 @@ export class RubPaymentProviderService {
       return this.normalizeDoverkaPayStatus(response.data);
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.status === 404) {
+        console.info(
+          "[rub-payment:doverkapay] status response\n" +
+            JSON.stringify(
+              {
+                url,
+                orderTransactionId,
+                httpStatus: 404,
+                payload: error.response.data,
+              },
+              null,
+              2,
+            ),
+        );
         return null;
       }
+      const details = this.getProviderErrorDetails(error);
+      console.error(
+        "[rub-payment:doverkapay] status request failed\n" +
+          JSON.stringify(
+            {
+              url,
+              orderTransactionId,
+              message: details.message,
+              code: details.code,
+              status: details.status,
+              response: details.response,
+            },
+            null,
+            2,
+          ),
+      );
       throw error;
     }
+  }
+
+  private extractDoverkaPayResponseHeaders(headers: unknown) {
+    if (!headers || typeof headers !== "object") return undefined;
+    const source = headers as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.entries(source).filter(([name]) =>
+        [
+          "content-type",
+          "content-length",
+          "x-request-id",
+          "x-correlation-id",
+        ].includes(name.toLowerCase()),
+      ),
+    );
   }
 
   async createDoverkaPayRefund(orderTransactionId: string) {
@@ -1780,7 +1870,7 @@ export class RubPaymentProviderService {
       "https://api.doverkapay.com";
     const apiKey = process.env[ENV_KEYS.DOVERKAPAY_API_KEY]?.trim();
     const rubCurrencyId = Number(
-      process.env[ENV_KEYS.DOVERKAPAY_RUB_CURRENCY_ID]?.trim() || "1",
+      process.env[ENV_KEYS.DOVERKAPAY_RUB_CURRENCY_ID]?.trim(),
     );
     const returnUrl = process.env[ENV_KEYS.DOVERKAPAY_RETURN_URL]?.trim();
     if (!apiKey || !Number.isInteger(rubCurrencyId) || rubCurrencyId <= 0) {
@@ -1804,10 +1894,15 @@ export class RubPaymentProviderService {
   }
 
   private getDoverkaPayCallbackUrl() {
-    return (
+    const callbackUrl =
       process.env[ENV_KEYS.DOVERKAPAY_CALLBACK_URL]?.trim() ||
-      `${this.getPublicApiUrl()}/api/exchange/payment/doverkapay/callback`
-    );
+      `${this.getPublicApiUrl()}/api/exchange/payment/doverkapay/callback`;
+    if (!/^https?:\/\//i.test(callbackUrl)) {
+      throw new BadRequestException(
+        "DoverkaPay callback URL must be an absolute HTTP(S) URL",
+      );
+    }
+    return callbackUrl;
   }
 
   /**

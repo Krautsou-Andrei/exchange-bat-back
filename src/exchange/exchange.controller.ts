@@ -254,10 +254,31 @@ export class ExchangeController {
     description:
       "Публичный endpoint для DoverkaPay. KYC DoverkaPay должен быть выключен на ключе провайдера; статус платежа сопоставляется по order_transaction_id.",
   })
-  doverkaPayPaymentCallback(@Body() body: Record<string, unknown>) {
+  async doverkaPayPaymentCallback(@Body() body: Record<string, unknown>) {
     console.info(
       "[doverkapay:webhook] full payload\n" + JSON.stringify(body, null, 2),
     );
-    return this.exchangeService.handlePaymentCallback(body);
+    try {
+      const result = await this.exchangeService.handlePaymentCallback(body);
+      console.info(
+        "[doverkapay:webhook] processing result\n" +
+          JSON.stringify({ result }, null, 2),
+      );
+      return result;
+    } catch (error) {
+      console.error(
+        "[doverkapay:webhook] processing failed\n" +
+          JSON.stringify(
+            {
+              payload: body,
+              message: error instanceof Error ? error.message : String(error),
+              name: error instanceof Error ? error.name : undefined,
+            },
+            null,
+            2,
+          ),
+      );
+      throw error;
+    }
   }
 }
