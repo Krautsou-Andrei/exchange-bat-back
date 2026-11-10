@@ -1242,12 +1242,14 @@ export class TelegramUpdate implements OnModuleInit {
     await this.answerCallbackQuerySafe(ctx, "Отправлено");
   }
 
-  @Action(/^payrev:(confirm|admin|admin-confirm|admin-cancel):(.+)$/)
+  @Action(
+    /^payrev:(confirm|admin|admin-confirm|admin-cancel|bank|admin-bank):(.+)$/,
+  )
   async onProviderPaymentReview(@Ctx() ctx: Context) {
     const callbackData = (ctx.callbackQuery as { data?: string } | undefined)
       ?.data;
     const match = callbackData?.match(
-      /^payrev:(confirm|admin|admin-confirm|admin-cancel):(.+)$/,
+      /^payrev:(confirm|admin|admin-confirm|admin-cancel|bank|admin-bank):(.+)$/,
     );
     if (!match || !ctx.from) return;
     const [, action, paymentId] = match;
@@ -1269,6 +1271,54 @@ export class TelegramUpdate implements OnModuleInit {
       await this.answerCallbackQuerySafe(
         ctx,
         "Платёж уже обработан или не ожидает проверки",
+      );
+      return;
+    }
+
+    if (action === "bank" || action === "admin-bank") {
+      const updatedPayment =
+        await this.exchangeService.refreshManualProviderPaymentDetails(
+          payment.id,
+        );
+      const hasBankIdentity =
+        this.exchangeService.hasManualProviderPayerIdentity(
+          updatedPayment.provider,
+          updatedPayment.callbackPayload,
+        );
+      const [text, keyboard, updatedMessage] = await Promise.all([
+        this.renderManualPaymentReviewMessage(updatedPayment),
+        this.getManualPaymentReviewKeyboard(
+          updatedPayment,
+          action === "admin-bank" ? "admin" : "creator",
+        ),
+        this.telegramMessageService.renderTemplate(
+          hasBankIdentity
+            ? "PAYMENT_MANUAL_REVIEW_BANK_DATA_UPDATED"
+            : "PAYMENT_MANUAL_REVIEW_BANK_DATA_NOT_READY",
+        ),
+      ]);
+      await ctx
+        .editMessageText(text, {
+          parse_mode: "HTML",
+          reply_markup: Markup.inlineKeyboard(keyboard).reply_markup,
+        })
+        .catch(() => undefined);
+      await this.answerCallbackQuerySafe(ctx, updatedMessage);
+      return;
+    }
+
+    if (
+      action === "admin" &&
+      !this.exchangeService.hasManualProviderPayerIdentity(
+        payment.provider,
+        payment.callbackPayload,
+      )
+    ) {
+      await this.answerCallbackQuerySafe(
+        ctx,
+        await this.telegramMessageService.renderTemplate(
+          "PAYMENT_MANUAL_REVIEW_BANK_DATA_NOT_READY",
+        ),
       );
       return;
     }
@@ -1304,26 +1354,16 @@ export class TelegramUpdate implements OnModuleInit {
       return;
     }
     const text = await this.renderManualPaymentReviewMessage(payment);
-    const confirm = await this.telegramButtonService.callbackButton(
-      "PAYMENT_MANUAL_REVIEW_CONFIRM",
-      `payrev:admin-confirm:${payment.id}`,
+    const keyboard = await this.getManualPaymentReviewKeyboard(
+      payment,
+      "admin",
     );
-    const cancel =
-      payment.provider === "doverkapay"
-        ? await this.telegramButtonService.callbackButton(
-            "PAYMENT_MANUAL_REVIEW_CANCEL",
-            `payrev:admin-cancel:${payment.id}`,
-          )
-        : null;
     await ctx.telegram.sendMessage(chatId, text, {
       parse_mode: "HTML",
       ...(callbackMessage?.message_thread_id
         ? { message_thread_id: callbackMessage.message_thread_id }
         : {}),
-      reply_markup: Markup.inlineKeyboard([
-        [confirm],
-        ...(cancel ? [[cancel]] : []),
-      ]).reply_markup,
+      reply_markup: Markup.inlineKeyboard(keyboard).reply_markup,
     });
     await this.removeActionButtons(ctx);
     await this.answerCallbackQuerySafe(ctx, "Платёж отправлен администратору");
@@ -1343,7 +1383,14 @@ export class TelegramUpdate implements OnModuleInit {
       where: { id: payment.userId },
       select: { firstName: true, lastName: true },
     });
-    const callback = this.asObject(payment.callbackPayload);
+    const callback = this.getManualPaymentReviewCallback(
+      payment.callbackPayload,
+    );
+    if (!this.hasManualPaymentReviewBankIdentity(payment.provider, callback)) {
+      return this.telegramMessageService.renderTemplate(
+        "PAYMENT_MANUAL_REVIEW_BANK_DATA_PENDING",
+      );
+    }
     const payer = this.asObject(callback?.payer);
     const expectedPayerName =
       [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
@@ -1351,7 +1398,7 @@ export class TelegramUpdate implements OnModuleInit {
     const payerName =
       (payment.provider === "arbipay"
         ? this.firstString(callback, ["payer_name"]) ||
-          this.firstString(payer, ["provider_name", "declared_name"])
+          this.firstString(payer, ["declared_name", "provider_name"])
         : this.firstString(callback, ["payer_name"]) ||
           this.firstString(payer, ["name"])) || "не передано";
     const payerPhone =
@@ -1373,10 +1420,82 @@ export class TelegramUpdate implements OnModuleInit {
     );
   }
 
+  private async getManualPaymentReviewKeyboard(
+    payment: {
+      id: string;
+      provider: string | null;
+      callbackPayload: unknown;
+    },
+    target: "creator" | "admin",
+  ) {
+    const callback = this.getManualPaymentReviewCallback(
+      payment.callbackPayload,
+    );
+    if (!this.hasManualPaymentReviewBankIdentity(payment.provider, callback)) {
+      return [
+        [
+          await this.telegramButtonService.callbackButton(
+            "PAYMENT_MANUAL_REVIEW_FETCH_BANK_DATA",
+            `payrev:${target === "admin" ? "admin-bank" : "bank"}:${payment.id}`,
+          ),
+        ],
+      ];
+    }
+    const [confirm, bankData, sendToAdmin, cancel] = await Promise.all([
+      this.telegramButtonService.callbackButton(
+        "PAYMENT_MANUAL_REVIEW_CONFIRM",
+        `payrev:${target === "admin" ? "admin-confirm" : "confirm"}:${payment.id}`,
+      ),
+      this.telegramButtonService.callbackButton(
+        "PAYMENT_MANUAL_REVIEW_FETCH_BANK_DATA",
+        `payrev:${target === "admin" ? "admin-bank" : "bank"}:${payment.id}`,
+      ),
+      target === "creator"
+        ? this.telegramButtonService.callbackButton(
+            "PAYMENT_MANUAL_REVIEW_SEND_TO_ADMIN",
+            `payrev:admin:${payment.id}`,
+          )
+        : Promise.resolve(null),
+      target === "admin" && payment.provider === "doverkapay"
+        ? this.telegramButtonService.callbackButton(
+            "PAYMENT_MANUAL_REVIEW_CANCEL",
+            `payrev:admin-cancel:${payment.id}`,
+          )
+        : Promise.resolve(null),
+    ]);
+    return [
+      [confirm],
+      ...(sendToAdmin ? [[sendToAdmin]] : []),
+      ...(target === "admin" ? [[bankData]] : []),
+      ...(cancel ? [[cancel]] : []),
+    ];
+  }
+
   private asObject(value: unknown): Record<string, unknown> | null {
     return value && typeof value === "object" && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : null;
+  }
+
+  private getManualPaymentReviewCallback(value: unknown) {
+    const payload = this.asObject(value);
+    return (
+      this.asObject(payload?.latestCallback) ||
+      this.asObject(payload?.callback) ||
+      payload
+    );
+  }
+
+  private hasManualPaymentReviewBankIdentity(
+    provider: string | null,
+    callback: Record<string, unknown> | null,
+  ) {
+    if (provider === "arbipay") {
+      return Boolean(
+        this.firstString(this.asObject(callback?.payer), ["declared_name"]),
+      );
+    }
+    return Boolean(this.firstString(callback, ["payer_name"]));
   }
 
   private firstString(value: Record<string, unknown> | null, keys: string[]) {

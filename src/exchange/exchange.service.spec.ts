@@ -76,6 +76,7 @@ describe("ExchangeService external payment status reconciliation", () => {
       userId: "user-id",
       exchangeId: "exchange-id",
       statusPayment: STATUS_EXCHANGE.HOLD,
+      callbackPayload: { payer_name: "Bank payer" },
       exchange: { id: "exchange-id" },
     };
     const updatedPayment = {
@@ -119,6 +120,96 @@ describe("ExchangeService external payment status reconciliation", () => {
       STATUS_EXCHANGE.OK,
       { userIds: [payment.userId] },
     );
+  });
+
+  it("refreshes payer details from ArbiPay without changing manual review status", async () => {
+    const payment = {
+      id: "payment-id",
+      externalId: "order-id",
+      paymentId: "provider-id",
+      providerPaymentId: "provider-id",
+      provider: "arbipay",
+      userId: "user-id",
+      exchangeId: "exchange-id",
+      statusPayment: STATUS_EXCHANGE.HOLD,
+      callbackPayload: { payer: { declared_name: "Old name" } },
+      exchange: { id: "exchange-id" },
+    };
+    const provider = {
+      getArbipayPaymentStatus: jest.fn().mockResolvedValue({
+        id: "provider-id",
+        providerPaymentId: "provider-id",
+        raw: { payer: { declared_name: "Updated payer name" } },
+      }),
+    };
+    const updatedPayment = {
+      ...payment,
+      callbackPayload: {
+        payer: { declared_name: "Old name" },
+        latestCallback: { payer: { declared_name: "Updated payer name" } },
+      },
+    };
+    const prisma = {
+      payment: {
+        findUnique: jest.fn().mockResolvedValue(payment),
+        update: jest.fn().mockResolvedValue(updatedPayment),
+      },
+    };
+    const service = new ExchangeService(
+      prisma as never,
+      {} as never,
+      provider as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.refreshManualProviderPaymentDetails(payment.id),
+    ).resolves.toEqual(updatedPayment);
+
+    expect(provider.getArbipayPaymentStatus).toHaveBeenCalledWith(
+      "provider-id",
+    );
+    expect(prisma.payment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          callbackPayload: expect.objectContaining({
+            latestCallback: { payer: { declared_name: "Updated payer name" } },
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("does not confirm a held DoverkaPay payment before the bank returns payer name", async () => {
+    const payment = {
+      id: "payment-id",
+      externalId: "order-id",
+      provider: "doverkapay",
+      userId: "user-id",
+      exchangeId: "exchange-id",
+      statusPayment: STATUS_EXCHANGE.HOLD,
+      callbackPayload: { payer_name: null },
+      exchange: { id: "exchange-id" },
+    };
+    const prisma = {
+      payment: { findUnique: jest.fn().mockResolvedValue(payment) },
+    };
+    const service = new ExchangeService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.confirmManualProviderPayment(payment.id),
+    ).rejects.toThrow("Payer identity data is not available from the bank yet");
   });
 
   it("rejects a 2can QR without the payer phone before calling the provider", async () => {

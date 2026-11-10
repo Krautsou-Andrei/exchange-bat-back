@@ -174,7 +174,14 @@ export class NotificationService {
       where: { id: payment.userId },
       select: { firstName: true, lastName: true },
     });
-    const callback = this.asObject(payment.callbackPayload);
+    const callback = this.getManualPaymentReviewCallback(
+      payment.callbackPayload,
+    );
+    if (!this.hasManualPaymentReviewBankIdentity(payment.provider, callback)) {
+      return this.telegramMessageService.renderTemplate(
+        "PAYMENT_MANUAL_REVIEW_BANK_DATA_PENDING",
+      );
+    }
     const expectedPayerName =
       [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
       "не указано";
@@ -182,7 +189,7 @@ export class NotificationService {
       this.firstString(
         callback,
         payment.provider === "arbipay"
-          ? ["payer_name", "payer.provider_name", "payer.declared_name"]
+          ? ["payer.declared_name", "payer.provider_name", "payer_name"]
           : ["payer_name", "payer.name"],
       ) || "не передано";
     const payerPhone =
@@ -207,23 +214,67 @@ export class NotificationService {
     );
   }
 
+  async paymentManualReviewKeyboard(
+    payment: Pick<Payment, "id" | "provider" | "callbackPayload">,
+    target: "creator" | "admin" = "creator",
+  ) {
+    const callback = this.getManualPaymentReviewCallback(
+      payment.callbackPayload,
+    );
+    const hasBankIdentity = this.hasManualPaymentReviewBankIdentity(
+      payment.provider,
+      callback,
+    );
+    if (!hasBankIdentity) {
+      return [
+        [
+          await this.telegramButtonService.callbackButton(
+            "PAYMENT_MANUAL_REVIEW_FETCH_BANK_DATA",
+            `payrev:${target === "admin" ? "admin-bank" : "bank"}:${payment.id}`,
+          ),
+        ],
+      ];
+    }
+    const [confirmButton, bankDataButton, sendToAdminButton, cancelButton] =
+      await Promise.all([
+        this.telegramButtonService.callbackButton(
+          "PAYMENT_MANUAL_REVIEW_CONFIRM",
+          `payrev:${target === "admin" ? "admin-confirm" : "confirm"}:${payment.id}`,
+        ),
+        this.telegramButtonService.callbackButton(
+          "PAYMENT_MANUAL_REVIEW_FETCH_BANK_DATA",
+          `payrev:${target === "admin" ? "admin-bank" : "bank"}:${payment.id}`,
+        ),
+        target === "creator"
+          ? this.telegramButtonService.callbackButton(
+              "PAYMENT_MANUAL_REVIEW_SEND_TO_ADMIN",
+              `payrev:admin:${payment.id}`,
+            )
+          : Promise.resolve(null),
+        target === "admin" && payment.provider === "doverkapay"
+          ? this.telegramButtonService.callbackButton(
+              "PAYMENT_MANUAL_REVIEW_CANCEL",
+              `payrev:admin-cancel:${payment.id}`,
+            )
+          : Promise.resolve(null),
+      ]);
+    return [
+      [confirmButton],
+      ...(sendToAdminButton ? [[sendToAdminButton]] : []),
+      ...(target === "admin" ? [[bankDataButton]] : []),
+      ...(cancelButton ? [[cancelButton]] : []),
+    ];
+  }
+
   async paymentManualReviewRequired(
     payment: Payment & {
       exchange: Exchange | null;
     },
   ) {
-    const [message, confirmButton, sendToAdminButton] = await Promise.all([
+    const [message, keyboard] = await Promise.all([
       this.renderPaymentManualReviewMessage(payment),
-      this.telegramButtonService.callbackButton(
-        "PAYMENT_MANUAL_REVIEW_CONFIRM",
-        `payrev:confirm:${payment.id}`,
-      ),
-      this.telegramButtonService.callbackButton(
-        "PAYMENT_MANUAL_REVIEW_SEND_TO_ADMIN",
-        `payrev:admin:${payment.id}`,
-      ),
+      this.paymentManualReviewKeyboard(payment),
     ]);
-    const keyboard = [[confirmButton], [sendToAdminButton]];
     const exchangeRoute = payment.exchange
       ? await this.getBotExchangeRoute(payment.exchange)
       : null;
@@ -244,6 +295,27 @@ export class NotificationService {
     return value && typeof value === "object" && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : null;
+  }
+
+  private getManualPaymentReviewCallback(value: unknown) {
+    const payload = this.asObject(value);
+    return (
+      this.asObject(payload?.latestCallback) ||
+      this.asObject(payload?.callback) ||
+      payload
+    );
+  }
+
+  private hasManualPaymentReviewBankIdentity(
+    provider: string | null,
+    callback: Record<string, unknown> | null,
+  ) {
+    if (provider === "arbipay") {
+      return Boolean(
+        this.firstString(this.asObject(callback?.payer), ["declared_name"]),
+      );
+    }
+    return Boolean(this.firstString(callback, ["payer_name"]));
   }
 
   private firstString(object: Record<string, unknown> | null, paths: string[]) {

@@ -439,7 +439,7 @@ export class TelegramQrBotService {
     if (!ctx.from) return;
     const data = (ctx.callbackQuery as { data?: string } | undefined)?.data;
     const match = data?.match(
-      /^payrev:(confirm|admin|admin-confirm|admin-cancel):(.+)$/,
+      /^payrev:(confirm|admin|admin-confirm|admin-cancel|bank|admin-bank):(.+)$/,
     );
     if (!match) return;
     const [, action, paymentId] = match;
@@ -467,6 +467,55 @@ export class TelegramQrBotService {
       payment.exchange?.qrBotStaffId === access.staff?.id;
     if (!isAdmin && !isCreator) {
       await this.answerCallbackQuerySafe(ctx, "Недостаточно прав");
+      return;
+    }
+
+    if (action === "bank" || action === "admin-bank") {
+      if (action === "admin-bank" && !isAdmin) {
+        await this.answerCallbackQuerySafe(ctx, "Недостаточно прав");
+        return;
+      }
+      const updatedPayment =
+        await this.exchange.refreshManualProviderPaymentDetails(payment.id);
+      const hasBankIdentity = this.exchange.hasManualProviderPayerIdentity(
+        updatedPayment.provider,
+        updatedPayment.callbackPayload,
+      );
+      const [text, keyboard, updatedMessage] = await Promise.all([
+        this.notification.renderPaymentManualReviewMessage(updatedPayment),
+        this.notification.paymentManualReviewKeyboard(
+          updatedPayment,
+          action === "admin-bank" ? "admin" : "creator",
+        ),
+        this.telegramMessage.renderTemplate(
+          hasBankIdentity
+            ? "PAYMENT_MANUAL_REVIEW_BANK_DATA_UPDATED"
+            : "PAYMENT_MANUAL_REVIEW_BANK_DATA_NOT_READY",
+        ),
+      ]);
+      await ctx
+        .editMessageText(text, {
+          parse_mode: "HTML",
+          reply_markup: Markup.inlineKeyboard(keyboard).reply_markup,
+        })
+        .catch(() => undefined);
+      await this.answerCallbackQuerySafe(ctx, updatedMessage);
+      return;
+    }
+
+    if (
+      action === "admin" &&
+      !this.exchange.hasManualProviderPayerIdentity(
+        payment.provider,
+        payment.callbackPayload,
+      )
+    ) {
+      await this.answerCallbackQuerySafe(
+        ctx,
+        await this.telegramMessage.renderTemplate(
+          "PAYMENT_MANUAL_REVIEW_BANK_DATA_NOT_READY",
+        ),
+      );
       return;
     }
 
@@ -518,26 +567,16 @@ export class TelegramQrBotService {
     }
     const text =
       await this.notification.renderPaymentManualReviewMessage(payment);
-    const confirm = await this.telegramButton.callbackButton(
-      "PAYMENT_MANUAL_REVIEW_CONFIRM",
-      `payrev:admin-confirm:${payment.id}`,
+    const keyboard = await this.notification.paymentManualReviewKeyboard(
+      payment,
+      "admin",
     );
-    const cancel =
-      payment.provider === "doverkapay"
-        ? await this.telegramButton.callbackButton(
-            "PAYMENT_MANUAL_REVIEW_CANCEL",
-            `payrev:admin-cancel:${payment.id}`,
-          )
-        : null;
     await ctx.telegram.sendMessage(
       this.normalizeGroupChatId(config.adminChatId),
       text,
       {
         parse_mode: "HTML",
-        reply_markup: Markup.inlineKeyboard([
-          [confirm],
-          ...(cancel ? [[cancel]] : []),
-        ]).reply_markup,
+        reply_markup: Markup.inlineKeyboard(keyboard).reply_markup,
       },
     );
     await ctx

@@ -700,6 +700,31 @@ export class ExchangeService {
     );
   }
 
+  hasManualProviderPayerIdentity(
+    provider: string | null | undefined,
+    callbackPayload: unknown,
+  ) {
+    const payload = this.getObjectFromUnknown(callbackPayload);
+    const callback =
+      this.getObjectFromUnknown(payload?.latestCallback) ||
+      this.getObjectFromUnknown(payload?.callback) ||
+      payload;
+    if (provider === PAYMENT_PROVIDERS.RUB_ARBIPAY) {
+      return Boolean(
+        this.firstString(this.getObject(callback || {}, "payer") || {}, [
+          "declared_name",
+        ]),
+      );
+    }
+    return Boolean(this.firstString(callback || {}, ["payer_name"]));
+  }
+
+  private getObjectFromUnknown(value: unknown) {
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  }
+
   async moveProviderPaymentToManualReview(
     payment: {
       id: string;
@@ -815,6 +840,16 @@ export class ExchangeService {
     if (payment.statusPayment !== STATUS_EXCHANGE.HOLD) {
       throw new BadRequestException("Payment is not awaiting manual review");
     }
+    if (
+      !this.hasManualProviderPayerIdentity(
+        payment.provider,
+        payment.callbackPayload,
+      )
+    ) {
+      throw new BadRequestException(
+        "Payer identity data is not available from the bank yet",
+      );
+    }
 
     const update = await this.prisma.payment.updateMany({
       where: { id: payment.id, statusPayment: STATUS_EXCHANGE.HOLD },
@@ -839,6 +874,59 @@ export class ExchangeService {
       { userIds: [updatedPayment.userId] },
     );
     await this.syncExternalPaymentStatus(updatedPayment.id, STATUS_EXCHANGE.OK);
+    return updatedPayment;
+  }
+
+  async refreshManualProviderPaymentDetails(paymentId: string) {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { exchange: true },
+    });
+    if (!payment || !this.requiresPayerIdentityReview(payment.provider)) {
+      throw new NotFoundException(
+        "Payment awaiting manual review was not found",
+      );
+    }
+    if (payment.statusPayment !== STATUS_EXCHANGE.HOLD) {
+      throw new BadRequestException("Payment is not awaiting manual review");
+    }
+
+    const providerStatus =
+      payment.provider === PAYMENT_PROVIDERS.RUB_ARBIPAY
+        ? await this.rubPaymentProvider.getArbipayPaymentStatus(
+            payment.providerPaymentId || payment.paymentId || "",
+          )
+        : await this.rubPaymentProvider.getDoverkaPayPaymentStatus(
+            payment.externalId,
+          );
+    if (!providerStatus) {
+      throw new BadRequestException("Provider payment details were not found");
+    }
+
+    const updatedPayment = await this.prisma.payment.update({
+      where: { id: payment.id },
+      data: {
+        callbackPayload: this.toJsonInput(
+          this.mergeManualCallbackPayload(
+            payment.callbackPayload,
+            providerStatus.raw,
+          ),
+        ),
+        ...(providerStatus.id || providerStatus.providerPaymentId
+          ? {
+              paymentId:
+                providerStatus.id ||
+                providerStatus.providerPaymentId ||
+                payment.paymentId,
+              providerPaymentId:
+                providerStatus.providerPaymentId ||
+                providerStatus.id ||
+                payment.providerPaymentId,
+            }
+          : {}),
+      },
+      include: { exchange: true },
+    });
     return updatedPayment;
   }
 

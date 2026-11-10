@@ -26,6 +26,11 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     text: "Отправить админу для проверки",
     url: "",
   },
+  PAYMENT_MANUAL_REVIEW_FETCH_BANK_DATA: {
+    label: "Платёж: проверить данные клиента у банка",
+    text: "Проверить данные клиента",
+    url: "",
+  },
   PAYMENT_MANUAL_REVIEW_CANCEL: {
     label: "Платёж: отменить и вернуть",
     text: "Отменить платёж",

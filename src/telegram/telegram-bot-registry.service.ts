@@ -274,7 +274,7 @@ export class TelegramBotRegistryService
         this.qrBot.handleUsdtExchangeAction(config, ctx),
       );
       bot.action(
-        /^payrev:(confirm|admin|admin-confirm|admin-cancel):(.+)$/,
+        /^payrev:(confirm|admin|admin-confirm|admin-cancel|bank|admin-bank):(.+)$/,
         (ctx) => this.qrBot.handleProviderPaymentReviewAction(config, ctx),
       );
       bot.action("create:edit-from", (ctx) =>
