@@ -350,6 +350,7 @@ describe("RubPaymentProviderService DoverkaPay", () => {
     expect(result).toMatchObject({
       provider: "doverkapay",
       providerPaymentId: "42",
+      paymentUrl: "https://qr.nspk.ru/doverka",
       qrUrl: "https://qr.nspk.ru/doverka",
     });
     expect(post).toHaveBeenCalledWith(

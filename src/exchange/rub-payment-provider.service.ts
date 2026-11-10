@@ -1846,8 +1846,10 @@ export class RubPaymentProviderService {
       "id",
       "order_transaction_id",
     ]);
-    const qrUrl = this.firstString(response, ["link"]);
-    const paymentUrl = this.firstString(response, ["public_link"]) || qrUrl;
+    // `link` is the actual bank/SBP payment link. `public_link` is only a
+    // DoverkaPay hosted page and must not be returned to QR consumers.
+    const paymentUrl = this.firstString(response, ["link"]);
+    const qrUrl = paymentUrl;
     const status = this.firstString(response, ["status"]);
     if (response.requires_verification === true) {
       throw new BadRequestException(
@@ -1859,7 +1861,7 @@ export class RubPaymentProviderService {
         "DoverkaPay returned no payment identifier",
       );
     }
-    if (!qrUrl && !paymentUrl) {
+    if (!paymentUrl) {
       throw new BadRequestException("DoverkaPay returned no payment link");
     }
     return {
@@ -1873,11 +1875,12 @@ export class RubPaymentProviderService {
   }
 
   private normalizeDoverkaPayStatus(response: Record<string, unknown>) {
+    const paymentUrl = this.firstString(response, ["link"]);
     return {
       provider: PAYMENT_PROVIDERS.RUB_DOVERKAPAY,
       status: this.firstString(response, ["status"]),
-      paymentUrl: this.firstString(response, ["public_link"]) || undefined,
-      qrUrl: this.firstString(response, ["link"]) || undefined,
+      paymentUrl,
+      qrUrl: paymentUrl,
       raw: response,
     };
   }
