@@ -324,9 +324,7 @@ describe("RubPaymentProviderService DoverkaPay", () => {
     jest.spyOn(axios, "get").mockResolvedValue({
       status: 200,
       headers: {},
-      data: [
-        { currency_id: 17, currency_name: "Russian ruble", symbol: "RUB" },
-      ],
+      data: [{ currency_id: 3, currency_name: "US dollar", symbol: "USD" }],
     } as never);
     const post = jest.spyOn(axios, "post").mockResolvedValue({
       data: {
@@ -357,7 +355,7 @@ describe("RubPaymentProviderService DoverkaPay", () => {
     expect(post).toHaveBeenCalledWith(
       "https://api.doverkapay.test/v1/payments",
       expect.objectContaining({
-        currency_id: 17,
+        currency_id: 3,
         amount_rub: "1500.50",
         order_transaction_id: "order-doverka",
         require_verification: false,
@@ -378,7 +376,7 @@ describe("RubPaymentProviderService DoverkaPay", () => {
     jest.spyOn(axios, "get").mockResolvedValue({
       status: 200,
       headers: {},
-      data: [{ currency_id: 17, symbol: "RUB" }],
+      data: [{ currency_id: 3, symbol: "USD" }],
     } as never);
     jest.spyOn(axios, "post").mockResolvedValue({
       data: {
@@ -417,7 +415,7 @@ describe("RubPaymentProviderService DoverkaPay", () => {
         callbackUrl: "https://api.example/callback",
         provider: "DOVERKAPAY",
       }),
-    ).rejects.toThrow("DoverkaPay has no active currency RUB");
+    ).rejects.toThrow("DoverkaPay has no active settlement currency USD");
 
     expect(get).toHaveBeenCalledWith(
       "https://api.doverkapay.com/v1/currencies",

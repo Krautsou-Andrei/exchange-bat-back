@@ -58,7 +58,8 @@ EX88. Для `CBR` требуются `EXTERNAL_RUB_PAYMENT_API_URL`,
 `/api/exchange/payment/doverkapay/callback`). На ключе DoverkaPay должна быть
 выключена их KYC-верификация: EX88 использует собственную проверку. Курс
 DoverkaPay не используется. Перед созданием QR EX88 сам получает доступные
-валюты через `GET /v1/currencies` и выбирает активную валюту обмена.
+валюты через `GET /v1/currencies` и выбирает активный `USD` как валюту
+получения DoverkaPay; сумма QR всё равно передаётся в RUB.
 
 ## Заголовки
 

@@ -99,6 +99,8 @@ type DoverkaPayCurrency = {
   is_active?: boolean | null;
 };
 
+const DOVERKAPAY_QR_SETTLEMENT_CURRENCY = "USD";
+
 type RubPaymentProviderResponse = {
   provider: string;
   providerPaymentId?: string;
@@ -949,10 +951,7 @@ export class RubPaymentProviderService {
   ): Promise<RubPaymentProviderResponse> {
     const env = this.getDoverkaPayEnv();
     const url = `${env.apiUrl.replace(/\/$/, "")}/v1/payments`;
-    const resolvedCurrency = await this.resolveDoverkaPayCurrency(
-      params.currency || "RUB",
-      env,
-    );
+    const resolvedCurrency = await this.resolveDoverkaPayCurrency(env);
     const request = {
       // The amount is calculated by EX88. DoverkaPay's currency rates must
       // never affect an exchange quote, margin, or payment amount.
@@ -973,7 +972,8 @@ export class RubPaymentProviderService {
             {
               url,
               authorizationConfigured: Boolean(env.apiKey),
-              requestedCurrency: params.currency,
+              paymentCurrency: params.currency || "RUB",
+              settlementCurrency: DOVERKAPAY_QR_SETTLEMENT_CURRENCY,
               resolvedCurrency,
               returnUrlConfigured: Boolean(env.returnUrl),
               request,
@@ -1029,24 +1029,19 @@ export class RubPaymentProviderService {
     }
   }
 
-  private async resolveDoverkaPayCurrency(
-    requestedCurrency: string,
-    env: DoverkaPayPaymentEnv,
-  ) {
-    const currencyCode = requestedCurrency
-      .trim()
-      .split(/\s+/, 1)[0]
-      ?.toUpperCase();
+  private async resolveDoverkaPayCurrency(env: DoverkaPayPaymentEnv) {
     const currencies = await this.getDoverkaPayCurrencies(env);
     const selected = currencies.find(
-      (currency) => currency.symbol?.trim().toUpperCase() === currencyCode,
+      (currency) =>
+        currency.symbol?.trim().toUpperCase() ===
+        DOVERKAPAY_QR_SETTLEMENT_CURRENCY,
     );
 
     if (selected) {
       console.info(
         "[rub-payment:doverkapay] currency resolved\n" +
           JSON.stringify(
-            { requestedCurrency, currencyCode, selected },
+            { settlementCurrency: DOVERKAPAY_QR_SETTLEMENT_CURRENCY, selected },
             null,
             2,
           ),
@@ -1060,15 +1055,18 @@ export class RubPaymentProviderService {
       currency_name: currency.currency_name || null,
     }));
     console.error(
-      "[rub-payment:doverkapay] requested currency is unavailable\n" +
+      "[rub-payment:doverkapay] settlement currency is unavailable\n" +
         JSON.stringify(
-          { requestedCurrency, currencyCode, availableCurrencies },
+          {
+            settlementCurrency: DOVERKAPAY_QR_SETTLEMENT_CURRENCY,
+            availableCurrencies,
+          },
           null,
           2,
         ),
     );
     throw new BadRequestException(
-      `DoverkaPay has no active currency ${currencyCode}. Available: ${
+      `DoverkaPay has no active settlement currency ${DOVERKAPAY_QR_SETTLEMENT_CURRENCY}. Available: ${
         availableCurrencies
           .map((currency) => currency.symbol || currency.currency_id)
           .join(", ") || "none"
