@@ -24,6 +24,7 @@ import { sleep } from "src/shared/lib/sleep";
 type CreateRubPaymentParams = {
   externalId: string;
   amount: number;
+  currency?: string;
   callbackUrl: string;
   description?: string | null;
   customer?: {
@@ -89,8 +90,13 @@ type MultiflowPaymentEnv = {
 type DoverkaPayPaymentEnv = {
   apiUrl: string;
   apiKey: string;
-  rubCurrencyId: number;
   returnUrl?: string;
+};
+type DoverkaPayCurrency = {
+  currency_id: number;
+  currency_name?: string | null;
+  symbol?: string | null;
+  is_active?: boolean | null;
 };
 
 type RubPaymentProviderResponse = {
@@ -154,6 +160,9 @@ export type ArbipayWebhookSignatureInspection = {
 
 @Injectable()
 export class RubPaymentProviderService {
+  private doverkaPayCurrenciesCache:
+    | { expiresAt: number; currencies: DoverkaPayCurrency[] }
+    | undefined;
   constructor(private readonly prisma: PrismaService) {}
 
   getProviderName() {
@@ -940,10 +949,14 @@ export class RubPaymentProviderService {
   ): Promise<RubPaymentProviderResponse> {
     const env = this.getDoverkaPayEnv();
     const url = `${env.apiUrl.replace(/\/$/, "")}/v1/payments`;
+    const resolvedCurrency = await this.resolveDoverkaPayCurrency(
+      params.currency || "RUB",
+      env,
+    );
     const request = {
       // The amount is calculated by EX88. DoverkaPay's currency rates must
       // never affect an exchange quote, margin, or payment amount.
-      currency_id: env.rubCurrencyId,
+      currency_id: resolvedCurrency.currency_id,
       amount_rub: this.formatAmount(params.amount),
       order_title: params.description?.trim() || `Оплата ${params.externalId}`,
       order_transaction_id: params.externalId,
@@ -960,7 +973,8 @@ export class RubPaymentProviderService {
             {
               url,
               authorizationConfigured: Boolean(env.apiKey),
-              currencyId: env.rubCurrencyId,
+              requestedCurrency: params.currency,
+              resolvedCurrency,
               returnUrlConfigured: Boolean(env.returnUrl),
               request,
             },
@@ -1009,6 +1023,162 @@ export class RubPaymentProviderService {
       );
       throw new ServiceUnavailableException({
         message: "Failed to create DoverkaPay RUB payment",
+        error: details.message,
+        code: details.code,
+      });
+    }
+  }
+
+  private async resolveDoverkaPayCurrency(
+    requestedCurrency: string,
+    env: DoverkaPayPaymentEnv,
+  ) {
+    const currencyCode = requestedCurrency
+      .trim()
+      .split(/\s+/, 1)[0]
+      ?.toUpperCase();
+    const currencies = await this.getDoverkaPayCurrencies(env);
+    const selected = currencies.find(
+      (currency) => currency.symbol?.trim().toUpperCase() === currencyCode,
+    );
+
+    if (selected) {
+      console.info(
+        "[rub-payment:doverkapay] currency resolved\n" +
+          JSON.stringify(
+            { requestedCurrency, currencyCode, selected },
+            null,
+            2,
+          ),
+      );
+      return selected;
+    }
+
+    const availableCurrencies = currencies.map((currency) => ({
+      currency_id: currency.currency_id,
+      symbol: currency.symbol || null,
+      currency_name: currency.currency_name || null,
+    }));
+    console.error(
+      "[rub-payment:doverkapay] requested currency is unavailable\n" +
+        JSON.stringify(
+          { requestedCurrency, currencyCode, availableCurrencies },
+          null,
+          2,
+        ),
+    );
+    throw new BadRequestException(
+      `DoverkaPay has no active currency ${currencyCode}. Available: ${
+        availableCurrencies
+          .map((currency) => currency.symbol || currency.currency_id)
+          .join(", ") || "none"
+      }`,
+    );
+  }
+
+  private async getDoverkaPayCurrencies(env: DoverkaPayPaymentEnv) {
+    const now = Date.now();
+    if (
+      this.doverkaPayCurrenciesCache &&
+      this.doverkaPayCurrenciesCache.expiresAt > now
+    ) {
+      console.info(
+        "[rub-payment:doverkapay] currencies cache hit\n" +
+          JSON.stringify(
+            {
+              currencies: this.doverkaPayCurrenciesCache.currencies,
+              expiresAt: new Date(
+                this.doverkaPayCurrenciesCache.expiresAt,
+              ).toISOString(),
+            },
+            null,
+            2,
+          ),
+      );
+      return this.doverkaPayCurrenciesCache.currencies;
+    }
+
+    const url = `${env.apiUrl.replace(/\/$/, "")}/v1/currencies`;
+    try {
+      console.info(
+        "[rub-payment:doverkapay] currencies request\n" +
+          JSON.stringify(
+            { url, authorizationConfigured: Boolean(env.apiKey) },
+            null,
+            2,
+          ),
+      );
+      const response = await axios.get<unknown>(url, {
+        headers: { Authorization: `Bearer ${env.apiKey}` },
+        timeout: this.getPaymentTimeoutMs(),
+      });
+      const responseObject =
+        response.data &&
+        typeof response.data === "object" &&
+        !Array.isArray(response.data)
+          ? (response.data as Record<string, unknown>)
+          : null;
+      const payload = Array.isArray(response.data)
+        ? response.data
+        : Array.isArray(responseObject?.items)
+          ? responseObject.items
+          : [];
+      const currencies = payload
+        .filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) && typeof item === "object" && !Array.isArray(item),
+        )
+        .map((item) => ({
+          currency_id: Number(item.currency_id),
+          currency_name:
+            typeof item.currency_name === "string" ? item.currency_name : null,
+          symbol: typeof item.symbol === "string" ? item.symbol : null,
+          is_active:
+            typeof item.is_active === "boolean" ? item.is_active : undefined,
+        }))
+        .filter(
+          (item) =>
+            Number.isInteger(item.currency_id) &&
+            item.currency_id > 0 &&
+            item.is_active !== false,
+        );
+      console.info(
+        "[rub-payment:doverkapay] currencies response\n" +
+          JSON.stringify(
+            {
+              url,
+              httpStatus: response.status,
+              headers: this.extractDoverkaPayResponseHeaders(response.headers),
+              payload: response.data,
+              activeCurrencies: currencies,
+            },
+            null,
+            2,
+          ),
+      );
+      this.doverkaPayCurrenciesCache = {
+        currencies,
+        expiresAt: now + 5 * 60 * 1000,
+      };
+      return currencies;
+    } catch (error) {
+      const details = this.getProviderErrorDetails(error);
+      console.error(
+        "[rub-payment:doverkapay] currencies request failed\n" +
+          JSON.stringify(
+            {
+              url,
+              message: details.message,
+              code: details.code,
+              status: details.status,
+              response: details.response,
+            },
+            null,
+            2,
+          ),
+      );
+      throw new ServiceUnavailableException({
+        message: "Failed to load DoverkaPay currencies",
         error: details.message,
         code: details.code,
       });
@@ -1869,13 +2039,10 @@ export class RubPaymentProviderService {
       process.env[ENV_KEYS.DOVERKAPAY_API_URL]?.trim() ||
       "https://api.doverkapay.com";
     const apiKey = process.env[ENV_KEYS.DOVERKAPAY_API_KEY]?.trim();
-    const rubCurrencyId = Number(
-      process.env[ENV_KEYS.DOVERKAPAY_RUB_CURRENCY_ID]?.trim(),
-    );
     const returnUrl = process.env[ENV_KEYS.DOVERKAPAY_RETURN_URL]?.trim();
-    if (!apiKey || !Number.isInteger(rubCurrencyId) || rubCurrencyId <= 0) {
+    if (!apiKey) {
       throw new BadRequestException(
-        "DoverkaPay payment env is not configured: DOVERKAPAY_API_KEY and DOVERKAPAY_RUB_CURRENCY_ID",
+        "DoverkaPay payment env is not configured: DOVERKAPAY_API_KEY is required",
       );
     }
     if (returnUrl && !/^https?:\/\//i.test(returnUrl)) {
@@ -1883,7 +2050,7 @@ export class RubPaymentProviderService {
         "DoverkaPay return URL must be an absolute HTTP(S) URL",
       );
     }
-    return { apiUrl, apiKey, rubCurrencyId, returnUrl };
+    return { apiUrl, apiKey, returnUrl };
   }
 
   private getTwoCanCallbackUrl() {

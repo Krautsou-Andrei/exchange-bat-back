@@ -53,12 +53,12 @@ EX88. Для `CBR` требуются `EXTERNAL_RUB_PAYMENT_API_URL`,
 `/api/exchange/payment/arbipay/callback`). Это секреты backend: они не вносятся
 в карточку партнёра и ему не передаются.
 
-Для `DOVERKAPAY` требуются `DOVERKAPAY_API_URL`, `DOVERKAPAY_API_KEY`,
-`DOVERKAPAY_RUB_CURRENCY_ID` и
+Для `DOVERKAPAY` требуются `DOVERKAPAY_API_URL`, `DOVERKAPAY_API_KEY` и
 `DOVERKAPAY_CALLBACK_URL` (по умолчанию
 `/api/exchange/payment/doverkapay/callback`). На ключе DoverkaPay должна быть
 выключена их KYC-верификация: EX88 использует собственную проверку. Курс
-DoverkaPay не используется.
+DoverkaPay не используется. Перед созданием QR EX88 сам получает доступные
+валюты через `GET /v1/currencies` и выбирает активную валюту обмена.
 
 ## Заголовки
 

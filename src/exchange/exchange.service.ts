@@ -1983,6 +1983,7 @@ export class ExchangeService {
       providerPayment = await this.rubPaymentProvider.createPayment({
         externalId: exchange.externalId,
         amount,
+        currency: exchange.fromCurrency,
         callbackUrl,
         description: exchange.wallet,
         customer: {

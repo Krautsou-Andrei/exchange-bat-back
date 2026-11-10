@@ -321,7 +321,13 @@ describe("RubPaymentProviderService DoverkaPay", () => {
   it("creates an SBP QR with the locally calculated RUB amount", async () => {
     process.env.DOVERKAPAY_API_URL = "https://api.doverkapay.test";
     process.env.DOVERKAPAY_API_KEY = "dpk_test_key";
-    process.env.DOVERKAPAY_RUB_CURRENCY_ID = "1";
+    jest.spyOn(axios, "get").mockResolvedValue({
+      status: 200,
+      headers: {},
+      data: [
+        { currency_id: 17, currency_name: "Russian ruble", symbol: "RUB" },
+      ],
+    } as never);
     const post = jest.spyOn(axios, "post").mockResolvedValue({
       data: {
         id: 42,
@@ -337,6 +343,7 @@ describe("RubPaymentProviderService DoverkaPay", () => {
     const result = await service.createPayment({
       externalId: "order-doverka",
       amount: 1500.5,
+      currency: "RUB",
       callbackUrl: "https://api.example/callback",
       provider: "DOVERKAPAY",
       rateSource: "CBR",
@@ -350,7 +357,7 @@ describe("RubPaymentProviderService DoverkaPay", () => {
     expect(post).toHaveBeenCalledWith(
       "https://api.doverkapay.test/v1/payments",
       expect.objectContaining({
-        currency_id: 1,
+        currency_id: 17,
         amount_rub: "1500.50",
         order_transaction_id: "order-doverka",
         require_verification: false,
@@ -368,7 +375,11 @@ describe("RubPaymentProviderService DoverkaPay", () => {
 
   it("rejects a provider response that requires DoverkaPay KYC", async () => {
     process.env.DOVERKAPAY_API_KEY = "dpk_test_key";
-    process.env.DOVERKAPAY_RUB_CURRENCY_ID = "1";
+    jest.spyOn(axios, "get").mockResolvedValue({
+      status: 200,
+      headers: {},
+      data: [{ currency_id: 17, symbol: "RUB" }],
+    } as never);
     jest.spyOn(axios, "post").mockResolvedValue({
       data: {
         id: 43,
@@ -388,10 +399,38 @@ describe("RubPaymentProviderService DoverkaPay", () => {
     ).rejects.toThrow("DoverkaPay KYC is enabled");
   });
 
+  it("refuses to create a QR when the requested currency is unavailable", async () => {
+    process.env.DOVERKAPAY_API_KEY = "dpk_test_key";
+    const get = jest.spyOn(axios, "get").mockResolvedValue({
+      status: 200,
+      headers: {},
+      data: [{ currency_id: 1, symbol: "USDT" }],
+    } as never);
+    const post = jest.spyOn(axios, "post");
+    const service = new RubPaymentProviderService({} as never);
+
+    await expect(
+      service.createPayment({
+        externalId: "order-without-rub",
+        amount: 1,
+        currency: "RUB",
+        callbackUrl: "https://api.example/callback",
+        provider: "DOVERKAPAY",
+      }),
+    ).rejects.toThrow("DoverkaPay has no active currency RUB");
+
+    expect(get).toHaveBeenCalledWith(
+      "https://api.doverkapay.com/v1/currencies",
+      expect.objectContaining({
+        headers: { Authorization: "Bearer dpk_test_key" },
+      }),
+    );
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it("requests a full refund by local order transaction id", async () => {
     process.env.DOVERKAPAY_API_URL = "https://api.doverkapay.test";
     process.env.DOVERKAPAY_API_KEY = "dpk_test_key";
-    process.env.DOVERKAPAY_RUB_CURRENCY_ID = "1";
     const post = jest.spyOn(axios, "post").mockResolvedValue({
       status: 202,
       data: { id: "refund-1", status: "PENDING" },
