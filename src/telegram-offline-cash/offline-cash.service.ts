@@ -245,6 +245,47 @@ export class OfflineCashService {
     });
   }
 
+  async getDiscrepantShift(id: string) {
+    return this.prisma.offlineShift.findFirst({
+      where: { id, status: OFFLINE_SHIFT_STATUS.DISCREPANCY_PENDING },
+      include: { desk: true, cashier: true },
+    });
+  }
+
+  async resumeDiscrepantShift(id: string, actorId?: string) {
+    const shift = await this.prisma.offlineShift.findUnique({
+      where: { id },
+      include: { desk: true, cashier: true },
+    });
+    if (!shift) throw new NotFoundException("Смена не найдена");
+    if (shift.status === OFFLINE_SHIFT_STATUS.OPEN) return shift;
+    if (shift.status !== OFFLINE_SHIFT_STATUS.DISCREPANCY_PENDING) {
+      throw new BadRequestException("Повторное закрытие смены недоступно");
+    }
+
+    const updated = await this.prisma.offlineShift.update({
+      where: { id },
+      data: { status: OFFLINE_SHIFT_STATUS.OPEN },
+      include: { desk: true, cashier: true },
+    });
+    await this.audit(
+      updated.desk.botId,
+      actorId,
+      "SHIFT_DISCREPANCY_RETRY_ENABLED",
+      "shift",
+      updated.id,
+    );
+    return updated;
+  }
+
+  async resumeDiscrepantShiftForDesk(deskId: string, actorId?: string) {
+    const shift = await this.prisma.offlineShift.findFirst({
+      where: { deskId, status: OFFLINE_SHIFT_STATUS.DISCREPANCY_PENDING },
+      orderBy: { openedAt: "desc" },
+    });
+    return shift ? this.resumeDiscrepantShift(shift.id, actorId) : null;
+  }
+
   async getOfflineDirections() {
     const rates = await this.rates.getRates();
     return rates
@@ -1346,6 +1387,82 @@ export class OfflineCashService {
       desk.botId,
       actorId || cashierId,
       "SHIFT_CLOSED",
+      "shift",
+      shift.id,
+    );
+    return shift;
+  }
+
+  async closeShiftWithApprovedBalances(
+    deskId: string,
+    cashierId: string,
+    actualBalances: Balance,
+    actorId?: string,
+  ) {
+    const activeShift = await this.getActiveShift(deskId, cashierId);
+    if (
+      !activeShift ||
+      activeShift.status !== OFFLINE_SHIFT_STATUS.DISCREPANCY_PENDING
+    ) {
+      throw new BadRequestException(
+        "Подтверждение расхождения для закрытия смены недоступно",
+      );
+    }
+    const expectedBalances = await this.getDeskBalances(deskId);
+    const currencies = new Set([
+      ...Object.keys(expectedBalances),
+      ...Object.keys(actualBalances),
+    ]);
+    const corrections = [...currencies]
+      .map((currency) => ({
+        currency,
+        amount: Number(
+          (
+            (actualBalances[currency] || 0) - (expectedBalances[currency] || 0)
+          ).toFixed(8),
+        ),
+      }))
+      .filter((correction) => correction.amount !== 0);
+
+    const shift = await this.prisma.$transaction(async (tx) => {
+      if (corrections.length) {
+        await tx.offlineCashMovement.createMany({
+          data: corrections.map((correction) => ({
+            deskId,
+            cashierId,
+            shiftId: activeShift.id,
+            type: OFFLINE_MOVEMENT_TYPE.ADJUSTMENT,
+            status: OFFLINE_MOVEMENT_STATUS.POSTED,
+            currency: correction.currency,
+            amount: correction.amount,
+            reason: "CLOSING_BALANCE_APPROVED_BY_ADMIN",
+            idempotencyKey: randomUUID(),
+            correlationId: activeShift.id,
+            postedAt: new Date(),
+          })),
+        });
+      }
+      return tx.offlineShift.update({
+        where: { id: activeShift.id },
+        data: {
+          status: OFFLINE_SHIFT_STATUS.CLOSED,
+          closingBalances: actualBalances as Prisma.InputJsonValue,
+          actualBalances: actualBalances as Prisma.InputJsonValue,
+          closedAt: new Date(),
+          activeDeskKey: null,
+          activeCashierKey: null,
+        },
+      });
+    });
+    await this.audit(
+      (
+        await this.prisma.offlineCashDesk.findUniqueOrThrow({
+          where: { id: deskId },
+          select: { botId: true },
+        })
+      ).botId,
+      actorId || cashierId,
+      "SHIFT_CLOSED_WITH_APPROVED_DISCREPANCY",
       "shift",
       shift.id,
     );

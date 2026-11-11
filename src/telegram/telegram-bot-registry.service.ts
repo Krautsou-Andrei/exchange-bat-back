@@ -333,6 +333,53 @@ export class TelegramBotRegistryService
       bot.action("offline_cash:shift:close:cancel", (ctx) =>
         this.offlineCashBot.cancelCloseShift(config, ctx),
       );
+      bot.action(/^oc:cd:edit:(.+)$/, (ctx) =>
+        this.offlineCashBot.beginCloseReconciliation(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^oc:cd:retry:(.+)$/, (ctx) =>
+        this.offlineCashBot.allowCloseDiscrepancyRetry(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^oc:cr:currency:(.+)$/, (ctx) =>
+        this.offlineCashBot.chooseCloseReconciliationCurrency(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action("oc:cr:edit", (ctx) =>
+        this.offlineCashBot.editCloseReconciliation(config, ctx),
+      );
+      bot.action(/^oc:cr:admin-edit:(.+)$/, (ctx) =>
+        this.offlineCashBot.beginAdminCloseReconciliationEdit(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action("oc:cr:send", (ctx) =>
+        this.offlineCashBot.sendCloseReconciliation(config, ctx),
+      );
+      bot.action("oc:cr:cancel", (ctx) =>
+        this.offlineCashBot.cancelCloseReconciliationEdit(config, ctx),
+      );
+      bot.action(/^oc:cr:admin-confirm:(.+)$/, (ctx) =>
+        this.offlineCashBot.confirmCloseReconciliationByAdmin(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action("oc:cr:cashier-confirm", (ctx) =>
+        this.offlineCashBot.confirmCloseReconciliationByCashier(config, ctx),
+      );
       bot.action(/^offline_cash:admin:stop:desk:(.+)$/, (ctx) =>
         this.offlineCashBot.chooseDeskToStop(
           config,

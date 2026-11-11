@@ -113,3 +113,115 @@ describe("TelegramOfflineCashBotService movement callbacks", () => {
     expect(Buffer.byteLength(callbackData, "utf8")).toBeLessThanOrEqual(64);
   });
 });
+
+describe("TelegramOfflineCashBotService closing a shift", () => {
+  it("updates one prompt while the cashier enters each closing balance", async () => {
+    const { service, telegramMessage } = createService();
+    const reply = jest.fn().mockResolvedValue({ message_id: 77 });
+    const editMessageText = jest.fn().mockResolvedValue(undefined);
+    const context = {
+      from: { id: 42 },
+      chat: { id: 42 },
+      reply,
+      telegram: { editMessageText },
+    };
+    const pending = {
+      deskId: "desk-id",
+      cashierId: "cashier-id",
+      currencies: ["RUB", "THB"],
+      balances: {} as Record<string, number>,
+    };
+    (service as any).pendingCloseShifts.set("offline-bot:42", pending);
+    telegramMessage.renderTemplate.mockImplementation(
+      async (_key: string, variables: Record<string, unknown>) =>
+        `Внесено ${variables.completed} из ${variables.total}. ${variables.currency}`,
+    );
+
+    await (service as any).requestNextCloseBalance(
+      { id: "offline-bot" },
+      context,
+    );
+
+    expect(reply).toHaveBeenCalledTimes(1);
+    expect(reply).toHaveBeenCalledWith("Внесено 0 из 2. RUB", {
+      parse_mode: "HTML",
+    });
+
+    pending.balances.RUB = 100;
+    await (service as any).requestNextCloseBalance(
+      { id: "offline-bot" },
+      context,
+    );
+
+    expect(reply).toHaveBeenCalledTimes(1);
+    expect(editMessageText).toHaveBeenCalledWith(
+      "42",
+      77,
+      undefined,
+      "Внесено 1 из 2. THB",
+      { parse_mode: "HTML" },
+    );
+  });
+
+  it("formats the expected, actual and difference for every currency", () => {
+    const { service } = createService();
+
+    expect(
+      (service as any).formatBalanceDifference(
+        { RUB: 500, THB: 1000 },
+        { RUB: 268, THB: 1000 },
+      ),
+    ).toBe(
+      "RUB: расчётно — <b>500</b>, фактически — <b>268</b>, разница — <b>-232</b>\nTHB: расчётно — <b>1000</b>, фактически — <b>1000</b>, разница — <b>0</b>",
+    );
+  });
+
+  it("does not include cash balances in the retry-close notification", async () => {
+    const { service, telegramMessage } = createService();
+    const sendMessage = jest.fn().mockResolvedValue(undefined);
+    const getDeskBalances = jest.fn();
+    (service as any).offlineCash.getDeskBalances = getDeskBalances;
+
+    await (service as any).notifyCashierCloseRetryAvailable(
+      { id: "offline-bot" },
+      { telegram: { sendMessage } },
+      { deskId: "desk-id", cashier: { telegramId: "42" } },
+    );
+
+    expect(getDeskBalances).not.toHaveBeenCalled();
+    expect(telegramMessage.renderTemplate).toHaveBeenCalledWith(
+      "OFFLINE_CASH_CLOSE_RETRY_AVAILABLE",
+    );
+  });
+
+  it("offers reconciliation editing instead of a deposit or withdrawal on a close discrepancy", async () => {
+    const { service } = createService();
+    const sendMessage = jest.fn().mockResolvedValue(undefined);
+    Object.assign((service as any).offlineCash, {
+      getDiscrepantShift: jest.fn().mockResolvedValue({
+        id: "shift-id",
+        deskId: "desk-id",
+        desk: { title: "Касса Пхукет" },
+        actualBalances: { RUB: 268 },
+      }),
+      getDeskBalances: jest.fn().mockResolvedValue({ RUB: 500 }),
+      getAssignedAdminTelegramId: jest.fn().mockResolvedValue("100"),
+      getAdminChatId: jest.fn(),
+    });
+
+    await (service as any).notifyAdminAboutCloseDiscrepancy(
+      { id: "offline-bot" },
+      { telegram: { sendMessage } },
+      "shift-id",
+    );
+
+    const keyboard = sendMessage.mock.calls[0][2].reply_markup.inline_keyboard;
+    const callbackData = keyboard
+      .flat()
+      .map((button: { callback_data: string }) => button.callback_data);
+    expect(callbackData).toEqual([
+      "oc:cd:edit:shift-id",
+      "oc:cd:retry:shift-id",
+    ]);
+  });
+});

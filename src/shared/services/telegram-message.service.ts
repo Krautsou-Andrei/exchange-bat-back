@@ -208,27 +208,73 @@ export class TelegramMessageService {
   private async seedOfflineCashTemplatesOnce(
     defaults: typeof TELEGRAM_MESSAGE_CATALOG,
   ) {
-    const versionKey = "__OFFLINE_CASH_TEMPLATES_VERSION_20261107_1__";
+    const versionKey = "__OFFLINE_CASH_TEMPLATES_VERSION_20261111_2__";
     const version = await this.prisma.telegramMessage.findUnique({
       where: { key: versionKey },
       select: { key: true },
     });
     if (version) return;
 
-    const template = defaults.find(
+    const notAssignedTemplate = defaults.find(
       (value) => value.key === "OFFLINE_CASH_NOT_ASSIGNED",
     );
-    if (!template) return;
+    const discrepancyTemplate = defaults.find(
+      (value) => value.key === "OFFLINE_CASH_SHIFT_DISCREPANCY",
+    );
+    const adminDiscrepancyTemplate = defaults.find(
+      (value) => value.key === "OFFLINE_CASH_ADMIN_CLOSE_DISCREPANCY",
+    );
+    const retryTemplate = defaults.find(
+      (value) => value.key === "OFFLINE_CASH_CLOSE_RETRY_AVAILABLE",
+    );
+    if (
+      !notAssignedTemplate ||
+      !discrepancyTemplate ||
+      !adminDiscrepancyTemplate ||
+      !retryTemplate
+    ) {
+      return;
+    }
 
     await this.prisma.$transaction([
       this.prisma.telegramMessage.updateMany({
         where: {
-          key: template.key,
+          key: notAssignedTemplate.key,
           text: "Вам не назначена активная касса. Обратитесь к администратору.",
         },
         data: {
-          text: template.text,
-          label: template.label,
+          text: notAssignedTemplate.text,
+          label: notAssignedTemplate.label,
+        },
+      }),
+      this.prisma.telegramMessage.updateMany({
+        where: {
+          key: discrepancyTemplate.key,
+          text: "Остатки не совпали. Смена не закрыта. Обратитесь к администратору для решения расхождения.",
+        },
+        data: {
+          text: discrepancyTemplate.text,
+          label: discrepancyTemplate.label,
+        },
+      }),
+      this.prisma.telegramMessage.updateMany({
+        where: {
+          key: adminDiscrepancyTemplate.key,
+          text: "<b>Остатки не совпали</b>\n\nКасса: <b>{{deskTitle}}</b>\n\n{{balances}}\n\nВыберите действие.",
+        },
+        data: {
+          text: adminDiscrepancyTemplate.text,
+          label: adminDiscrepancyTemplate.label,
+        },
+      }),
+      this.prisma.telegramMessage.updateMany({
+        where: {
+          key: retryTemplate.key,
+          text: "Остатки кассы обновлены. Можно повторить закрытие смены.\n\n{{balances}}",
+        },
+        data: {
+          text: retryTemplate.text,
+          label: retryTemplate.label,
         },
       }),
       this.prisma.telegramMessage.upsert({
@@ -236,7 +282,7 @@ export class TelegramMessageService {
         create: {
           key: versionKey,
           label: "Offline cash templates version",
-          text: "2026-11-07.1",
+          text: "2026-11-11.2",
         },
         update: {},
       }),

@@ -142,6 +142,10 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Офлайн-касса: завершённая операция и остатки",
     text: "Операция завершена. Текущие остатки кассы:\n\n{{balances}}",
   },
+  OFFLINE_CASH_MOVEMENT_COMPLETED_CASHIER: {
+    label: "Офлайн-касса: завершённое пополнение или снятие для кассира",
+    text: "<b>{{movementType}}</b>\n{{movementBalances}}\n\n<b>Всего в кассе</b>\n{{totalBalances}}",
+  },
   OFFLINE_CASH_MOVEMENT_SENT: {
     label: "Офлайн-касса: движение отправлено кассиру",
     text: "Операция отправлена кассиру для подтверждения.",
@@ -218,6 +222,10 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Офлайн-касса: смена открыта",
     text: "Смена по кассе <b>{{deskTitle}}</b> открыта.",
   },
+  OFFLINE_CASH_ADMIN_SHIFT_OPENED: {
+    label: "Офлайн-касса: уведомление администратору об открытии смены",
+    text: "<b>Касса открыта</b>\n\nКасса: <b>{{deskTitle}}</b>\n\nОстатки:\n{{balances}}",
+  },
   OFFLINE_CASH_SHIFT_ALREADY_OPEN: {
     label: "Офлайн-касса: смена уже открыта",
     text: "Смена уже открыта. Продолжайте работу по кассе {{deskTitle}}.",
@@ -262,6 +270,10 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Офлайн-касса: ввод остатка валюты",
     text: "Введите фактический остаток в {{currency}}.",
   },
+  OFFLINE_CASH_CLOSE_ENTER_NEXT_BALANCE: {
+    label: "Офлайн-касса: пошаговый ввод остатков при закрытии",
+    text: "Укажите фактические остатки. Внесено остатков {{completed}} из {{total}}.\n\nВнесите остаток в {{currency}}.",
+  },
   OFFLINE_CASH_CLOSE_REVIEW: {
     label: "Офлайн-касса: сверка закрытия смены",
     text: "<b>Закрытие смены</b>\n\n{{balances}}\n\nПодтвердите закрытие смены.",
@@ -270,9 +282,49 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Офлайн-касса: смена закрыта",
     text: "Смена по кассе <b>{{deskTitle}}</b> закрыта.",
   },
+  OFFLINE_CASH_ADMIN_SHIFT_CLOSED: {
+    label: "Офлайн-касса: уведомление администратору о закрытии смены",
+    text: "<b>Касса закрыта</b>\n\nКасса: <b>{{deskTitle}}</b>\n\nОстатки:\n{{balances}}",
+  },
   OFFLINE_CASH_SHIFT_DISCREPANCY: {
     label: "Офлайн-касса: кассовый разрыв",
-    text: "Остатки не совпали. Смена не закрыта. Обратитесь к администратору для решения расхождения.",
+    text: "Остатки не совпали. Смена не закрыта. Информация об остатках кассы отправлена администратору.",
+  },
+  OFFLINE_CASH_ADMIN_CLOSE_DISCREPANCY: {
+    label: "Офлайн-касса: расхождение остатков для администратора",
+    text: "<b>Остатки не совпали</b>\n\nКасса: <b>{{deskTitle}}</b>\n\n{{balances}}",
+  },
+  OFFLINE_CASH_CLOSE_RETRY_AVAILABLE: {
+    label: "Офлайн-касса: можно повторить закрытие смены",
+    text: "Можете повторить закрытие смены.",
+  },
+  OFFLINE_CASH_CLOSE_RECONCILIATION_SELECT_CURRENCY: {
+    label: "Офлайн-касса: выбор валюты при согласовании закрытия",
+    text: "Выберите валюту, остаток которой нужно изменить.",
+  },
+  OFFLINE_CASH_CLOSE_RECONCILIATION_ENTER_BALANCE: {
+    label: "Офлайн-касса: ввод остатка при согласовании закрытия",
+    text: "Введите фактический остаток в {{currency}}.",
+  },
+  OFFLINE_CASH_CLOSE_RECONCILIATION_REVIEW: {
+    label: "Офлайн-касса: изменённые остатки при закрытии",
+    text: "<b>Закрытие смены: изменённые остатки</b>\n\n{{balances}}",
+  },
+  OFFLINE_CASH_CLOSE_RECONCILIATION_SENT_TO_CASHIER: {
+    label: "Офлайн-касса: остатки закрытия отправлены кассиру",
+    text: "Изменённые остатки отправлены кассиру для подтверждения.",
+  },
+  OFFLINE_CASH_CLOSE_RECONCILIATION_SENT_TO_ADMIN: {
+    label: "Офлайн-касса: остатки закрытия отправлены администратору",
+    text: "Остатки отправлены администратору для подтверждения.",
+  },
+  OFFLINE_CASH_CLOSE_RECONCILIATION_CASHIER_REVIEW: {
+    label: "Офлайн-касса: согласованные остатки закрытия для кассира",
+    text: "<b>Остатки согласованы администратором.</b>\n\n{{balances}}\n\nПодтвердите закрытие смены или продолжите изменения.",
+  },
+  OFFLINE_CASH_CLOSE_RECONCILIATION_ADMIN_REVIEW: {
+    label: "Офлайн-касса: остатки закрытия на подтверждение администратору",
+    text: "<b>Закрытие смены: требуется подтверждение</b>\n\n{{balances}}",
   },
   TWO_CAN_PHONE_NEW: {
     label: "2can: телефон без сохраненного номера",

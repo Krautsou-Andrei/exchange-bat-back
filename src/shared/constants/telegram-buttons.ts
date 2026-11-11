@@ -206,6 +206,46 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     text: "Отменить закрытие",
     url: "",
   },
+  OFFLINE_CASH_ADMIN_REPEAT_CLOSE: {
+    label: "Офлайн-касса: разрешить повторное закрытие смены",
+    text: "Повторить закрытие",
+    url: "",
+  },
+  OFFLINE_CASH_EDIT_CLOSE_BALANCE: {
+    label: "Офлайн-касса: изменить остатки при закрытии смены",
+    text: "Изменить сумму",
+    url: "",
+  },
+  OFFLINE_CASH_ADD_CLOSE_CURRENCY: {
+    label: "Офлайн-касса: добавить валюту при согласовании закрытия",
+    text: "Внести другую валюту",
+    url: "",
+  },
+  OFFLINE_CASH_SEND_CLOSE_TO_CASHIER: {
+    label: "Офлайн-касса: отправить остатки закрытия кассиру",
+    text: "Отправить кассиру",
+    url: "",
+  },
+  OFFLINE_CASH_SEND_CLOSE_TO_ADMIN: {
+    label: "Офлайн-касса: отправить остатки закрытия администратору",
+    text: "Отправить админу",
+    url: "",
+  },
+  OFFLINE_CASH_CANCEL_CLOSE_EDIT: {
+    label: "Офлайн-касса: отменить изменение остатков при закрытии",
+    text: "Отменить",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_CONFIRM_CLOSE_BALANCE: {
+    label: "Офлайн-касса: подтвердить остатки закрытия кассиру",
+    text: "Подтвердить сумму",
+    url: "",
+  },
+  OFFLINE_CASH_CASHIER_CONFIRM_CLOSE_BALANCE: {
+    label: "Офлайн-касса: подтвердить закрытие с согласованными остатками",
+    text: "Подтвердить закрытие смены",
+    url: "",
+  },
   QR_USDT_CREATE: {
     label: "QR-бот USDT: создать обмен",
     text: "Создать USDT",

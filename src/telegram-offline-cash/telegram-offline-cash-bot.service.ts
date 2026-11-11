@@ -26,6 +26,11 @@ type PendingExchange = PendingOpenShift & {
 type PendingCloseShift = PendingOpenShift & {
   currencies: string[];
   balances: Record<string, number>;
+  promptMessageId?: number;
+  promptChatId?: string;
+};
+type PendingCloseReconciliation = PendingOpenShift & {
+  shiftId: string;
 };
 type PendingStopDesk = {
   deskId: string;
@@ -52,6 +57,14 @@ export class TelegramOfflineCashBotService {
   private readonly pendingOpeningBalanceCurrencies = new Map<string, string>();
   private readonly pendingExchanges = new Map<string, PendingExchange>();
   private readonly pendingCloseShifts = new Map<string, PendingCloseShift>();
+  private readonly pendingCloseReconciliations = new Map<
+    string,
+    PendingCloseReconciliation
+  >();
+  private readonly pendingCloseReconciliationCurrencies = new Map<
+    string,
+    string
+  >();
   private readonly pendingStopDesks = new Map<string, PendingStopDesk>();
   private readonly pendingDeskCreations = new Map<
     string,
@@ -123,6 +136,12 @@ export class TelegramOfflineCashBotService {
     if (!activeShift) {
       rows.push([await this.telegramButton.getText("OFFLINE_CASH_OPEN_SHIFT")]);
       return Markup.keyboard(rows).resize();
+    }
+
+    if (activeShift.status !== "OPEN") {
+      return rows.length
+        ? Markup.keyboard(rows).resize()
+        : Markup.removeKeyboard();
     }
 
     rows.push([
@@ -218,6 +237,13 @@ export class TelegramOfflineCashBotService {
       );
       this.pendingOpenShifts.delete(this.stateKey(config, ctx));
       const desk = await this.offlineCash.getDesk(pending.deskId);
+      await this.notifyAdminAboutShiftOpened(
+        config,
+        ctx,
+        pending.deskId,
+        desk.title,
+        pending.balances || {},
+      );
       await ctx.reply(
         await this.telegramMessage.renderTemplate("OFFLINE_CASH_SHIFT_OPENED", {
           deskTitle: desk.title,
@@ -429,24 +455,13 @@ export class TelegramOfflineCashBotService {
       );
       this.pendingOpenShifts.delete(key);
       const desk = await this.offlineCash.getDesk(pending.deskId);
-      const targetAdmin =
-        (await this.offlineCash.getAssignedAdminTelegramId(pending.deskId)) ||
-        (await this.offlineCash.getAdminChatId(config.id));
-      if (targetAdmin) {
-        await ctx.telegram
-          .sendMessage(
-            targetAdmin,
-            await this.telegramMessage.renderTemplate(
-              "OFFLINE_CASH_OPENING_ACCEPTED_BY_CASHIER",
-              {
-                deskTitle: desk.title,
-                balances: this.formatOpeningBalances(pending),
-              },
-            ),
-            { parse_mode: "HTML" },
-          )
-          .catch(() => undefined);
-      }
+      await this.notifyAdminAboutShiftOpened(
+        config,
+        ctx,
+        pending.deskId,
+        desk.title,
+        pending.balances,
+      );
       await ctx.reply(
         await this.telegramMessage.renderTemplate("OFFLINE_CASH_SHIFT_OPENED", {
           deskTitle: desk.title,
@@ -632,6 +647,26 @@ export class TelegramOfflineCashBotService {
       this.pendingOpenShifts.set(key, pendingOpening);
       this.pendingOpeningBalanceCurrencies.delete(key);
       await this.showOpeningBalancesReview(config, ctx, pendingOpening);
+      return;
+    }
+    const closeReconciliationCurrency =
+      this.pendingCloseReconciliationCurrencies.get(key);
+    const pendingCloseReconciliation =
+      this.pendingCloseReconciliations.get(key);
+    if (closeReconciliationCurrency && pendingCloseReconciliation?.balances) {
+      const amount = Number(ctx.message.text.trim().replace(",", "."));
+      if (!Number.isFinite(amount) || amount < 0) {
+        await ctx.reply("Введите неотрицательное число.");
+        return;
+      }
+      pendingCloseReconciliation.balances[closeReconciliationCurrency] = amount;
+      this.pendingCloseReconciliations.set(key, pendingCloseReconciliation);
+      this.pendingCloseReconciliationCurrencies.delete(key);
+      await this.showCloseReconciliationReview(
+        config,
+        ctx,
+        pendingCloseReconciliation,
+      );
       return;
     }
     const pendingMovement = this.pendingMovements.get(key);
@@ -886,8 +921,21 @@ export class TelegramOfflineCashBotService {
       );
       return;
     }
-    if (!(await this.offlineCash.getActiveShift(desk.id, cashier.id))) {
+    const activeShift = await this.offlineCash.getActiveShift(
+      desk.id,
+      cashier.id,
+    );
+    if (!activeShift) {
       await ctx.reply("Открытая смена не найдена.");
+      return;
+    }
+    if (activeShift.status !== "OPEN") {
+      await ctx.reply(
+        await this.telegramMessage.renderTemplate(
+          "OFFLINE_CASH_SHIFT_DISCREPANCY",
+        ),
+        Markup.removeKeyboard(),
+      );
       return;
     }
     const detail = await this.offlineCash.getDesk(desk.id);
@@ -925,8 +973,16 @@ export class TelegramOfflineCashBotService {
         pending.balances,
         pending.cashierId,
       );
+      await this.clearCloseShiftPrompt(ctx, pending);
       this.pendingCloseShifts.delete(key);
       const desk = await this.offlineCash.getDesk(pending.deskId);
+      await this.notifyAdminAboutShiftClosed(
+        config,
+        ctx,
+        pending.deskId,
+        desk.title,
+        pending.balances,
+      );
       await ctx.reply(
         await this.telegramMessage.renderTemplate("OFFLINE_CASH_SHIFT_CLOSED", {
           deskTitle: desk.title,
@@ -936,23 +992,304 @@ export class TelegramOfflineCashBotService {
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Не удалось закрыть смену.";
+      if (!message.includes("Остатки не совпали")) {
+        await ctx.reply(message);
+        return;
+      }
+
+      this.pendingCloseShifts.delete(key);
+      await this.clearCloseShiftPrompt(ctx, pending);
+      const shift = await this.offlineCash.getActiveShift(
+        pending.deskId,
+        pending.cashierId,
+      );
+      if (shift?.status === "DISCREPANCY_PENDING") {
+        await this.notifyAdminAboutCloseDiscrepancy(config, ctx, shift.id);
+      }
       await ctx.reply(
-        message.includes("Остатки не совпали")
-          ? await this.telegramMessage.renderTemplate(
-              "OFFLINE_CASH_SHIFT_DISCREPANCY",
-            )
-          : message,
+        await this.telegramMessage.renderTemplate(
+          "OFFLINE_CASH_SHIFT_DISCREPANCY",
+        ),
+        Markup.removeKeyboard(),
       );
     }
   }
 
   async cancelCloseShift(config: TelegramBot, ctx: Context) {
     if (ctx.callbackQuery) await ctx.answerCbQuery();
-    this.pendingCloseShifts.delete(this.stateKey(config, ctx));
+    const key = this.stateKey(config, ctx);
+    const pending = this.pendingCloseShifts.get(key);
+    if (pending) await this.clearCloseShiftPrompt(ctx, pending);
+    this.pendingCloseShifts.delete(key);
     await ctx.reply(
       "Закрытие смены отменено.",
       await this.createMainKeyboard(config, ctx),
     );
+  }
+
+  async beginCloseReconciliation(
+    config: TelegramBot,
+    ctx: Context,
+    shiftId: string,
+  ) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    if (!(await this.hasAdminAccess(config, ctx))) return;
+    const shift = await this.offlineCash.getDiscrepantShift(shiftId);
+    if (!shift) return;
+    const expectedBalances = await this.offlineCash.getDeskBalances(
+      shift.deskId,
+    );
+    this.pendingCloseReconciliations.set(this.stateKey(config, ctx), {
+      shiftId,
+      deskId: shift.deskId,
+      cashierId: shift.cashierId,
+      balances: this.asBalance(shift.actualBalances),
+      expectedBalances,
+      submittedBalances: this.asBalance(shift.actualBalances),
+      editingByAdmin: true,
+    });
+    await this.showCloseReconciliationCurrencyChoices(config, ctx);
+  }
+
+  async chooseCloseReconciliationCurrency(
+    config: TelegramBot,
+    ctx: Context,
+    currency: string,
+  ) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    const key = this.stateKey(config, ctx);
+    if (!this.pendingCloseReconciliations.has(key)) return;
+    this.pendingCloseReconciliationCurrencies.set(key, currency);
+    await ctx.reply(
+      await this.telegramMessage.renderTemplate(
+        "OFFLINE_CASH_CLOSE_RECONCILIATION_ENTER_BALANCE",
+        { currency },
+      ),
+    );
+  }
+
+  async editCloseReconciliation(config: TelegramBot, ctx: Context) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    const pending = this.pendingCloseReconciliations.get(
+      this.stateKey(config, ctx),
+    );
+    if (!pending) return;
+    if (await this.hasAdminAccess(config, ctx)) {
+      pending.editingByAdmin = true;
+    } else {
+      pending.editingByAdmin = false;
+    }
+    this.pendingCloseReconciliations.set(this.stateKey(config, ctx), pending);
+    await this.showCloseReconciliationCurrencyChoices(config, ctx);
+  }
+
+  async beginAdminCloseReconciliationEdit(
+    config: TelegramBot,
+    ctx: Context,
+    shiftId: string,
+  ) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    if (!(await this.hasAdminAccess(config, ctx))) return;
+    const entry = this.findPendingCloseReconciliation(config.id, shiftId);
+    if (!entry) return;
+    this.pendingCloseReconciliations.delete(entry.key);
+    entry.pending.editingByAdmin = true;
+    this.pendingCloseReconciliations.set(
+      this.stateKey(config, ctx),
+      entry.pending,
+    );
+    await this.showCloseReconciliationCurrencyChoices(config, ctx);
+  }
+
+  async cancelCloseReconciliationEdit(config: TelegramBot, ctx: Context) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    const key = this.stateKey(config, ctx);
+    const pending = this.pendingCloseReconciliations.get(key);
+    if (!pending) return;
+    this.pendingCloseReconciliationCurrencies.delete(key);
+    if (pending.editingByAdmin) {
+      pending.balances = {
+        ...(pending.submittedBalances || pending.expectedBalances || {}),
+      };
+      pending.editingByAdmin = false;
+      await this.showCloseReconciliationAdminReview(ctx, pending);
+      return;
+    }
+    if (pending.approvedBalances) {
+      pending.balances = { ...pending.approvedBalances };
+      await this.sendCloseReconciliationToCashier(
+        ctx,
+        pending,
+        ctx.from?.id ? String(ctx.from.id) : "",
+      );
+    }
+  }
+
+  async sendCloseReconciliation(config: TelegramBot, ctx: Context) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    const key = this.stateKey(config, ctx);
+    const pending = this.pendingCloseReconciliations.get(key);
+    if (!pending?.balances) return;
+    const cashier = (await this.offlineCash.listCashiers(config.id)).data.find(
+      (item) => item.id === pending.cashierId,
+    );
+    if (!cashier) return;
+    if (pending.editingByAdmin) {
+      pending.approvedBalances = { ...pending.balances };
+      pending.editingByAdmin = false;
+      this.pendingCloseReconciliations.delete(key);
+      this.pendingCloseReconciliations.set(
+        `${config.id}:${cashier.telegramId}`,
+        pending,
+      );
+      await this.sendCloseReconciliationToCashier(
+        ctx,
+        pending,
+        cashier.telegramId,
+      );
+      await ctx.reply(
+        await this.telegramMessage.renderTemplate(
+          "OFFLINE_CASH_CLOSE_RECONCILIATION_SENT_TO_CASHIER",
+        ),
+      );
+      return;
+    }
+    const targetAdmin =
+      (await this.offlineCash.getAssignedAdminTelegramId(pending.deskId)) ||
+      (await this.offlineCash.getAdminChatId(config.id));
+    if (!targetAdmin) return;
+    pending.submittedBalances = { ...pending.balances };
+    this.pendingCloseReconciliations.delete(key);
+    this.pendingCloseReconciliations.set(
+      `${config.id}:${targetAdmin}`,
+      pending,
+    );
+    const [editText, confirmText] = await Promise.all([
+      this.telegramButton.getText("OFFLINE_CASH_EDIT_CLOSE_BALANCE"),
+      this.telegramButton.getText("OFFLINE_CASH_ADMIN_CONFIRM_CLOSE_BALANCE"),
+    ]);
+    await ctx.telegram.sendMessage(
+      targetAdmin,
+      await this.telegramMessage.renderTemplate(
+        "OFFLINE_CASH_CLOSE_RECONCILIATION_ADMIN_REVIEW",
+        {
+          balances: this.formatBalanceDifference(
+            pending.expectedBalances || {},
+            pending.balances,
+          ),
+        },
+      ),
+      {
+        parse_mode: "HTML",
+        ...Markup.inlineKeyboard([
+          [
+            Markup.button.callback(
+              editText,
+              `oc:cr:admin-edit:${pending.shiftId}`,
+            ),
+          ],
+          [
+            Markup.button.callback(
+              confirmText,
+              `oc:cr:admin-confirm:${pending.shiftId}`,
+            ),
+          ],
+        ]),
+      },
+    );
+    await ctx.reply(
+      await this.telegramMessage.renderTemplate(
+        "OFFLINE_CASH_CLOSE_RECONCILIATION_SENT_TO_ADMIN",
+      ),
+    );
+  }
+
+  async confirmCloseReconciliationByAdmin(
+    config: TelegramBot,
+    ctx: Context,
+    shiftId: string,
+  ) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    if (!(await this.hasAdminAccess(config, ctx))) return;
+    const key = this.stateKey(config, ctx);
+    const entry = this.findPendingCloseReconciliation(config.id, shiftId);
+    const pending = entry?.pending;
+    if (!pending || pending.shiftId !== shiftId || !pending.balances) return;
+    const cashier = (await this.offlineCash.listCashiers(config.id)).data.find(
+      (item) => item.id === pending.cashierId,
+    );
+    if (!cashier) return;
+    pending.approvedBalances = { ...pending.balances };
+    this.pendingCloseReconciliations.delete(entry.key);
+    this.pendingCloseReconciliations.set(
+      `${config.id}:${cashier.telegramId}`,
+      pending,
+    );
+    await this.sendCloseReconciliationToCashier(
+      ctx,
+      pending,
+      cashier.telegramId,
+    );
+  }
+
+  async confirmCloseReconciliationByCashier(config: TelegramBot, ctx: Context) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    const key = this.stateKey(config, ctx);
+    const pending = this.pendingCloseReconciliations.get(key);
+    if (
+      !pending?.balances ||
+      !pending.approvedBalances ||
+      !this.areBalancesEqual(pending.balances, pending.approvedBalances)
+    )
+      return;
+    const cashier = await this.getCashier(config, ctx);
+    if (!cashier || cashier.id !== pending.cashierId) return;
+    await this.offlineCash.closeShiftWithApprovedBalances(
+      pending.deskId,
+      pending.cashierId,
+      pending.balances,
+      pending.cashierId,
+    );
+    this.pendingCloseReconciliations.delete(key);
+    const desk = await this.offlineCash.getDesk(pending.deskId);
+    await this.notifyAdminAboutShiftClosed(
+      config,
+      ctx,
+      pending.deskId,
+      desk.title,
+      pending.balances,
+    );
+    await ctx.reply(
+      await this.telegramMessage.renderTemplate("OFFLINE_CASH_SHIFT_CLOSED", {
+        deskTitle: desk.title,
+      }),
+      await this.createMainKeyboard(config, ctx),
+    );
+  }
+
+  async allowCloseDiscrepancyRetry(
+    config: TelegramBot,
+    ctx: Context,
+    shiftId: string,
+  ) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    if (!(await this.hasAdminAccess(config, ctx))) {
+      await ctx.reply("Недостаточно прав.");
+      return;
+    }
+    try {
+      const shift = await this.offlineCash.resumeDiscrepantShift(
+        shiftId,
+        await this.getAdminActorId(ctx),
+      );
+      await this.notifyCashierCloseRetryAvailable(config, ctx, shift);
+    } catch (error) {
+      await ctx.reply(
+        error instanceof Error
+          ? error.message
+          : "Не удалось разрешить повторное закрытие смены.",
+      );
+    }
   }
 
   async handleAdminButton(config: TelegramBot, ctx: Context) {
@@ -1364,12 +1701,10 @@ export class TelegramOfflineCashBotService {
           );
         }
       } else {
-        await ctx.reply(
-          await this.telegramMessage.renderTemplate(
-            "OFFLINE_CASH_DEPOSIT_POSTED",
-          ),
-          await this.createMainKeyboard(config, ctx),
-        );
+        await ctx.reply(await this.renderCashierMovementCompleted(operation), {
+          parse_mode: "HTML",
+          ...(await this.createMainKeyboard(config, ctx)),
+        });
         await this.notifyMovementOperationPosted(config, ctx, operation.id);
       }
     } catch (error) {
@@ -1407,12 +1742,16 @@ export class TelegramOfflineCashBotService {
         await ctx.telegram
           .sendMessage(
             operation.cashier.telegramId,
-            await this.telegramMessage.renderTemplate(
-              "OFFLINE_CASH_WITHDRAWAL_COMPLETED_CASHIER",
-            ),
+            await this.renderCashierMovementCompleted(operation, balances),
+            { parse_mode: "HTML" },
           )
           .catch(() => undefined);
       }
+      await this.resumeCloseAfterMovementIfNeeded(
+        config,
+        ctx,
+        operation.deskId,
+      );
     } catch (error) {
       await ctx.reply(
         error instanceof Error
@@ -1552,10 +1891,15 @@ export class TelegramOfflineCashBotService {
         }
       } else {
         await ctx.reply(
-          await this.telegramMessage.renderTemplate(
-            "OFFLINE_CASH_DEPOSIT_POSTED",
-          ),
-          await this.createMainKeyboard(config, ctx),
+          await this.renderCashierMovementCompleted({
+            type: movement.type,
+            deskId: movement.deskId,
+            movements: [movement],
+          }),
+          {
+            parse_mode: "HTML",
+            ...(await this.createMainKeyboard(config, ctx)),
+          },
         );
       }
     } catch (error) {
@@ -1591,12 +1935,21 @@ export class TelegramOfflineCashBotService {
         { parse_mode: "HTML", ...(await this.createMainKeyboard(config, ctx)) },
       );
       if (movement.cashier?.telegramId) {
+        const balances = await this.offlineCash.getDeskBalances(
+          movement.deskId,
+        );
         await ctx.telegram
           .sendMessage(
             movement.cashier.telegramId,
-            await this.telegramMessage.renderTemplate(
-              "OFFLINE_CASH_WITHDRAWAL_COMPLETED_CASHIER",
+            await this.renderCashierMovementCompleted(
+              {
+                type: movement.type,
+                deskId: movement.deskId,
+                movements: [movement],
+              },
+              balances,
             ),
+            { parse_mode: "HTML" },
           )
           .catch(() => undefined);
       }
@@ -1904,6 +2257,7 @@ export class TelegramOfflineCashBotService {
     operationId: string,
   ) {
     const operation = await this.offlineCash.getMovementOperation(operationId);
+    await this.resumeCloseAfterMovementIfNeeded(config, ctx, operation.deskId);
     const targetAdmin =
       (await this.offlineCash.getAssignedAdminTelegramId(operation.deskId)) ||
       (await this.offlineCash.getAdminChatId(config.id));
@@ -1921,6 +2275,62 @@ export class TelegramOfflineCashBotService {
         { parse_mode: "HTML" },
       )
       .catch(() => undefined);
+  }
+
+  private async notifyAdminAboutShiftOpened(
+    config: TelegramBot,
+    ctx: Context,
+    deskId: string,
+    deskTitle: string,
+    balances: Record<string, number>,
+  ) {
+    const targetAdmin =
+      (await this.offlineCash.getAssignedAdminTelegramId(deskId)) ||
+      (await this.offlineCash.getAdminChatId(config.id));
+    if (!targetAdmin) return;
+    await ctx.telegram
+      .sendMessage(
+        targetAdmin,
+        await this.telegramMessage.renderTemplate(
+          "OFFLINE_CASH_ADMIN_SHIFT_OPENED",
+          { deskTitle, balances: this.formatBalances(balances) },
+        ),
+        { parse_mode: "HTML" },
+      )
+      .catch(() => undefined);
+  }
+
+  private async notifyAdminAboutShiftClosed(
+    config: TelegramBot,
+    ctx: Context,
+    deskId: string,
+    deskTitle: string,
+    balances: Record<string, number>,
+  ) {
+    const targetAdmin =
+      (await this.offlineCash.getAssignedAdminTelegramId(deskId)) ||
+      (await this.offlineCash.getAdminChatId(config.id));
+    if (!targetAdmin) return;
+    await ctx.telegram
+      .sendMessage(
+        targetAdmin,
+        await this.telegramMessage.renderTemplate(
+          "OFFLINE_CASH_ADMIN_SHIFT_CLOSED",
+          { deskTitle, balances: this.formatBalances(balances) },
+        ),
+        { parse_mode: "HTML" },
+      )
+      .catch(() => undefined);
+  }
+
+  private async resumeCloseAfterMovementIfNeeded(
+    config: TelegramBot,
+    ctx: Context,
+    deskId: string,
+  ) {
+    const shift = await this.offlineCash.resumeDiscrepantShiftForDesk(deskId);
+    if (!shift) return;
+    await this.notifyCashierCloseRetryAvailable(config, ctx, shift);
   }
 
   private stateKey(config: TelegramBot, ctx: Context) {
@@ -2020,6 +2430,135 @@ export class TelegramOfflineCashBotService {
           ),
         ),
       ),
+    );
+  }
+
+  private async showCloseReconciliationCurrencyChoices(
+    config: TelegramBot,
+    ctx: Context,
+  ) {
+    const pending = this.pendingCloseReconciliations.get(
+      this.stateKey(config, ctx),
+    );
+    if (!pending) return;
+    const desk = await this.offlineCash.getDesk(pending.deskId);
+    const currencies = desk.currencies.filter((currency) => currency.isActive);
+    if (!currencies.length) return;
+    await ctx.reply(
+      await this.telegramMessage.renderTemplate(
+        "OFFLINE_CASH_CLOSE_RECONCILIATION_SELECT_CURRENCY",
+      ),
+      Markup.inlineKeyboard(
+        currencies.map((currency) =>
+          Markup.button.callback(
+            currency.currency,
+            `oc:cr:currency:${currency.currency}`,
+          ),
+        ),
+      ),
+    );
+  }
+
+  private async showCloseReconciliationReview(
+    config: TelegramBot,
+    ctx: Context,
+    pending: PendingCloseReconciliation,
+  ) {
+    const [addCurrencyText, sendText, cancelText] = await Promise.all([
+      this.telegramButton.getText("OFFLINE_CASH_ADD_CLOSE_CURRENCY"),
+      this.telegramButton.getText(
+        pending.editingByAdmin
+          ? "OFFLINE_CASH_SEND_CLOSE_TO_CASHIER"
+          : "OFFLINE_CASH_SEND_CLOSE_TO_ADMIN",
+      ),
+      this.telegramButton.getText("OFFLINE_CASH_CANCEL_CLOSE_EDIT"),
+    ]);
+    await ctx.reply(
+      await this.telegramMessage.renderTemplate(
+        "OFFLINE_CASH_CLOSE_RECONCILIATION_REVIEW",
+        {
+          balances: this.formatBalanceDifference(
+            pending.expectedBalances || {},
+            pending.balances || {},
+          ),
+        },
+      ),
+      {
+        parse_mode: "HTML",
+        ...Markup.inlineKeyboard([
+          [Markup.button.callback(addCurrencyText, "oc:cr:edit")],
+          [Markup.button.callback(sendText, "oc:cr:send")],
+          [Markup.button.callback(cancelText, "oc:cr:cancel")],
+        ]),
+      },
+    );
+  }
+
+  private async showCloseReconciliationAdminReview(
+    ctx: Context,
+    pending: PendingCloseReconciliation,
+  ) {
+    const [editText, confirmText] = await Promise.all([
+      this.telegramButton.getText("OFFLINE_CASH_EDIT_CLOSE_BALANCE"),
+      this.telegramButton.getText("OFFLINE_CASH_ADMIN_CONFIRM_CLOSE_BALANCE"),
+    ]);
+    await ctx.reply(
+      await this.telegramMessage.renderTemplate(
+        "OFFLINE_CASH_CLOSE_RECONCILIATION_ADMIN_REVIEW",
+        {
+          balances: this.formatBalanceDifference(
+            pending.expectedBalances || {},
+            pending.balances || {},
+          ),
+        },
+      ),
+      {
+        parse_mode: "HTML",
+        ...Markup.inlineKeyboard([
+          [
+            Markup.button.callback(
+              editText,
+              `oc:cr:admin-edit:${pending.shiftId}`,
+            ),
+          ],
+          [
+            Markup.button.callback(
+              confirmText,
+              `oc:cr:admin-confirm:${pending.shiftId}`,
+            ),
+          ],
+        ]),
+      },
+    );
+  }
+
+  private async sendCloseReconciliationToCashier(
+    ctx: Context,
+    pending: PendingCloseReconciliation,
+    telegramId: string,
+  ) {
+    const [confirmText, editText] = await Promise.all([
+      this.telegramButton.getText("OFFLINE_CASH_CASHIER_CONFIRM_CLOSE_BALANCE"),
+      this.telegramButton.getText("OFFLINE_CASH_EDIT_CLOSE_BALANCE"),
+    ]);
+    await ctx.telegram.sendMessage(
+      telegramId,
+      await this.telegramMessage.renderTemplate(
+        "OFFLINE_CASH_CLOSE_RECONCILIATION_CASHIER_REVIEW",
+        {
+          balances: this.formatBalanceDifference(
+            pending.expectedBalances || {},
+            pending.balances || {},
+          ),
+        },
+      ),
+      {
+        parse_mode: "HTML",
+        ...Markup.inlineKeyboard([
+          [Markup.button.callback(confirmText, "oc:cr:cashier-confirm")],
+          [Markup.button.callback(editText, "oc:cr:edit")],
+        ]),
+      },
     );
   }
 
@@ -2187,6 +2726,16 @@ export class TelegramOfflineCashBotService {
       );
   }
 
+  private findPendingCloseReconciliation(botId: string, shiftId: string) {
+    return [...this.pendingCloseReconciliations.entries()]
+      .map(([key, pending]) => ({ key, pending }))
+      .find(
+        (entry) =>
+          entry.key.startsWith(`${botId}:`) &&
+          entry.pending.shiftId === shiftId,
+      );
+  }
+
   private async requestNextCloseBalance(config: TelegramBot, ctx: Context) {
     const pending = this.pendingCloseShifts.get(this.stateKey(config, ctx));
     if (!pending) return;
@@ -2194,19 +2743,15 @@ export class TelegramOfflineCashBotService {
       (currency) => pending.balances[currency] === undefined,
     );
     if (nextCurrency) {
-      await ctx.reply(
+      await this.updateCloseShiftPrompt(
+        config,
+        ctx,
+        pending,
         await this.telegramMessage.renderTemplate(
-          "OFFLINE_CASH_CLOSE_SELECT_CURRENCY",
+          "OFFLINE_CASH_CLOSE_ENTER_NEXT_BALANCE",
           {
             completed: Object.keys(pending.balances).length,
             total: pending.currencies.length,
-          },
-        ),
-      );
-      await ctx.reply(
-        await this.telegramMessage.renderTemplate(
-          "OFFLINE_CASH_CLOSE_ENTER_AMOUNT",
-          {
             currency: nextCurrency,
           },
         ),
@@ -2217,21 +2762,175 @@ export class TelegramOfflineCashBotService {
       this.telegramButton.getText("OFFLINE_CASH_CONFIRM_CLOSE_SHIFT"),
       this.telegramButton.getText("OFFLINE_CASH_CANCEL_CLOSE_SHIFT"),
     ]);
-    await ctx.reply(
+    await this.updateCloseShiftPrompt(
+      config,
+      ctx,
+      pending,
       await this.telegramMessage.renderTemplate("OFFLINE_CASH_CLOSE_REVIEW", {
         balances: this.formatBalances(pending.balances),
       }),
-      {
-        parse_mode: "HTML",
-        ...Markup.inlineKeyboard([
-          [Markup.button.callback(confirmText, "offline_cash:shift:close")],
-          [
-            Markup.button.callback(
-              cancelText,
-              "offline_cash:shift:close:cancel",
+      Markup.inlineKeyboard([
+        [Markup.button.callback(confirmText, "offline_cash:shift:close")],
+        [Markup.button.callback(cancelText, "offline_cash:shift:close:cancel")],
+      ]),
+    );
+  }
+
+  private async updateCloseShiftPrompt(
+    config: TelegramBot,
+    ctx: Context,
+    pending: PendingCloseShift,
+    text: string,
+    keyboard?: ReturnType<typeof Markup.inlineKeyboard>,
+  ) {
+    const options = { parse_mode: "HTML" as const, ...(keyboard || {}) };
+    if (pending.promptChatId && pending.promptMessageId) {
+      await ctx.telegram.editMessageText(
+        pending.promptChatId,
+        pending.promptMessageId,
+        undefined,
+        text,
+        options,
+      );
+      return;
+    }
+    const message = await ctx.reply(text, options);
+    if (!ctx.chat?.id || !message.message_id) return;
+    pending.promptChatId = String(ctx.chat.id);
+    pending.promptMessageId = message.message_id;
+    this.pendingCloseShifts.set(this.stateKey(config, ctx), pending);
+  }
+
+  private async clearCloseShiftPrompt(
+    ctx: Context,
+    pending: PendingCloseShift,
+  ) {
+    if (!pending.promptChatId || !pending.promptMessageId) return;
+    await ctx.telegram
+      .editMessageReplyMarkup(
+        pending.promptChatId,
+        pending.promptMessageId,
+        undefined,
+        { inline_keyboard: [] },
+      )
+      .catch(() => undefined);
+  }
+
+  private async notifyAdminAboutCloseDiscrepancy(
+    config: TelegramBot,
+    ctx: Context,
+    shiftId: string,
+  ) {
+    const shift = await this.offlineCash.getDiscrepantShift(shiftId);
+    if (!shift) return;
+    const [editText, retryText, expectedBalances] = await Promise.all([
+      this.telegramButton.getText("OFFLINE_CASH_EDIT_CLOSE_BALANCE"),
+      this.telegramButton.getText("OFFLINE_CASH_ADMIN_REPEAT_CLOSE"),
+      this.offlineCash.getDeskBalances(shift.deskId),
+    ]);
+    const targetAdmin =
+      (await this.offlineCash.getAssignedAdminTelegramId(shift.deskId)) ||
+      (await this.offlineCash.getAdminChatId(config.id));
+    if (!targetAdmin) return;
+    await ctx.telegram
+      .sendMessage(
+        targetAdmin,
+        await this.telegramMessage.renderTemplate(
+          "OFFLINE_CASH_ADMIN_CLOSE_DISCREPANCY",
+          {
+            deskTitle: shift.desk.title,
+            balances: this.formatBalanceDifference(
+              expectedBalances,
+              this.asBalance(shift.actualBalances),
             ),
-          ],
-        ]),
+          },
+        ),
+        {
+          parse_mode: "HTML",
+          ...Markup.inlineKeyboard([
+            [Markup.button.callback(editText, `oc:cd:edit:${shift.id}`)],
+            [Markup.button.callback(retryText, `oc:cd:retry:${shift.id}`)],
+          ]),
+        },
+      )
+      .catch(() => undefined);
+  }
+
+  private async notifyCashierCloseRetryAvailable(
+    config: TelegramBot,
+    ctx: Context,
+    shift: { deskId: string; cashier: { telegramId: string } },
+  ) {
+    await ctx.telegram
+      .sendMessage(
+        shift.cashier.telegramId,
+        await this.telegramMessage.renderTemplate(
+          "OFFLINE_CASH_CLOSE_RETRY_AVAILABLE",
+        ),
+        {
+          parse_mode: "HTML",
+          ...(await this.createActiveCashierKeyboard()),
+        },
+      )
+      .catch(() => undefined);
+  }
+
+  private async createActiveCashierKeyboard() {
+    const [exchangeText, closeText] = await Promise.all([
+      this.telegramButton.getText("OFFLINE_CASH_CREATE_EXCHANGE"),
+      this.telegramButton.getText("OFFLINE_CASH_CLOSE_SHIFT"),
+    ]);
+    return Markup.keyboard([[exchangeText], [closeText]]).resize();
+  }
+
+  private asBalance(value: unknown): Record<string, number> {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    return Object.entries(value).reduce<Record<string, number>>(
+      (balances, [currency, amount]) => {
+        if (typeof amount === "number" && Number.isFinite(amount)) {
+          balances[currency] = amount;
+        }
+        return balances;
+      },
+      {},
+    );
+  }
+
+  private formatBalanceDifference(
+    expected: Record<string, number>,
+    actual: Record<string, number>,
+  ) {
+    const currencies = new Set([
+      ...Object.keys(expected),
+      ...Object.keys(actual),
+    ]);
+    return [...currencies]
+      .map((currency) => {
+        const expectedAmount = expected[currency] || 0;
+        const actualAmount = actual[currency] || 0;
+        const difference = Number((actualAmount - expectedAmount).toFixed(8));
+        return `${currency}: расчётно — <b>${expectedAmount}</b>, фактически — <b>${actualAmount}</b>, разница — <b>${difference}</b>`;
+      })
+      .join("\n");
+  }
+
+  private async renderCashierMovementCompleted(
+    operation: {
+      type: string;
+      deskId: string;
+      movements: Array<{ amount: number; currency: string }>;
+    },
+    totalBalances?: Record<string, number>,
+  ) {
+    const balances =
+      totalBalances ||
+      (await this.offlineCash.getDeskBalances(operation.deskId));
+    return this.telegramMessage.renderTemplate(
+      "OFFLINE_CASH_MOVEMENT_COMPLETED_CASHIER",
+      {
+        movementType: operation.type === "DEPOSIT" ? "Пополнение" : "Вывод",
+        movementBalances: this.formatMovementAmounts(operation.movements),
+        totalBalances: this.formatBalances(balances),
       },
     );
   }
