@@ -140,6 +140,34 @@ describe("TelegramOfflineCashBotService administrator access", () => {
       .map((button: { callback_data: string }) => button.callback_data);
     expect(callbackData).toEqual(["oc:dcm:existing", "oc:dcm:new"]);
   });
+
+  it("renders cashier candidates in one column and adds manual Telegram ID input", async () => {
+    const { service } = createService();
+    const reply = jest.fn();
+    (service as any).offlineCash.listAssignableCashierCandidates = jest
+      .fn()
+      .mockResolvedValue({
+        data: [
+          { id: "first", telegramId: "1", firstName: "Первый" },
+          { id: "second", telegramId: "2", firstName: "Второй" },
+        ],
+      });
+
+    await (service as any).showCashierCandidates(
+      { id: "offline-bot" },
+      { from: { id: 42 }, reply },
+      "Касса",
+    );
+
+    const keyboard = reply.mock.calls[0][1].reply_markup.inline_keyboard;
+    expect(keyboard).toEqual(
+      expect.arrayContaining([
+        [expect.objectContaining({ callback_data: "oc:dc:first" })],
+        [expect.objectContaining({ callback_data: "oc:dc:second" })],
+        [expect.objectContaining({ callback_data: "oc:dc:input" })],
+      ]),
+    );
+  });
 });
 
 describe("TelegramOfflineCashBotService movement callbacks", () => {

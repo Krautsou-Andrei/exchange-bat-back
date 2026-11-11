@@ -130,6 +130,18 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Офлайн-касса: неверный Telegram ID кассира",
     text: "Введите Telegram ID только цифрами, без @ и пробелов.",
   },
+  OFFLINE_CASH_ADMIN_CREATE_DESK_CASHIER_UNAVAILABLE: {
+    label: "Офлайн-касса: кассир по Telegram ID недоступен",
+    text: "Пользователь с этим Telegram ID ещё не запускал бота. Попросите его нажать /start и повторите ввод.",
+  },
+  OFFLINE_CASH_ADMIN_CREATE_DESK_SELECT_CASHIER: {
+    label: "Офлайн-касса: выбор кассира при создании кассы",
+    text: "Выберите кассира из списка или введите его Telegram ID.",
+  },
+  OFFLINE_CASH_ADMIN_CREATE_DESK_NO_CASHIER_CANDIDATES: {
+    label: "Офлайн-касса: нет кассиров в списке при создании кассы",
+    text: "Нет пользователей для выбора. Введите Telegram ID кассира; пользователь должен сначала нажать /start в этом боте.",
+  },
   OFFLINE_CASH_ADMIN_CREATE_DESK_CONFIRM: {
     label: "Офлайн-касса: подтверждение создания кассы",
     text: "<b>Создать кассу?</b>\nНазвание: <b>{{title}}</b>\nTelegram ID кассира: <code>{{telegramId}}</code>",

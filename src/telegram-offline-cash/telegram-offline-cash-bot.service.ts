@@ -50,7 +50,7 @@ type PendingStopDesk = {
   reason?: string;
 };
 type PendingDeskCreation = {
-  step: "title" | "cashier" | "confirm";
+  step: "title" | "cashier" | "cashierId" | "confirm";
   title?: string;
   telegramId?: string;
   deskId?: string;
@@ -715,6 +715,36 @@ export class TelegramOfflineCashBotService {
           ctx,
           title,
           pendingDeskCreation.deskId,
+        );
+        return;
+      }
+      if (pendingDeskCreation.step === "cashierId") {
+        const telegramId = ctx.message.text.trim();
+        if (!/^\d+$/.test(telegramId)) {
+          await ctx.reply(
+            await this.telegramMessage.renderTemplate(
+              "OFFLINE_CASH_ADMIN_CREATE_DESK_INVALID_TELEGRAM_ID",
+            ),
+          );
+          return;
+        }
+        const candidate = await this.prisma.user.findUnique({
+          where: { telegramId },
+          select: { telegramId: true },
+        });
+        if (!candidate?.telegramId) {
+          await ctx.reply(
+            await this.telegramMessage.renderTemplate(
+              "OFFLINE_CASH_ADMIN_CREATE_DESK_CASHIER_UNAVAILABLE",
+            ),
+          );
+          return;
+        }
+        await this.prepareCashierDeskCreationConfirmation(
+          config,
+          ctx,
+          pendingDeskCreation,
+          candidate.telegramId,
         );
         return;
       }
@@ -1884,29 +1914,53 @@ export class TelegramOfflineCashBotService {
     const candidates = await this.offlineCash.listAssignableCashierCandidates(
       config.id,
     );
-    if (!candidates.data.length) {
-      await ctx.reply(
-        "Нет пользователей, доступных для назначения кассиром. Пользователь должен сначала нажать /start в этом боте.",
-      );
-      return;
-    }
     this.pendingDeskCreations.set(this.stateKey(config, ctx), {
       step: "cashier",
       title,
       deskId,
     });
-    await ctx.reply(
-      "Выберите кассира из пользователей, которые уже запустили бота.",
-      Markup.inlineKeyboard(
-        candidates.data.map((candidate) =>
-          Markup.button.callback(
-            candidate.username
-              ? `@${candidate.username}`
-              : candidate.firstName || candidate.telegramId || candidate.id,
-            `oc:dc:${candidate.id}`,
-          ),
-        ),
+    const buttons = candidates.data.map((candidate) => [
+      Markup.button.callback(
+        candidate.username
+          ? `@${candidate.username}`
+          : candidate.firstName || candidate.telegramId || candidate.id,
+        `oc:dc:${candidate.id}`,
       ),
+    ]);
+    buttons.push([
+      Markup.button.callback(
+        await this.telegramButton.getText(
+          "OFFLINE_CASH_ADMIN_ENTER_CASHIER_TELEGRAM_ID",
+        ),
+        "oc:dc:input",
+      ),
+    ]);
+    await ctx.reply(
+      await this.telegramMessage.renderTemplate(
+        candidates.data.length
+          ? "OFFLINE_CASH_ADMIN_CREATE_DESK_SELECT_CASHIER"
+          : "OFFLINE_CASH_ADMIN_CREATE_DESK_NO_CASHIER_CANDIDATES",
+      ),
+      Markup.inlineKeyboard(buttons),
+    );
+  }
+
+  async beginCashierTelegramIdInput(config: TelegramBot, ctx: Context) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    if (!(await this.hasAdminAccess(config, ctx))) return;
+    const key = this.stateKey(config, ctx);
+    const pending = this.pendingDeskCreations.get(key);
+    if (!pending?.title) {
+      await ctx.reply("Данные создания кассы устарели. Начните заново.");
+      return;
+    }
+    this.pendingDeskCreations.set(key, { ...pending, step: "cashierId" });
+    await ctx.reply(
+      await this.telegramMessage.renderTemplate(
+        "OFFLINE_CASH_ADMIN_CREATE_DESK_ENTER_TELEGRAM_ID",
+        { title: pending.title },
+      ),
+      { parse_mode: "HTML" },
     );
   }
 
@@ -2000,13 +2054,27 @@ export class TelegramOfflineCashBotService {
       await ctx.reply("Пользователь недоступен. Выберите другого кассира.");
       return;
     }
+    await this.prepareCashierDeskCreationConfirmation(
+      config,
+      ctx,
+      pending,
+      candidate.telegramId,
+    );
+  }
+
+  private async prepareCashierDeskCreationConfirmation(
+    config: TelegramBot,
+    ctx: Context,
+    pending: PendingDeskCreation,
+    telegramId: string,
+  ) {
     const selected = {
       step: "confirm" as const,
       title: pending.title,
-      telegramId: candidate.telegramId,
+      telegramId,
       deskId: pending.deskId,
     };
-    this.pendingDeskCreations.set(key, selected);
+    this.pendingDeskCreations.set(this.stateKey(config, ctx), selected);
     const [confirmText, cancelText] = await Promise.all([
       this.telegramButton.getText(
         selected.deskId
