@@ -41,6 +41,7 @@ type PendingDeskCreation = {
   step: "title" | "cashier" | "confirm";
   title?: string;
   telegramId?: string;
+  deskId?: string;
 };
 type PendingMovement = {
   type: "DEPOSIT" | "WITHDRAWAL";
@@ -629,7 +630,12 @@ export class TelegramOfflineCashBotService {
           );
           return;
         }
-        await this.showCashierCandidates(config, ctx, title);
+        await this.showCashierCandidates(
+          config,
+          ctx,
+          title,
+          pendingDeskCreation.deskId,
+        );
         return;
       }
     }
@@ -1296,12 +1302,14 @@ export class TelegramOfflineCashBotService {
     if (!ctx.message || !("text" in ctx.message)) return false;
     const [
       addCashierText,
+      removeCashierText,
       depositText,
       withdrawalText,
       reportsText,
       stopDeskText,
     ] = await Promise.all([
       this.telegramButton.getText("OFFLINE_CASH_ADMIN_ADD_CASHIER"),
+      this.telegramButton.getText("OFFLINE_CASH_ADMIN_REMOVE_CASHIER"),
       this.telegramButton.getText("OFFLINE_CASH_ADMIN_DEPOSIT"),
       this.telegramButton.getText("OFFLINE_CASH_ADMIN_WITHDRAWAL"),
       this.telegramButton.getText("OFFLINE_CASH_ADMIN_REPORTS"),
@@ -1309,6 +1317,7 @@ export class TelegramOfflineCashBotService {
     ]);
     if (
       ctx.message.text !== addCashierText &&
+      ctx.message.text !== removeCashierText &&
       ctx.message.text !== depositText &&
       ctx.message.text !== withdrawalText &&
       ctx.message.text !== reportsText &&
@@ -1321,14 +1330,11 @@ export class TelegramOfflineCashBotService {
       return true;
     }
     if (ctx.message.text === addCashierText) {
-      this.pendingDeskCreations.set(this.stateKey(config, ctx), {
-        step: "title",
-      });
-      await ctx.reply(
-        await this.telegramMessage.renderTemplate(
-          "OFFLINE_CASH_ADMIN_CREATE_DESK_ENTER_TITLE",
-        ),
-      );
+      await this.beginCashierCreation(config, ctx);
+      return true;
+    }
+    if (ctx.message.text === removeCashierText) {
+      await this.beginRemoveCashier(config, ctx);
       return true;
     }
     if (
@@ -1367,16 +1373,26 @@ export class TelegramOfflineCashBotService {
       return;
     }
     try {
-      const result = await this.offlineCash.provisionCashierDesk({
-        botId: config.id,
-        title: pending.title,
-        telegramId: pending.telegramId,
-        actorId: await this.getAdminActorId(ctx),
-      });
+      const result = pending.deskId
+        ? await this.offlineCash.assignCashierToExistingDesk({
+            botId: config.id,
+            deskId: pending.deskId,
+            title: pending.title,
+            telegramId: pending.telegramId,
+            actorId: await this.getAdminActorId(ctx),
+          })
+        : await this.offlineCash.provisionCashierDesk({
+            botId: config.id,
+            title: pending.title,
+            telegramId: pending.telegramId,
+            actorId: await this.getAdminActorId(ctx),
+          });
       this.pendingDeskCreations.delete(key);
       await ctx.reply(
         await this.telegramMessage.renderTemplate(
-          "OFFLINE_CASH_ADMIN_CREATE_DESK_SUCCESS",
+          pending.deskId
+            ? "OFFLINE_CASH_ADMIN_ASSIGN_CASHIER_SUCCESS"
+            : "OFFLINE_CASH_ADMIN_CREATE_DESK_SUCCESS",
           {
             deskTitle: result.desk.title,
             telegramId: result.cashier.telegramId,
@@ -1410,10 +1426,130 @@ export class TelegramOfflineCashBotService {
     );
   }
 
+  async beginNewCashierDeskCreation(config: TelegramBot, ctx: Context) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    if (!(await this.hasAdminAccess(config, ctx))) return;
+    this.pendingDeskCreations.set(this.stateKey(config, ctx), { step: "title" });
+    await ctx.reply(
+      await this.telegramMessage.renderTemplate(
+        "OFFLINE_CASH_ADMIN_CREATE_DESK_ENTER_TITLE",
+      ),
+    );
+  }
+
+  async showEmptyDesksForCashierCreation(config: TelegramBot, ctx: Context) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    if (!(await this.hasAdminAccess(config, ctx))) return;
+    const desks = await this.getEmptyActiveDesks(config.id);
+    if (!desks.length) {
+      await this.beginNewCashierDeskCreation(config, ctx);
+      return;
+    }
+    await ctx.reply(
+      await this.telegramMessage.renderTemplate(
+        "OFFLINE_CASH_ADMIN_ADD_CASHIER_SELECT_EMPTY_DESK",
+      ),
+      Markup.inlineKeyboard(
+        desks.map((desk) =>
+          Markup.button.callback(desk.title, `oc:dce:${desk.id}`),
+        ),
+      ),
+    );
+  }
+
+  async chooseEmptyDeskForCashierCreation(
+    config: TelegramBot,
+    ctx: Context,
+    deskId: string,
+  ) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    if (!(await this.hasAdminAccess(config, ctx))) return;
+    try {
+      const desk = await this.offlineCash.getDesk(deskId);
+      if (
+        desk.botId !== config.id ||
+        desk.assignedCashier ||
+        !desk.isActive ||
+        desk.isStopped
+      ) {
+        await ctx.reply(
+          await this.telegramMessage.renderTemplate(
+            "OFFLINE_CASH_ADMIN_EMPTY_DESK_UNAVAILABLE",
+          ),
+        );
+        return;
+      }
+      this.pendingDeskCreations.set(this.stateKey(config, ctx), {
+        step: "title",
+        deskId,
+        title: desk.title,
+      });
+      await ctx.reply(
+        await this.telegramMessage.renderTemplate(
+          "OFFLINE_CASH_ADMIN_REUSE_DESK_ENTER_TITLE",
+          { deskTitle: desk.title },
+        ),
+        { parse_mode: "HTML" },
+      );
+    } catch (error) {
+      await ctx.reply(
+        error instanceof Error
+          ? error.message
+          : await this.telegramMessage.renderTemplate(
+              "OFFLINE_CASH_ADMIN_EMPTY_DESK_SELECTION_FAILED",
+            ),
+      );
+    }
+  }
+
+  async removeCashierFromDesk(
+    config: TelegramBot,
+    ctx: Context,
+    deskId: string,
+  ) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    if (!(await this.hasAdminAccess(config, ctx))) {
+      await ctx.reply("Недостаточно прав.");
+      return;
+    }
+
+    try {
+      const desk = await this.offlineCash.getDesk(deskId);
+      if (desk.botId !== config.id || !desk.assignedCashier) {
+        await ctx.reply(
+          await this.telegramMessage.renderTemplate(
+            "OFFLINE_CASH_ADMIN_NO_CASHIERS_TO_REMOVE",
+          ),
+        );
+        return;
+      }
+
+      await this.offlineCash.deactivateCashier(
+        desk.assignedCashier.id,
+        await this.getAdminActorId(ctx),
+      );
+      await ctx.reply(
+        await this.telegramMessage.renderTemplate(
+          "OFFLINE_CASH_ADMIN_CASHIER_REMOVED",
+          { deskTitle: desk.title },
+        ),
+        {
+          parse_mode: "HTML",
+          ...(await this.createMainKeyboard(config, ctx)),
+        },
+      );
+    } catch (error) {
+      await ctx.reply(
+        error instanceof Error ? error.message : "Не удалось удалить кассира.",
+      );
+    }
+  }
+
   private async showCashierCandidates(
     config: TelegramBot,
     ctx: Context,
     title: string,
+    deskId?: string,
   ) {
     const candidates = await this.offlineCash.listAssignableCashierCandidates(
       config.id,
@@ -1427,6 +1563,7 @@ export class TelegramOfflineCashBotService {
     this.pendingDeskCreations.set(this.stateKey(config, ctx), {
       step: "cashier",
       title,
+      deskId,
     });
     await ctx.reply(
       "Выберите кассира из пользователей, которые уже запустили бота.",
@@ -1537,15 +1674,22 @@ export class TelegramOfflineCashBotService {
       step: "confirm" as const,
       title: pending.title,
       telegramId: candidate.telegramId,
+      deskId: pending.deskId,
     };
     this.pendingDeskCreations.set(key, selected);
     const [confirmText, cancelText] = await Promise.all([
-      this.telegramButton.getText("OFFLINE_CASH_ADMIN_CONFIRM_CREATE_DESK"),
+      this.telegramButton.getText(
+        selected.deskId
+          ? "OFFLINE_CASH_ADMIN_CONFIRM_ASSIGN_CASHIER"
+          : "OFFLINE_CASH_ADMIN_CONFIRM_CREATE_DESK",
+      ),
       this.telegramButton.getText("OFFLINE_CASH_ADMIN_CANCEL_CREATE_DESK"),
     ]);
     await ctx.reply(
       await this.telegramMessage.renderTemplate(
-        "OFFLINE_CASH_ADMIN_CREATE_DESK_CONFIRM",
+        selected.deskId
+          ? "OFFLINE_CASH_ADMIN_ASSIGN_CASHIER_CONFIRM"
+          : "OFFLINE_CASH_ADMIN_CREATE_DESK_CONFIRM",
         selected,
       ),
       {
@@ -2132,6 +2276,62 @@ export class TelegramOfflineCashBotService {
           ),
         ),
       ),
+    );
+  }
+
+  private async beginRemoveCashier(config: TelegramBot, ctx: Context) {
+    const desks = (await this.offlineCash.listDesks(config.id)).data.filter(
+      (desk) => Boolean(desk.assignedCashier),
+    );
+    if (!desks.length) {
+      await ctx.reply(
+        await this.telegramMessage.renderTemplate(
+          "OFFLINE_CASH_ADMIN_NO_CASHIERS_TO_REMOVE",
+        ),
+      );
+      return;
+    }
+
+    await ctx.reply(
+      await this.telegramMessage.renderTemplate(
+        "OFFLINE_CASH_ADMIN_REMOVE_CASHIER_SELECT_DESK",
+      ),
+      Markup.inlineKeyboard(
+        desks.map((desk) =>
+          Markup.button.callback(
+            desk.title,
+            `oc:cdel:${desk.id}`,
+          ),
+        ),
+      ),
+    );
+  }
+
+  private async beginCashierCreation(config: TelegramBot, ctx: Context) {
+    const desks = await this.getEmptyActiveDesks(config.id);
+    if (!desks.length) {
+      await this.beginNewCashierDeskCreation(config, ctx);
+      return;
+    }
+    const [useEmptyDeskText, createNewDeskText] = await Promise.all([
+      this.telegramButton.getText("OFFLINE_CASH_ADMIN_USE_EMPTY_DESK"),
+      this.telegramButton.getText("OFFLINE_CASH_ADMIN_CREATE_NEW_DESK"),
+    ]);
+    await ctx.reply(
+      await this.telegramMessage.renderTemplate(
+        "OFFLINE_CASH_ADMIN_ADD_CASHIER_CHOOSE_DESK",
+      ),
+      Markup.inlineKeyboard([
+        [Markup.button.callback(useEmptyDeskText, "oc:dcm:existing")],
+        [Markup.button.callback(createNewDeskText, "oc:dcm:new")],
+      ]),
+    );
+  }
+
+  private async getEmptyActiveDesks(botId: string) {
+    return (await this.offlineCash.listDesks(botId)).data.filter(
+      (desk) =>
+        desk.isActive && !desk.isStopped && !desk.assignedCashier,
     );
   }
 

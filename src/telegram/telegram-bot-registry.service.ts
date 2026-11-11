@@ -399,8 +399,28 @@ export class TelegramBotRegistryService
       bot.action("offline_cash:admin:desk:create:cancel", (ctx) =>
         this.offlineCashBot.cancelDeskCreation(config, ctx),
       );
+      bot.action("oc:dcm:existing", (ctx) =>
+        this.offlineCashBot.showEmptyDesksForCashierCreation(config, ctx),
+      );
+      bot.action("oc:dcm:new", (ctx) =>
+        this.offlineCashBot.beginNewCashierDeskCreation(config, ctx),
+      );
+      bot.action(/^oc:dce:(.+)$/, (ctx) =>
+        this.offlineCashBot.chooseEmptyDeskForCashierCreation(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
       bot.action(/^oc:dc:(.+)$/, (ctx) =>
         this.offlineCashBot.chooseCashierForDeskCreation(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^oc:cdel:(.+)$/, (ctx) =>
+        this.offlineCashBot.removeCashierFromDesk(
           config,
           ctx,
           (ctx.match as RegExpExecArray)[1],

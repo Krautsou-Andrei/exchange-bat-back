@@ -79,6 +79,66 @@ describe("TelegramOfflineCashBotService administrator access", () => {
       expect.objectContaining({ parse_mode: "HTML" }),
     );
   });
+
+  it("shows desks with assigned cashiers when an administrator requests removal", async () => {
+    const { service } = createService();
+    const reply = jest.fn();
+    (service as any).offlineCash.listDesks = jest.fn().mockResolvedValue({
+      data: [
+        {
+          id: "desk-id",
+          title: "Касса Пхукет",
+          assignedCashier: { id: "cashier-id" },
+        },
+        {
+          id: "empty-desk-id",
+          title: "Свободная касса",
+          assignedCashier: null,
+        },
+      ],
+    });
+
+    await service.handleAdminButton(
+      { id: "offline-bot", allowedAdminIds: [] } as never,
+      { from: { id: 42 }, message: { text: "OFFLINE_CASH_ADMIN_REMOVE_CASHIER" }, reply } as never,
+    );
+
+    const keyboard = reply.mock.calls[0][1].reply_markup.inline_keyboard;
+    expect(keyboard).toHaveLength(1);
+    expect(keyboard[0][0]).toMatchObject({
+      text: "Касса Пхукет",
+      callback_data: "oc:cdel:desk-id",
+    });
+  });
+
+  it("offers an existing empty desk before creating a new cashier desk", async () => {
+    const { service, telegramMessage } = createService();
+    const reply = jest.fn();
+    (service as any).offlineCash.listDesks = jest.fn().mockResolvedValue({
+      data: [
+        {
+          id: "empty-desk-id",
+          title: "Свободная касса",
+          isActive: true,
+          isStopped: false,
+          assignedCashier: null,
+        },
+      ],
+    });
+
+    await service.handleAdminButton(
+      { id: "offline-bot", allowedAdminIds: [] } as never,
+      { from: { id: 42 }, message: { text: "OFFLINE_CASH_ADMIN_ADD_CASHIER" }, reply } as never,
+    );
+
+    expect(telegramMessage.renderTemplate).toHaveBeenCalledWith(
+      "OFFLINE_CASH_ADMIN_ADD_CASHIER_CHOOSE_DESK",
+    );
+    const callbackData = reply.mock.calls[0][1].reply_markup.inline_keyboard
+      .flat()
+      .map((button: { callback_data: string }) => button.callback_data);
+    expect(callbackData).toEqual(["oc:dcm:existing", "oc:dcm:new"]);
+  });
 });
 
 describe("TelegramOfflineCashBotService movement callbacks", () => {

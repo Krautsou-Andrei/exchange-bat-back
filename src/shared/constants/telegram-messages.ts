@@ -78,6 +78,46 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Офлайн-касса: нет активных касс для остановки",
     text: "Нет активных касс, которые можно остановить.",
   },
+  OFFLINE_CASH_ADMIN_REMOVE_CASHIER_SELECT_DESK: {
+    label: "Офлайн-касса: выбор кассы для удаления кассира",
+    text: "Выберите кассу, у которой нужно удалить кассира.",
+  },
+  OFFLINE_CASH_ADMIN_NO_CASHIERS_TO_REMOVE: {
+    label: "Офлайн-касса: нет кассиров для удаления",
+    text: "Нет назначенных кассиров, которых можно удалить.",
+  },
+  OFFLINE_CASH_ADMIN_ADD_CASHIER_CHOOSE_DESK: {
+    label: "Офлайн-касса: выбор пустой или новой кассы для кассира",
+    text: "Есть свободные кассы. Добавить кассира в существующую пустую кассу или создать новую?",
+  },
+  OFFLINE_CASH_ADMIN_ADD_CASHIER_SELECT_EMPTY_DESK: {
+    label: "Офлайн-касса: выбор пустой кассы для кассира",
+    text: "Выберите пустую кассу для назначения кассира.",
+  },
+  OFFLINE_CASH_ADMIN_REUSE_DESK_ENTER_TITLE: {
+    label: "Офлайн-касса: ввод названия существующей кассы при назначении кассира",
+    text: "Введите название кассы <b>{{deskTitle}}</b>. Отправьте текущее название, чтобы оставить его без изменений.",
+  },
+  OFFLINE_CASH_ADMIN_ASSIGN_CASHIER_CONFIRM: {
+    label: "Офлайн-касса: подтверждение назначения кассира в существующую кассу",
+    text: "<b>Назначить кассира в кассу?</b>\nНазвание: <b>{{title}}</b>\nTelegram ID кассира: <code>{{telegramId}}</code>",
+  },
+  OFFLINE_CASH_ADMIN_ASSIGN_CASHIER_SUCCESS: {
+    label: "Офлайн-касса: кассир назначен в существующую кассу",
+    text: "Кассир <code>{{telegramId}}</code> назначен в кассу <b>{{deskTitle}}</b>. История и остатки кассы сохранены.",
+  },
+  OFFLINE_CASH_ADMIN_EMPTY_DESK_UNAVAILABLE: {
+    label: "Офлайн-касса: свободная касса недоступна для назначения",
+    text: "Эта касса больше недоступна для назначения кассира.",
+  },
+  OFFLINE_CASH_ADMIN_EMPTY_DESK_SELECTION_FAILED: {
+    label: "Офлайн-касса: ошибка выбора свободной кассы",
+    text: "Не удалось выбрать кассу.",
+  },
+  OFFLINE_CASH_ADMIN_CASHIER_REMOVED: {
+    label: "Офлайн-касса: кассир удалён",
+    text: "Кассир кассы <b>{{deskTitle}}</b> удалён. История смен, движений и обменов сохранена.",
+  },
   OFFLINE_CASH_ADMIN_CREATE_DESK_ENTER_TITLE: {
     label: "Офлайн-касса: ввод названия кассы",
     text: "Введите название новой кассы.",

@@ -899,6 +899,16 @@ export class OfflineCashService {
         .flatMap((rate) => [rate.fromCurrency, rate.toCurrency]),
     );
     const result = await this.prisma.$transaction(async (tx) => {
+      const existingTitle = await tx.offlineCashDesk.findFirst({
+        where: {
+          botId: input.botId,
+          title: { equals: title, mode: "insensitive" },
+        },
+        select: { id: true },
+      });
+      if (existingTitle) {
+        throw new ConflictException("Касса с таким названием уже существует");
+      }
       const cashier = await tx.offlineCashier.upsert({
         where: { botId_telegramId: { botId: input.botId, telegramId } },
         create: {
@@ -939,6 +949,110 @@ export class OfflineCashService {
       input.botId,
       input.actorId,
       "CASHIER_AND_DESK_CREATED",
+      "desk",
+      result.desk.id,
+    );
+    return result;
+  }
+
+  async assignCashierToExistingDesk(input: {
+    botId: string;
+    deskId: string;
+    title: string;
+    telegramId: string;
+    actorId?: string;
+  }) {
+    await this.requireOfflineBot(input.botId);
+    const telegramId = input.telegramId.trim();
+    const title = input.title.trim();
+    if (!/^\d+$/.test(telegramId) || !title) {
+      throw new BadRequestException(
+        "Укажите название кассы и корректный Telegram ID",
+      );
+    }
+    const user = await this.prisma.user.findUnique({
+      where: { telegramId },
+      select: { username: true },
+    });
+    if (!user) {
+      throw new BadRequestException(
+        "Пользователь ещё не запускал этого бота. Попросите его нажать /start и повторите ввод Telegram ID",
+      );
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const desk = await tx.offlineCashDesk.findUnique({
+        where: { id: input.deskId },
+        select: {
+          id: true,
+          botId: true,
+          title: true,
+          isActive: true,
+          isStopped: true,
+          assignedCashierId: true,
+        },
+      });
+      if (!desk || desk.botId !== input.botId) {
+        throw new NotFoundException("Касса не найдена");
+      }
+      if (!desk.isActive || desk.isStopped || desk.assignedCashierId) {
+        throw new ConflictException("Касса недоступна для назначения кассира");
+      }
+      const activeShift = await tx.offlineShift.findFirst({
+        where: { deskId: desk.id, activeDeskKey: desk.id },
+        select: { id: true },
+      });
+      if (activeShift) {
+        throw new ConflictException("Нельзя назначить кассира кассе с открытой сменой");
+      }
+      const existingTitle = await tx.offlineCashDesk.findFirst({
+        where: {
+          botId: input.botId,
+          id: { not: desk.id },
+          title: { equals: title, mode: "insensitive" },
+        },
+        select: { id: true },
+      });
+      if (existingTitle) {
+        throw new ConflictException("Касса с таким названием уже существует");
+      }
+      const cashier = await tx.offlineCashier.upsert({
+        where: { botId_telegramId: { botId: input.botId, telegramId } },
+        create: {
+          botId: input.botId,
+          telegramId,
+          username: user.username || null,
+          displayName: title,
+        },
+        update: {
+          username: user.username || null,
+          displayName: title,
+          status: OFFLINE_CASHIER_STATUS.ACTIVE,
+        },
+      });
+      const assignedDesk = await tx.offlineCashDesk.findFirst({
+        where: { assignedCashierId: cashier.id, isActive: true },
+        select: { id: true },
+      });
+      if (assignedDesk) {
+        throw new ConflictException(
+          "За этим кассиром уже закреплена активная касса",
+        );
+      }
+      const updatedDesk = await tx.offlineCashDesk.update({
+        where: { id: desk.id },
+        data: {
+          title,
+          assignedCashierId: cashier.id,
+          assignedByAdminId: input.actorId || null,
+        },
+      });
+      return { cashier, desk: updatedDesk };
+    });
+    await this.audit(
+      input.botId,
+      input.actorId,
+      "CASHIER_ASSIGNED_TO_EXISTING_DESK",
       "desk",
       result.desk.id,
     );
@@ -1024,6 +1138,16 @@ export class OfflineCashService {
     await this.assertCashierBelongsToBot(dto.assignedCashierId, dto.botId);
     const currencies = this.normalizeCurrencies(dto.currencies || []);
     const desk = await this.prisma.$transaction(async (tx) => {
+      const existingTitle = await tx.offlineCashDesk.findFirst({
+        where: {
+          botId: dto.botId,
+          title: { equals: dto.title.trim(), mode: "insensitive" },
+        },
+        select: { id: true },
+      });
+      if (existingTitle) {
+        throw new ConflictException("Касса с таким названием уже существует");
+      }
       const created = await tx.offlineCashDesk.create({
         data: {
           botId: dto.botId,
@@ -1056,6 +1180,19 @@ export class OfflineCashService {
     });
     if (!current) throw new NotFoundException("Касса не найдена");
     await this.assertCashierBelongsToBot(dto.assignedCashierId, current.botId);
+    if (dto.title !== undefined) {
+      const existingTitle = await this.prisma.offlineCashDesk.findFirst({
+        where: {
+          botId: current.botId,
+          id: { not: id },
+          title: { equals: dto.title.trim(), mode: "insensitive" },
+        },
+        select: { id: true },
+      });
+      if (existingTitle) {
+        throw new ConflictException("Касса с таким названием уже существует");
+      }
+    }
     const desk = await this.prisma.offlineCashDesk.update({
       where: { id },
       data: {

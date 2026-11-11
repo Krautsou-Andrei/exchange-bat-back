@@ -46,6 +46,16 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     text: "Удалить кассира",
     url: "",
   },
+  OFFLINE_CASH_ADMIN_USE_EMPTY_DESK: {
+    label: "Офлайн-касса: добавить кассира в пустую кассу",
+    text: "Добавить в пустую кассу",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_CREATE_NEW_DESK: {
+    label: "Офлайн-касса: создать новую кассу для кассира",
+    text: "Создать новую кассу",
+    url: "",
+  },
   OFFLINE_CASH_ADMIN_DEPOSIT: {
     label: "Офлайн-касса: пополнить кассу",
     text: "Пополнить кассу",
@@ -114,6 +124,11 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
   OFFLINE_CASH_ADMIN_CONFIRM_CREATE_DESK: {
     label: "Офлайн-касса: подтвердить создание кассы",
     text: "Создать кассу",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_CONFIRM_ASSIGN_CASHIER: {
+    label: "Офлайн-касса: подтвердить назначение кассира в пустую кассу",
+    text: "Назначить кассира",
     url: "",
   },
   OFFLINE_CASH_ADMIN_CANCEL_CREATE_DESK: {
