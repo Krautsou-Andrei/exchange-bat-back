@@ -71,6 +71,7 @@ export class TelegramBotRegistryService
 
   async list() {
     const data = await this.prisma.telegramBot.findMany({
+      include: { offlineSettings: { select: { diditWorkflowId: true } } },
       orderBy: { createdAt: "desc" },
     });
     return { data: data.map((item) => this.safe(item)), total: data.length };
@@ -78,7 +79,10 @@ export class TelegramBotRegistryService
 
   async get(id: string) {
     return this.safe(
-      await this.prisma.telegramBot.findUniqueOrThrow({ where: { id } }),
+      await this.prisma.telegramBot.findUniqueOrThrow({
+        where: { id },
+        include: { offlineSettings: { select: { diditWorkflowId: true } } },
+      }),
     );
   }
 
@@ -120,6 +124,7 @@ export class TelegramBotRegistryService
     const item = await this.prisma.telegramBot.create({
       data: this.clean(dto),
     });
+    await this.updateOfflineDiditWorkflow(item.id, item.functionality, dto);
     if (item.isActive) await this.launch(item);
     return this.safe(item);
   }
@@ -149,6 +154,7 @@ export class TelegramBotRegistryService
       where: { id },
       data: this.clean(dto),
     });
+    await this.updateOfflineDiditWorkflow(item.id, item.functionality, dto);
     if (item.isActive) await this.launch(item);
     return this.safe(item);
   }
@@ -1127,7 +1133,7 @@ export class TelegramBotRegistryService
   private clean<T extends Partial<CreateTelegramBotDto>>(dto: T) {
     // p2pNotificationSettings is stored inside TelegramBot.channelConfigs,
     // not as a standalone Prisma column.
-    const { p2pNotificationSettings, ...baseDto } = dto;
+    const { p2pNotificationSettings, diditWorkflowId: _diditWorkflowId, ...baseDto } = dto;
     const normalizedChannels = baseDto.channelConfigs
       ? this.normalizeChannelConfigs(baseDto.channelConfigs)
       : undefined;
@@ -1278,7 +1284,29 @@ export class TelegramBotRegistryService
     return channel;
   }
 
-  private safe(item: TelegramBot) {
+  private async updateOfflineDiditWorkflow(
+    botId: string,
+    functionality: TELEGRAM_BOT_FUNCTIONALITY,
+    dto: Pick<CreateTelegramBotDto, "diditWorkflowId"> | UpdateTelegramBotDto,
+  ) {
+    if (
+      functionality !== TELEGRAM_BOT_FUNCTIONALITY.OFFLINE_CASH ||
+      dto.diditWorkflowId === undefined
+    ) {
+      return;
+    }
+    await this.prisma.offlineBotSettings.upsert({
+      where: { botId },
+      create: { botId, diditWorkflowId: dto.diditWorkflowId?.trim() || null },
+      update: { diditWorkflowId: dto.diditWorkflowId?.trim() || null },
+    });
+  }
+
+  private safe(
+    item: TelegramBot & {
+      offlineSettings?: { diditWorkflowId: string | null } | null;
+    },
+  ) {
     const rawChannelConfigs =
       item.channelConfigs &&
       typeof item.channelConfigs === "object" &&
@@ -1300,6 +1328,7 @@ export class TelegramBotRegistryService
       ...item,
       channelConfigs,
       p2pNotificationSettings,
+      diditWorkflowId: item.offlineSettings?.diditWorkflowId || null,
       botToken: "",
       hasBotToken: true,
     };
