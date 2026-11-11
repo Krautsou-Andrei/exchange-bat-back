@@ -27,6 +27,7 @@ const createService = (
       telegramButton as never,
       auth as never,
       prisma as never,
+      { decrypt: jest.fn() } as never,
     ),
     telegramMessage,
   };

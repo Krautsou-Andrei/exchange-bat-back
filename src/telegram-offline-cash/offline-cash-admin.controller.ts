@@ -24,6 +24,7 @@ import {
   UpdateOfflineBotSettingsDto,
 } from "./dto/offline-cash.dto";
 import { OfflineCashService } from "./offline-cash.service";
+import { TelegramOfflineCashBotService } from "./telegram-offline-cash-bot.service";
 
 @ApiTags("Офлайн-кассы")
 @ApiBearerAuth("access-token")
@@ -269,12 +270,25 @@ export class OfflineCashAdminController {
 @ApiTags("Офлайн-кассы")
 @Controller("offline-cash/didit")
 export class OfflineCashDiditController {
-  constructor(private readonly offlineCash: OfflineCashService) {}
+  constructor(
+    private readonly offlineCash: OfflineCashService,
+    private readonly offlineCashBot: TelegramOfflineCashBotService,
+  ) {}
 
   @Post("webhook")
   @PublicRoute()
   @ApiOperation({ summary: "Webhook Didit для офлайн-сделок" })
-  webhook(@Body() payload: Record<string, unknown>, @Req() request: Request) {
-    return this.offlineCash.handleDiditWebhook(payload, request.headers);
+  async webhook(
+    @Body() payload: Record<string, unknown>,
+    @Req() request: Request,
+  ) {
+    const result = await this.offlineCash.handleDiditWebhook(
+      payload,
+      request.headers,
+    );
+    if (result.exchangeId && (result.approved === true || result.approved === false)) {
+      await this.offlineCashBot.notifyExchangeKycDecision(result.exchangeId);
+    }
+    return result;
   }
 }

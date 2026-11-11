@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from "@nestjs/common";
 import {
   OFFLINE_CASHIER_STATUS,
@@ -12,6 +13,8 @@ import {
   OFFLINE_KYC_STATUS,
   OFFLINE_SHIFT_STATUS,
   Prisma,
+  START_VERIFY,
+  STATUS_VERIFY,
   TELEGRAM_BOT_FUNCTIONALITY,
 } from "@prisma/client";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
@@ -97,10 +100,6 @@ export class OfflineCashService {
         botId,
         adminChatId: dto.adminChatId?.trim() || null,
         documentChatId: dto.documentChatId?.trim() || null,
-        diditApiKey: this.secretCrypto.encrypt(dto.diditApiKey?.trim()),
-        diditWebhookSecret: this.secretCrypto.encrypt(
-          dto.diditWebhookSecret?.trim(),
-        ),
         diditWorkflowId: dto.diditWorkflowId?.trim() || null,
         diditApplicationId: dto.diditApplicationId?.trim() || null,
         diditKycValidityDays: this.normalizeNonNegativeInteger(
@@ -122,16 +121,6 @@ export class OfflineCashService {
         ...(dto.adminChatId === undefined
           ? {}
           : { adminChatId: dto.adminChatId?.trim() || null }),
-        ...(dto.diditApiKey?.trim()
-          ? { diditApiKey: this.secretCrypto.encrypt(dto.diditApiKey.trim()) }
-          : {}),
-        ...(dto.diditWebhookSecret?.trim()
-          ? {
-              diditWebhookSecret: this.secretCrypto.encrypt(
-                dto.diditWebhookSecret.trim(),
-              ),
-            }
-          : {}),
         ...(dto.diditWorkflowId === undefined
           ? {}
           : { diditWorkflowId: dto.diditWorkflowId?.trim() || null }),
@@ -449,7 +438,7 @@ export class OfflineCashService {
       where: { id },
     });
     if (!exchange) throw new NotFoundException("Сделка не найдена");
-    if (!["DRAFT", "KYC_PENDING"].includes(exchange.status)) {
+    if (!["DRAFT", "KYC_PENDING", "KYC_FAILED"].includes(exchange.status)) {
       throw new BadRequestException(
         "KYC недоступен для текущего статуса сделки",
       );
@@ -457,10 +446,14 @@ export class OfflineCashService {
     const settings = await this.prisma.offlineBotSettings.findUnique({
       where: { botId: exchange.botId },
     });
-    const apiKey = this.secretCrypto.decrypt(settings?.diditApiKey);
+    const diditConfig = await this.prisma.diditConfig.findUnique({
+      where: { id: "default" },
+      select: { apiKey: true },
+    });
+    const apiKey = this.secretCrypto.decrypt(diditConfig?.apiKey);
     if (!settings?.diditWorkflowId || !apiKey) {
       throw new BadRequestException(
-        "Настройте Didit API key и workflow ID офлайн-бота",
+        "Настройте общий Didit API key и workflow ID офлайн-бота",
       );
     }
     const vendorData = `offline:${exchange.id}:${randomUUID()}`;
@@ -515,6 +508,141 @@ export class OfflineCashService {
     return { exchange: updated, url, sessionId };
   }
 
+  async findManualExchangeCustomer(query: string) {
+    const normalizedQuery = query.trim();
+    if (!normalizedQuery) return null;
+    const normalizedName = this.normalizePersonName(normalizedQuery);
+    const nameParts = normalizedName.split(" ");
+    const users = await this.prisma.user.findMany({
+      where: {
+        startVerify: START_VERIFY.SUCCESS,
+        OR: [
+          { passport: { equals: normalizedQuery, mode: "insensitive" } },
+          ...(nameParts.length >= 2
+            ? [
+                {
+                  firstName: {
+                    equals: nameParts[0],
+                    mode: Prisma.QueryMode.insensitive,
+                  },
+                  lastName: {
+                    equals: nameParts.slice(1).join(" "),
+                    mode: Prisma.QueryMode.insensitive,
+                  },
+                },
+                {
+                  firstName: {
+                    equals: nameParts.slice(1).join(" "),
+                    mode: Prisma.QueryMode.insensitive,
+                  },
+                  lastName: {
+                    equals: nameParts[0],
+                    mode: Prisma.QueryMode.insensitive,
+                  },
+                },
+              ]
+            : []),
+        ],
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        phone: true,
+        passport: true,
+        diditSessionId: true,
+        diditVerifiedAt: true,
+      },
+      take: 10,
+    });
+    const matched = users.filter((user) => {
+      const fullName = this.normalizePersonName(
+        [user.firstName, user.lastName].filter(Boolean).join(" "),
+      );
+      return user.passport === normalizedQuery || fullName === normalizedName;
+    });
+    if (matched.length !== 1) return null;
+    const user = matched[0];
+    return {
+      userId: user.id,
+      fullName: [user.firstName, user.lastName].filter(Boolean).join(" ") || "—",
+      phone: user.phone || "—",
+      passport: user.passport || "—",
+      diditSessionId: user.diditSessionId,
+      diditVerifiedAt: user.diditVerifiedAt,
+    };
+  }
+
+  async requestManualExchangeApproval(input: {
+    exchangeId: string;
+    cashierId: string;
+    userId: string;
+  }) {
+    const [exchange, user] = await Promise.all([
+      this.prisma.offlineExchange.findUnique({
+        where: { id: input.exchangeId },
+        include: { desk: true, cashier: true },
+      }),
+      this.prisma.user.findUnique({
+        where: { id: input.userId },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          phone: true,
+          passport: true,
+          diditSessionId: true,
+          diditVerifiedAt: true,
+          startVerify: true,
+        },
+      }),
+    ]);
+    if (!exchange || exchange.cashierId !== input.cashierId) {
+      throw new NotFoundException("Сделка не найдена");
+    }
+    if (exchange.status !== "DRAFT") {
+      throw new ConflictException("Ручное согласование недоступно для этой сделки");
+    }
+    if (!user || user.startVerify !== START_VERIFY.SUCCESS) {
+      throw new BadRequestException("Клиент не прошёл верификацию Didit");
+    }
+    const documentNumberHash = user.passport
+      ? createHash("sha256").update(user.passport).digest("hex")
+      : null;
+    const customer = await this.prisma.offlineCustomer.create({
+      data: {
+        botId: exchange.botId,
+        internalReference: `manual:${exchange.id}:${user.id}`,
+        fullName:
+          [user.firstName, user.lastName].filter(Boolean).join(" ") || null,
+        phone: user.phone || null,
+        documentNumberHash,
+        documentNumber: user.passport || null,
+        userId: user.id,
+        diditSessionId: user.diditSessionId,
+        diditVerifiedAt: user.diditVerifiedAt,
+        kycStatus: OFFLINE_KYC_STATUS.MANUAL_REVIEW,
+      },
+    });
+    const updated = await this.prisma.offlineExchange.update({
+      where: { id: exchange.id },
+      data: {
+        customerId: customer.id,
+        status: "AWAITING_ADMIN_APPROVAL",
+        kycStatus: OFFLINE_KYC_STATUS.MANUAL_REVIEW,
+      },
+      include: { desk: true, cashier: true, customer: true },
+    });
+    await this.audit(
+      exchange.botId,
+      input.cashierId,
+      "EXCHANGE_MANUAL_APPROVAL_REQUESTED",
+      "exchange",
+      exchange.id,
+    );
+    return updated;
+  }
+
   async handleDiditWebhook(
     payload: Record<string, unknown>,
     headers?: Record<string, string | string[] | undefined>,
@@ -544,12 +672,16 @@ export class OfflineCashService {
     const settings = await this.prisma.offlineBotSettings.findUnique({
       where: { botId: exchange.botId },
     });
+    const diditConfig = await this.prisma.diditConfig.findUnique({
+      where: { id: "default" },
+      select: { apiKey: true, webhookSecret: true },
+    });
     this.verifyOfflineWebhook(
       payload,
       headers,
-      this.secretCrypto.decrypt(settings?.diditWebhookSecret) || undefined,
+      this.secretCrypto.decrypt(diditConfig?.webhookSecret) || undefined,
     );
-    const apiKey = this.secretCrypto.decrypt(settings?.diditApiKey);
+    const apiKey = this.secretCrypto.decrypt(diditConfig?.apiKey);
     if (!apiKey || !exchange.diditSessionId)
       throw new BadRequestException("Didit не настроен для офлайн-сделки");
     const decision = (
@@ -568,8 +700,15 @@ export class OfflineCashService {
         "verification_status",
       ]) || ""
     ).toUpperCase();
-    const approved = ["APPROVED", "VERIFIED", "SUCCESS"].includes(status);
-    const failed = ["REJECTED", "DECLINED", "FAILED"].includes(status);
+    const approved = status === "APPROVED";
+    const failed = [
+      "REJECTED",
+      "DECLINED",
+      "FAILED",
+      "ABANDONED",
+      "EXPIRED",
+      "KYC_EXPIRED",
+    ].includes(status);
     if (!approved && !failed) return { success: true, pending: true };
     if (!approved) {
       await this.prisma.offlineExchange.update({
@@ -583,16 +722,28 @@ export class OfflineCashService {
         "exchange",
         exchange.id,
       );
-      return { success: true, approved: false };
+      return { success: true, approved: false, exchangeId: exchange.id };
     }
     const profile = this.extractOfflineProfile(decision);
     const documentHash = profile.documentNumber
       ? createHash("sha256").update(profile.documentNumber).digest("hex")
       : null;
+    const profileName = this.splitPersonName(profile.fullName);
+    const user = await this.findOrCreateDiditUser({
+      documentNumber: profile.documentNumber || null,
+      firstName: profileName.firstName,
+      lastName: profileName.lastName,
+      phone: profile.phone || null,
+      sessionId: exchange.diditSessionId,
+      decision,
+    });
     const customerData = {
+      userId: user.id,
       fullName: profile.fullName,
+      phone: profile.phone,
       nationality: profile.nationality,
       documentNumberHash: documentHash,
+      documentNumber: profile.documentNumber,
       diditSessionId: exchange.diditSessionId,
       diditDecisionId: this.readString(decision, ["decision_id", "id"]),
       diditVerifiedAt: new Date(),
@@ -635,7 +786,7 @@ export class OfflineCashService {
     });
     if (!exchange) throw new NotFoundException("Сделка не найдена");
     if (exchange.status === "APPROVED") return exchange;
-    if (exchange.status !== "DRAFT") {
+    if (exchange.status !== "AWAITING_ADMIN_APPROVAL") {
       throw new BadRequestException(
         "Сделку нельзя подтвердить в текущем статусе",
       );
@@ -795,6 +946,15 @@ export class OfflineCashService {
     );
     await this.storage.publishExchangeDocuments(id).catch(() => undefined);
     return completed;
+  }
+
+  async getExchangeForCashier(id: string, cashierId: string) {
+    const exchange = await this.prisma.offlineExchange.findFirst({
+      where: { id, cashierId },
+      include: { desk: true, cashier: true, customer: true },
+    });
+    if (!exchange) throw new NotFoundException("Сделка не найдена");
+    return exchange;
   }
 
   async exportExchanges(params: {
@@ -2338,8 +2498,6 @@ export class OfflineCashService {
       driveExportEnabled: boolean;
       taxPercent: number;
       reportCurrency: string | null;
-      diditApiKey: string | null;
-      diditWebhookSecret: string | null;
       driveCredentials: string | null;
     } | null,
   ) {
@@ -2357,8 +2515,6 @@ export class OfflineCashService {
       driveExportEnabled: settings?.driveExportEnabled || false,
       taxPercent: settings?.taxPercent || 0,
       reportCurrency: settings?.reportCurrency || null,
-      hasDiditApiKey: Boolean(settings?.diditApiKey),
-      hasDiditWebhookSecret: Boolean(settings?.diditWebhookSecret),
       hasDriveCredentials: Boolean(settings?.driveCredentials),
     };
   }
@@ -2422,11 +2578,22 @@ export class OfflineCashService {
     headers: Record<string, string | string[] | undefined> | undefined,
     secret?: string,
   ) {
-    if (!secret || !headers) return;
-    const signature = headers["x-signature-v2"] || headers["X-Signature-V2"];
-    if (!signature || Array.isArray(signature)) return;
+    if (!secret) return;
+    if (!headers) throw new UnauthorizedException("Missing Didit webhook headers");
+    const timestamp = this.readHeader(headers, "x-timestamp");
+    const signature = this.readHeader(headers, "x-signature-v2");
+    if (!timestamp || !signature) {
+      throw new UnauthorizedException("Missing Didit webhook signature");
+    }
+    const timestampValue = Number(timestamp);
+    if (
+      !Number.isFinite(timestampValue) ||
+      Math.abs(Date.now() / 1000 - timestampValue) > 300
+    ) {
+      throw new UnauthorizedException("Expired Didit webhook timestamp");
+    }
     const expected = createHmac("sha256", secret)
-      .update(JSON.stringify(this.sortPayload(payload)))
+      .update(JSON.stringify(this.sortPayload(this.shortenNumbers(payload))))
       .digest("hex");
     const provided = Buffer.from(signature);
     const expectedBuffer = Buffer.from(expected);
@@ -2434,7 +2601,7 @@ export class OfflineCashService {
       provided.length !== expectedBuffer.length ||
       !timingSafeEqual(provided, expectedBuffer)
     ) {
-      throw new BadRequestException("Некорректная подпись Didit webhook");
+      throw new UnauthorizedException("Некорректная подпись Didit webhook");
     }
   }
 
@@ -2453,6 +2620,29 @@ export class OfflineCashService {
         );
     }
     return value;
+  }
+
+  private shortenNumbers(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map((item) => this.shortenNumbers(item));
+    if (value && typeof value === "object") {
+      return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+          key,
+          this.shortenNumbers(item),
+        ]),
+      );
+    }
+    return typeof value === "number" ? Number(value.toFixed(6)) : value;
+  }
+
+  private readHeader(
+    headers: Record<string, string | string[] | undefined>,
+    target: string,
+  ) {
+    const entry = Object.entries(headers).find(
+      ([key]) => key.toLowerCase() === target,
+    )?.[1];
+    return Array.isArray(entry) ? entry[0] : entry;
   }
 
   private readString(source: Record<string, unknown>, keys: string[]) {
@@ -2485,6 +2675,11 @@ export class OfflineCashService {
         [firstName, lastName].filter(Boolean).join(" ") ||
         null,
       nationality: this.readString(source, ["nationality", "country"]),
+      phone: this.readString(source, [
+        "phone",
+        "phone_number",
+        "phoneNumber",
+      ]),
       documentNumber: this.readString(source, [
         "document_number",
         "documentNumber",
@@ -2497,6 +2692,53 @@ export class OfflineCashService {
     const normalized = value.trim().toUpperCase().replace("USD ONLINE", "USDT");
     if (!normalized) throw new BadRequestException("Укажите валюту");
     return normalized;
+  }
+
+  private normalizePersonName(value: string) {
+    return value.trim().replace(/\s+/g, " ").toLocaleLowerCase("ru");
+  }
+
+  private splitPersonName(fullName: string | null) {
+    const parts = (fullName || "").trim().split(/\s+/).filter(Boolean);
+    return {
+      firstName: parts[0] || undefined,
+      lastName: parts.slice(1).join(" ") || undefined,
+    };
+  }
+
+  private async findOrCreateDiditUser(input: {
+    documentNumber: string | null;
+    firstName?: string;
+    lastName?: string;
+    phone: string | null;
+    sessionId: string;
+    decision: Record<string, unknown>;
+  }) {
+    const passport = input.documentNumber?.trim() || null;
+    const existing = passport
+      ? await this.prisma.user.findFirst({
+          where: { passport: { equals: passport, mode: Prisma.QueryMode.insensitive } },
+          orderBy: { createdAt: "asc" },
+        })
+      : null;
+    const diditPayload = input.decision as Prisma.InputJsonValue;
+    const data = {
+      ...(input.firstName ? { firstName: input.firstName } : {}),
+      ...(input.lastName ? { lastName: input.lastName } : {}),
+      ...(input.phone ? { phone: input.phone } : {}),
+      ...(passport ? { passport } : {}),
+      diditSessionId: input.sessionId,
+      diditStatus: "Approved",
+      diditPayload,
+      diditVerifiedAt: new Date(),
+      startVerify: START_VERIFY.SUCCESS,
+      verify: STATUS_VERIFY.FULL,
+      error: null,
+    };
+    if (existing) {
+      return this.prisma.user.update({ where: { id: existing.id }, data });
+    }
+    return this.prisma.user.create({ data });
   }
 
   private parsePositiveAmount(value: string) {

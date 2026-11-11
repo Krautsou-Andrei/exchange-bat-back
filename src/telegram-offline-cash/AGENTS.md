@@ -171,9 +171,10 @@ changes the exchange to `KYC_FAILED`; no money movement is posted.
 
 ## Didit OCR
 
-Use a Didit workflow with OCR and the required identity checks configured by
-the administrator. The workflow ID, API key, webhook secret and optional
-application ID are encrypted at rest. The offline session creates a unique
+Use a Didit workflow with `ID_VERIFICATION` (OCR) and the required identity
+checks configured by the administrator. The workflow ID is configured for the
+offline bot; its API key and webhook secret are the encrypted shared Didit
+credentials from the main settings. The offline session creates a unique
 vendor-data value containing the offline exchange ID and a server nonce.
 
 The webhook signature is verified before parsing. Its receipt only schedules
@@ -182,10 +183,10 @@ the authority for `APPROVED` or failure. The handler must be idempotent and
 must reject a payload whose vendor data does not belong to the exchange.
 
 Do not require the hosted session URL to remain valid after a successful KYC.
-Reuse an approved decision only when its configured validity period has not
-expired and its document data satisfies the current offline workflow. Store
-the decision reference and minimal extracted fields; retain raw payloads and
-media only under the configured retention policy.
+Every request to Didit creates fresh OCR KYC for that exchange; an earlier
+approval is never silently reused. Store the decision reference and minimal
+extracted fields; retain raw payloads and media only under the configured
+retention policy.
 
 Implementation evidence is the official Didit documentation:
 
@@ -267,8 +268,8 @@ The admin application must provide:
   flag;
 - editable Telegram messages and buttons for every cashier and administrator
   facing text in this flow;
-- encrypted Didit API key, webhook secret, workflow/application IDs and KYC
-  validity period;
+- an OCR Didit workflow/application ID; the shared encrypted API key and
+  webhook secret remain in the main Didit settings;
 - encrypted Google OAuth or service-account credentials, destination folder
   or Shared Drive ID and export enablement;
 - desks, cashier assignments, offline directions, desk currencies, rounding,
@@ -287,7 +288,7 @@ Build in this order:
 2. desks, assignments, opening/closing shifts and reconciliation;
 3. deposit/withdrawal operations with dual confirmation;
 4. offline directions, calculation snapshots and cashier exchange wizard;
-5. Didit OCR session, webhook and approved-customer reuse;
+5. Didit OCR session and webhook;
 6. document export and the restricted document channel;
 7. admin lists, filters and report exports.
 

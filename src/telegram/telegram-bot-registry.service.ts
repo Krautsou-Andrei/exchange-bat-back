@@ -511,6 +511,21 @@ export class TelegramBotRegistryService
           (ctx.match as RegExpExecArray)[1],
         ),
       );
+      bot.action(/^oc:xp:([^:]+):(f|t)$/, (ctx) =>
+        this.offlineCashBot.chooseDirection(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+          (ctx.match as RegExpExecArray)[2] === "t" ? "to" : "from",
+        ),
+      );
+      bot.action(/^oc:xe:(from|to)$/, (ctx) =>
+        this.offlineCashBot.editExchangeAmount(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1] as "from" | "to",
+        ),
+      );
       bot.action("offline_cash:exchange:create", (ctx) =>
         this.offlineCashBot.confirmExchange(config, ctx),
       );
@@ -522,6 +537,28 @@ export class TelegramBotRegistryService
           config,
           ctx,
           (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^oc:xm:start:(.+)$/, (ctx) =>
+        this.offlineCashBot.beginManualExchangeApproval(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^oc:xm:send:(.+)$/, (ctx) =>
+        this.offlineCashBot.sendManualExchangeForApproval(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[1],
+        ),
+      );
+      bot.action(/^oc:xa:(approve|reject):(.+)$/, (ctx) =>
+        this.offlineCashBot.resolveManualExchangeApproval(
+          config,
+          ctx,
+          (ctx.match as RegExpExecArray)[2],
+          (ctx.match as RegExpExecArray)[1] as "approve" | "reject",
         ),
       );
       bot.action(/^offline_cash:exchange:complete:(.+)$/, (ctx) =>

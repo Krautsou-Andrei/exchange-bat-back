@@ -191,6 +191,46 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     text: "Произвести обмен",
     url: "",
   },
+  OFFLINE_CASH_REVERSE_EXCHANGE: {
+    label: "Офлайн-касса: ввести сумму получения",
+    text: "Обратный обмен",
+    url: "",
+  },
+  OFFLINE_CASH_EDIT_EXCHANGE_FROM: {
+    label: "Офлайн-касса: изменить сумму отдачи",
+    text: "Изменить сумму отдачи",
+    url: "",
+  },
+  OFFLINE_CASH_EDIT_EXCHANGE_TO: {
+    label: "Офлайн-касса: изменить сумму получения",
+    text: "Изменить сумму получения",
+    url: "",
+  },
+  OFFLINE_CASH_REQUEST_ADMIN_EXCHANGE: {
+    label: "Офлайн-касса: запросить обмен у администратора",
+    text: "Запросить обмен у админа",
+    url: "",
+  },
+  OFFLINE_CASH_SEND_EXCHANGE_TO_ADMIN: {
+    label: "Офлайн-касса: отправить клиента администратору",
+    text: "Отправить",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_APPROVE_EXCHANGE: {
+    label: "Офлайн-касса: разрешить обмен администратором",
+    text: "Разрешить",
+    url: "",
+  },
+  OFFLINE_CASH_ADMIN_REJECT_EXCHANGE: {
+    label: "Офлайн-касса: отменить обмен администратором",
+    text: "Отменить",
+    url: "",
+  },
+  OFFLINE_CASH_RETRY_KYC: {
+    label: "Офлайн-касса: повторить KYC сделки",
+    text: "Повторить верификацию",
+    url: "",
+  },
   OFFLINE_CASH_START_KYC: {
     label: "Офлайн-касса: начать KYC сделки",
     text: "Начать верификацию клиента",

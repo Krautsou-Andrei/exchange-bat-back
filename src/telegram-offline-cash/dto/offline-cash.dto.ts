@@ -115,14 +115,6 @@ export class UpdateOfflineBotSettingsDto {
 
   @IsOptional()
   @IsString()
-  diditApiKey?: string;
-
-  @IsOptional()
-  @IsString()
-  diditWebhookSecret?: string;
-
-  @IsOptional()
-  @IsString()
   diditWorkflowId?: string | null;
 
   @IsOptional()

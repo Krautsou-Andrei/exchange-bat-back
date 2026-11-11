@@ -282,6 +282,10 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Офлайн-касса: запрос суммы",
     text: "Введите сумму, которую клиент отдаёт, в {{currency}}.",
   },
+  OFFLINE_CASH_ENTER_RECEIVE_AMOUNT: {
+    label: "Офлайн-касса: запрос суммы получения",
+    text: "Введите сумму, которую клиент должен получить, в {{currency}}.",
+  },
   OFFLINE_CASH_QUOTE: {
     label: "Офлайн-касса: расчёт обмена",
     text: "<b>Расчёт обмена</b>\n\nОтдаёт: <b>{{fromAmount}} {{fromCurrency}}</b>\nПолучает: <b>{{toAmount}} {{toCurrency}}</b>\nКурс: <b>{{rate}}</b>",
@@ -293,6 +297,42 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
   OFFLINE_CASH_EXCHANGE_DRAFT_CREATED: {
     label: "Офлайн-касса: черновик обмена создан",
     text: "Черновик сделки <code>{{exchangeId}}</code> создан. Для продолжения выберите проверку клиента.",
+  },
+  OFFLINE_CASH_MANUAL_EXCHANGE_ENTER_CUSTOMER: {
+    label: "Офлайн-касса: ввод ФИО или номера паспорта для ручного согласования",
+    text: "Введите точное ФИО клиента или номер паспорта.",
+  },
+  OFFLINE_CASH_MANUAL_EXCHANGE_CUSTOMER_NOT_FOUND: {
+    label: "Офлайн-касса: клиент для ручного согласования не найден",
+    text: "Пользователь не найден. Введите другое точное ФИО или номер паспорта.",
+  },
+  OFFLINE_CASH_MANUAL_EXCHANGE_CUSTOMER_REVIEW: {
+    label: "Офлайн-касса: сверка клиента перед отправкой администратору",
+    text: "<b>Проверьте данные клиента</b>\n\nФИО: <b>{{fullName}}</b>\nТелефон: <b>{{phone}}</b>\nПаспорт: <code>{{passport}}</code>\n\nЕсли данные верны, отправьте запрос администратору.",
+  },
+  OFFLINE_CASH_MANUAL_EXCHANGE_ADMIN_REVIEW: {
+    label: "Офлайн-касса: запрос администратору на ручное согласование обмена",
+    text: "<b>Запрос на обмен</b>\n\nСделка: <code>{{exchangeId}}</code>\nКасса: <b>{{deskTitle}}</b>\nКассир: <b>{{cashierName}}</b>\nОтдаёт: <b>{{fromAmount}} {{fromCurrency}}</b>\nПолучает: <b>{{toAmount}} {{toCurrency}}</b>\n\nФИО: <b>{{fullName}}</b>\nТелефон: <b>{{phone}}</b>\nПаспорт: <code>{{passport}}</code>",
+  },
+  OFFLINE_CASH_MANUAL_EXCHANGE_SENT: {
+    label: "Офлайн-касса: запрос обмена отправлен администратору",
+    text: "Запрос на обмен отправлен администратору. Дождитесь решения.",
+  },
+  OFFLINE_CASH_MANUAL_EXCHANGE_APPROVED: {
+    label: "Офлайн-касса: ручной обмен одобрен",
+    text: "Администратор разрешил обмен. Теперь его можно завершить.",
+  },
+  OFFLINE_CASH_MANUAL_EXCHANGE_REJECTED: {
+    label: "Офлайн-касса: ручной обмен отклонён",
+    text: "Администратор отклонил обмен. Отмените эту сделку и создайте новую.",
+  },
+  OFFLINE_CASH_KYC_APPROVED: {
+    label: "Офлайн-касса: KYC сделки одобрен",
+    text: "Верификация клиента успешно пройдена. Теперь можно завершить обмен.",
+  },
+  OFFLINE_CASH_KYC_FAILED: {
+    label: "Офлайн-касса: KYC сделки не пройден",
+    text: "Верификация не пройдена. Повторите KYC или отмените обмен.",
   },
   OFFLINE_CASH_KYC_LINK: {
     label: "Офлайн-касса: ссылка Didit для клиента",

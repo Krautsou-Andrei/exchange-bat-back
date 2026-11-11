@@ -307,9 +307,10 @@ model User {
   verifyAddress  STATUS_VERIFY_PASSPORT @default(NOT_UPLOADED)
   verifyPassport STATUS_VERIFY_ADDRESS  @default(NOT_UPLOADED)
 
-  exchange Exchange[]
-  payments Payment[]
-  payouts  Payout[]
+  exchange         Exchange[]
+  offlineCustomers OfflineCustomer[] @relation("OfflineCustomerUser")
+  payments         Payment[]
+  payouts          Payout[]
 
   referralPayments     Referral_Payment[]
   telegramAuthSessions TelegramAuthSession[]
@@ -576,16 +577,16 @@ model Payment {
   fromAmount        Float
   toAmount          Float
 
-  rate            String?
-  altunWallet     String?
-  provider        String?
-  paymentMethod   String?
-  paymentUrl      String?
-  qrUrl           String?
-  walletAddress   String?
-  callbackUrl     String?
-  providerPayload Json?
-  callbackPayload Json?
+  rate                 String?
+  altunWallet          String?
+  provider             String?
+  paymentMethod        String?
+  paymentUrl           String?
+  qrUrl                String?
+  walletAddress        String?
+  callbackUrl          String?
+  providerPayload      Json?
+  callbackPayload      Json?
   manualReviewMessages Json?
 
   statusPayment STATUS_EXCHANGE @default(IN_PROGRESS)
@@ -1066,10 +1067,12 @@ model OfflineCashOperation {
 model OfflineCustomer {
   id                 String             @id @default(cuid())
   botId              String
+  userId             String?
   internalReference  String             @unique @default(cuid())
   fullName           String?
   phone              String?
   documentNumberHash String?
+  documentNumber     String?
   nationality        String?
   diditSessionId     String?
   diditDecisionId    String?
@@ -1079,10 +1082,12 @@ model OfflineCustomer {
   updatedAt          DateTime           @updatedAt
 
   bot       TelegramBot       @relation(fields: [botId], references: [id], onDelete: Cascade)
+  user      User?             @relation("OfflineCustomerUser", fields: [userId], references: [id], onDelete: SetNull)
   exchanges OfflineExchange[]
 
   @@index([botId, kycStatus])
   @@index([botId, documentNumberHash])
+  @@index([userId])
 }
 
 model OfflineExchange {
