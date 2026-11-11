@@ -586,6 +586,7 @@ model Payment {
   callbackUrl     String?
   providerPayload Json?
   callbackPayload Json?
+  manualReviewMessages Json?
 
   statusPayment STATUS_EXCHANGE @default(IN_PROGRESS)
 

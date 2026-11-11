@@ -769,6 +769,10 @@ export class ExchangeService {
             : {}),
         },
       });
+      await this.notification.updatePaymentManualReviewMessages(
+        { ...duplicate, exchange: payment.exchange },
+        "review",
+      );
       return {
         success: true,
         duplicate: true,
@@ -871,7 +875,14 @@ export class ExchangeService {
     await this.notification.updatePaymentByStatus(
       { ...updatedPayment, exchange: updatedExchange || payment.exchange },
       STATUS_EXCHANGE.OK,
-      { userIds: [updatedPayment.userId] },
+      {
+        userIds: [updatedPayment.userId],
+        suppressBotExchangeStatusMessage: true,
+      },
+    );
+    await this.notification.updatePaymentManualReviewMessages(
+      { ...updatedPayment, exchange: updatedExchange || payment.exchange },
+      "confirmed",
     );
     await this.syncExternalPaymentStatus(updatedPayment.id, STATUS_EXCHANGE.OK);
     return updatedPayment;
@@ -927,12 +938,17 @@ export class ExchangeService {
       },
       include: { exchange: true },
     });
+    await this.notification.updatePaymentManualReviewMessages(
+      updatedPayment,
+      "review",
+    );
     return updatedPayment;
   }
 
   async requestDoverkaPayRefund(paymentId: string) {
     const payment = await this.prisma.payment.findUnique({
       where: { id: paymentId },
+      include: { exchange: true },
     });
     if (
       !payment ||
@@ -956,7 +972,7 @@ export class ExchangeService {
     const response = await this.rubPaymentProvider.createDoverkaPayRefund(
       payment.externalId,
     );
-    await this.prisma.payment.update({
+    const updatedPayment = await this.prisma.payment.update({
       where: { id: payment.id },
       data: {
         callbackPayload: this.toJsonInput({
@@ -965,7 +981,12 @@ export class ExchangeService {
           refundRequestedAt: new Date().toISOString(),
         }),
       },
+      include: { exchange: true },
     });
+    await this.notification.updatePaymentManualReviewMessages(
+      updatedPayment,
+      "refund-requested",
+    );
     return { alreadyRequested: false, response };
   }
 

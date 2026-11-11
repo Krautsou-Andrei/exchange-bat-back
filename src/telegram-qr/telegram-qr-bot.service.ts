@@ -527,17 +527,24 @@ export class TelegramQrBotService {
         );
         return;
       }
-      await this.exchange.confirmManualProviderPayment(payment.id);
+      const confirmedPayment = await this.exchange.confirmManualProviderPayment(
+        payment.id,
+      );
       if (action === "admin-confirm") {
-        await this.sendManualReviewDecisionToExchange(
-          ctx,
-          payment,
-          "PAYMENT_MANUAL_REVIEW_ADMIN_CONFIRMED_IN_CHAT",
-        );
+        await ctx
+          .editMessageText(
+            await this.notification.renderPaymentManualReviewOutcomeMessage(
+              { ...confirmedPayment, exchange: payment.exchange },
+              "confirmed",
+            ),
+            { parse_mode: "HTML", reply_markup: { inline_keyboard: [] } },
+          )
+          .catch(() => undefined);
+      } else {
+        await ctx
+          .editMessageReplyMarkup({ inline_keyboard: [] })
+          .catch(() => undefined);
       }
-      await ctx
-        .editMessageReplyMarkup({ inline_keyboard: [] })
-        .catch(() => undefined);
       await this.answerCallbackQuerySafe(
         ctx,
         await this.telegramMessage.renderTemplate(
@@ -556,13 +563,14 @@ export class TelegramQrBotService {
         return;
       }
       await this.exchange.requestDoverkaPayRefund(payment.id);
-      await this.sendManualReviewDecisionToExchange(
-        ctx,
-        payment,
-        "PAYMENT_MANUAL_REVIEW_ADMIN_REFUND_REQUESTED_IN_CHAT",
-      );
       await ctx
-        .editMessageReplyMarkup({ inline_keyboard: [] })
+        .editMessageText(
+          await this.notification.renderPaymentManualReviewOutcomeMessage(
+            payment,
+            "refund-requested",
+          ),
+          { parse_mode: "HTML", reply_markup: { inline_keyboard: [] } },
+        )
         .catch(() => undefined);
       await this.answerCallbackQuerySafe(
         ctx,
@@ -638,44 +646,6 @@ export class TelegramQrBotService {
           .filter((telegramId): telegramId is string => Boolean(telegramId)),
       ),
     ];
-  }
-
-  private async sendManualReviewDecisionToExchange(
-    ctx: Context,
-    payment: {
-      id: string;
-      exchange: {
-        id: string;
-        notificationChatId: string | null;
-        notificationThreadId: number | null;
-      } | null;
-    },
-    messageKey:
-      | "PAYMENT_MANUAL_REVIEW_ADMIN_CONFIRMED_IN_CHAT"
-      | "PAYMENT_MANUAL_REVIEW_ADMIN_REFUND_REQUESTED_IN_CHAT",
-  ) {
-    const exchange = payment.exchange;
-    if (!exchange?.notificationChatId) return;
-    await ctx.telegram
-      .sendMessage(
-        exchange.notificationChatId,
-        await this.telegramMessage.renderTemplate(messageKey, {
-          paymentId: shortId(payment.id),
-        }),
-        {
-          parse_mode: "HTML",
-          ...(exchange.notificationThreadId
-            ? { message_thread_id: exchange.notificationThreadId }
-            : {}),
-        },
-      )
-      .catch((error) => {
-        console.error("[payment-manual-review] result delivery failed", {
-          paymentId: payment.id,
-          exchangeId: exchange.id,
-          message: error instanceof Error ? error.message : String(error),
-        });
-      });
   }
 
   private async canEditQrRates(config: TelegramBot, ctx: Context) {

@@ -22,6 +22,12 @@ import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { QrImageService } from "src/shared/services/qr-image.service";
 import { SupportChatService } from "src/support-chat/support-chat.service";
 
+type ManualReviewMessage = {
+  chatId: string;
+  messageId: number;
+  threadId?: number;
+};
+
 @Injectable()
 export class NotificationService {
   private superAdminTelegramID = process.env.SUPER_ADMIN_TELEGRAM_ID;
@@ -75,6 +81,7 @@ export class NotificationService {
       multiflowPayerName?: string;
       multiflowKycName?: string;
       multiflowKycUserId?: string;
+      suppressBotExchangeStatusMessage?: boolean;
     },
   ) {
     const amount =
@@ -150,8 +157,10 @@ export class NotificationService {
     }
 
     if (exchangeRoute) {
-      // QR channel messages contain only the payment status.
-      await this.sendBotExchangeTopic(exchangeRoute, messageAdmin);
+      if (!options?.suppressBotExchangeStatusMessage) {
+        // QR channel messages contain only the payment status.
+        await this.sendBotExchangeTopic(exchangeRoute, messageAdmin);
+      }
     } else if (statusUser) {
       const keyboard =
         status === STATUS_EXCHANGE.OK || status === STATUS_EXCHANGE.CANCELED
@@ -177,11 +186,10 @@ export class NotificationService {
     const callback = this.getManualPaymentReviewCallback(
       payment.callbackPayload,
     );
-    if (!this.hasManualPaymentReviewBankIdentity(payment.provider, callback)) {
-      return this.telegramMessageService.renderTemplate(
-        "PAYMENT_MANUAL_REVIEW_BANK_DATA_PENDING",
-      );
-    }
+    const hasBankIdentity = this.hasManualPaymentReviewBankIdentity(
+      payment.provider,
+      callback,
+    );
     const expectedPayerName =
       [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
       "не указано";
@@ -202,7 +210,9 @@ export class NotificationService {
     const amount = `${payment.fromAmount} ${payment.fromCurrency}`;
 
     return this.telegramMessageService.renderTemplate(
-      "PAYMENT_MANUAL_REVIEW_REQUIRED",
+      hasBankIdentity
+        ? "PAYMENT_MANUAL_REVIEW_REQUIRED"
+        : "PAYMENT_MANUAL_REVIEW_BANK_DATA_PENDING",
       {
         provider: this.escapeTelegramHtml(provider),
         paymentId: this.escapeTelegramHtml(payment.externalId),
@@ -280,7 +290,52 @@ export class NotificationService {
       : null;
 
     if (exchangeRoute) {
-      await this.sendBotExchangeTopic(exchangeRoute, message, keyboard);
+      const messages: ManualReviewMessage[] = [];
+      const channelMessage = await this.sendBotExchangeTopic(
+        exchangeRoute,
+        message,
+        keyboard,
+      );
+      messages.push({
+        chatId: String(exchangeRoute.chatId),
+        messageId: channelMessage.message_id,
+        ...(exchangeRoute.threadId ? { threadId: exchangeRoute.threadId } : {}),
+      });
+
+      const creatorTelegramId = payment.exchange?.qrBotStaffId
+        ? await this.prisma.qrBotStaff
+            .findUnique({
+              where: { id: payment.exchange.qrBotStaffId },
+              select: { telegramId: true },
+            })
+            .then((staff) => staff?.telegramId)
+        : undefined;
+      if (creatorTelegramId) {
+        try {
+          const creatorMessage = await exchangeRoute.bot.telegram.sendMessage(
+            creatorTelegramId,
+            message,
+            {
+              parse_mode: "HTML",
+              reply_markup: Markup.inlineKeyboard(keyboard).reply_markup,
+            },
+          );
+          messages.push({
+            chatId: creatorTelegramId,
+            messageId: creatorMessage.message_id,
+          });
+        } catch (error) {
+          console.error("[payment-manual-review] creator bot delivery failed", {
+            paymentId: payment.id,
+            creatorTelegramId,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: { manualReviewMessages: messages },
+      });
       return;
     }
 
@@ -288,6 +343,90 @@ export class NotificationService {
       payment.userId,
       message,
       keyboard,
+    );
+  }
+
+  async updatePaymentManualReviewMessages(
+    payment: Payment & { exchange: Exchange | null },
+    outcome: "review" | "confirmed" | "refund-requested",
+  ) {
+    const messages = this.getManualReviewMessages(payment.manualReviewMessages);
+    if (!messages.length || !payment.exchange) return;
+
+    const route = await this.getBotExchangeRoute(payment.exchange);
+    if (!route) return;
+    const [message, keyboard] = await Promise.all([
+      this.renderPaymentManualReviewOutcomeMessage(payment, outcome),
+      outcome === "review"
+        ? this.paymentManualReviewKeyboard(payment, "creator")
+        : Promise.resolve(undefined),
+    ]);
+    await Promise.all(
+      messages.map((target) =>
+        route.bot.telegram
+          .editMessageText(
+            target.chatId,
+            target.messageId,
+            undefined,
+            message,
+            {
+              parse_mode: "HTML",
+              ...(keyboard
+                ? { reply_markup: Markup.inlineKeyboard(keyboard).reply_markup }
+                : { reply_markup: { inline_keyboard: [] } }),
+            },
+          )
+          .catch((error) => {
+            console.error("[payment-manual-review] message update failed", {
+              paymentId: payment.id,
+              chatId: target.chatId,
+              messageId: target.messageId,
+              message: error instanceof Error ? error.message : String(error),
+            });
+          }),
+      ),
+    );
+  }
+
+  async renderPaymentManualReviewOutcomeMessage(
+    payment: Payment & { exchange: Exchange | null },
+    outcome: "review" | "confirmed" | "refund-requested",
+  ) {
+    if (outcome === "review") {
+      return this.renderPaymentManualReviewMessage(payment);
+    }
+    if (outcome === "refund-requested") {
+      return this.telegramMessageService.renderTemplate(
+        "PAYMENT_MANUAL_REVIEW_ADMIN_REFUND_REQUESTED_IN_CHAT",
+        { paymentId: this.escapeTelegramHtml(payment.id) },
+      );
+    }
+    const user = await this.prisma.user.findUnique({
+      where: { id: payment.userId },
+      select: {
+        id: true,
+        username: true,
+        telegramId: true,
+        firstName: true,
+        lastName: true,
+      },
+    });
+    const amount = `${payment.exchange?.fromAmount || payment.fromAmount} ${payment.exchange?.fromCurrency || payment.fromCurrency}`;
+    return this.telegramMessageService.updateAdminMessagePayment(
+      amount,
+      STATUS_EXCHANGE.OK,
+      user,
+    );
+  }
+
+  private getManualReviewMessages(value: unknown): ManualReviewMessage[] {
+    if (!Array.isArray(value)) return [];
+    return value.filter(
+      (item): item is ManualReviewMessage =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        typeof (item as ManualReviewMessage).chatId === "string" &&
+        typeof (item as ManualReviewMessage).messageId === "number",
     );
   }
 
@@ -368,7 +507,7 @@ export class NotificationService {
     message: string,
     keyboard?: InlineKeyboardButton[][],
   ) {
-    await route.bot.telegram.sendMessage(route.chatId, message, {
+    return route.bot.telegram.sendMessage(route.chatId, message, {
       ...(route.threadId ? { message_thread_id: route.threadId } : {}),
       parse_mode: "HTML",
       ...(keyboard

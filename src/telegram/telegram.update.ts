@@ -1386,11 +1386,10 @@ export class TelegramUpdate implements OnModuleInit {
     const callback = this.getManualPaymentReviewCallback(
       payment.callbackPayload,
     );
-    if (!this.hasManualPaymentReviewBankIdentity(payment.provider, callback)) {
-      return this.telegramMessageService.renderTemplate(
-        "PAYMENT_MANUAL_REVIEW_BANK_DATA_PENDING",
-      );
-    }
+    const hasBankIdentity = this.hasManualPaymentReviewBankIdentity(
+      payment.provider,
+      callback,
+    );
     const payer = this.asObject(callback?.payer);
     const expectedPayerName =
       [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
@@ -1406,7 +1405,9 @@ export class TelegramUpdate implements OnModuleInit {
       this.firstString(payer, ["provider_contact", "declared_phone"]) ||
       "не передан";
     return this.telegramMessageService.renderTemplate(
-      "PAYMENT_MANUAL_REVIEW_REQUIRED",
+      hasBankIdentity
+        ? "PAYMENT_MANUAL_REVIEW_REQUIRED"
+        : "PAYMENT_MANUAL_REVIEW_BANK_DATA_PENDING",
       {
         provider: payment.provider === "arbipay" ? "ArbiPay" : "DoverkaPay",
         paymentId: this.escapeTelegramHtml(payment.externalId),

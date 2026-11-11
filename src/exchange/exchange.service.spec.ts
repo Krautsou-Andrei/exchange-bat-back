@@ -97,7 +97,10 @@ describe("ExchangeService external payment status reconciliation", () => {
       },
       externalPaymentInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
     };
-    const notification = { updatePaymentByStatus: jest.fn() };
+    const notification = {
+      updatePaymentByStatus: jest.fn(),
+      updatePaymentManualReviewMessages: jest.fn(),
+    };
     const service = new ExchangeService(
       prisma as never,
       {} as never,
@@ -118,7 +121,10 @@ describe("ExchangeService external payment status reconciliation", () => {
     expect(notification.updatePaymentByStatus).toHaveBeenCalledWith(
       expect.anything(),
       STATUS_EXCHANGE.OK,
-      { userIds: [payment.userId] },
+      {
+        userIds: [payment.userId],
+        suppressBotExchangeStatusMessage: true,
+      },
     );
   });
 
@@ -159,7 +165,7 @@ describe("ExchangeService external payment status reconciliation", () => {
       prisma as never,
       {} as never,
       provider as never,
-      {} as never,
+      { updatePaymentManualReviewMessages: jest.fn() } as never,
       {} as never,
       {} as never,
       {} as never,
