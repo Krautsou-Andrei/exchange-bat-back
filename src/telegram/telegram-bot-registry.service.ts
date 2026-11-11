@@ -421,6 +421,13 @@ export class TelegramBotRegistryService
       bot.action("oc:dc:input", (ctx) =>
         this.offlineCashBot.beginCashierTelegramIdInput(config, ctx),
       );
+      bot.action(/^oc:dc:p:(\d+)$/, (ctx) =>
+        this.offlineCashBot.showCashierCandidatePage(
+          config,
+          ctx,
+          Number((ctx.match as RegExpExecArray)[1]),
+        ),
+      );
       bot.action(/^oc:dc:(.+)$/, (ctx) =>
         this.offlineCashBot.chooseCashierForDeskCreation(
           config,

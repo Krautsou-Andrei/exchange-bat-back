@@ -183,7 +183,7 @@ export class OfflineCashService {
   }
 
   async listAssignableCashierCandidates(botId: string, page = 1) {
-    const limit = 30;
+    const limit = 10;
     const activeCashiers = await this.prisma.offlineCashier.findMany({
       where: { botId, status: OFFLINE_CASHIER_STATUS.ACTIVE },
       select: { telegramId: true },

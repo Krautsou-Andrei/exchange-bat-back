@@ -151,6 +151,9 @@ describe("TelegramOfflineCashBotService administrator access", () => {
           { id: "first", telegramId: "1", firstName: "Первый" },
           { id: "second", telegramId: "2", firstName: "Второй" },
         ],
+        total: 2,
+        page: 1,
+        limit: 10,
       });
 
     await (service as any).showCashierCandidates(

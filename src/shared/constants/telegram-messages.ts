@@ -136,7 +136,7 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
   },
   OFFLINE_CASH_ADMIN_CREATE_DESK_SELECT_CASHIER: {
     label: "Офлайн-касса: выбор кассира при создании кассы",
-    text: "Выберите кассира из списка или введите его Telegram ID.",
+    text: "Выберите кассира из списка или введите его Telegram ID.\nСтраница {{page}} из {{pages}}.",
   },
   OFFLINE_CASH_ADMIN_CREATE_DESK_NO_CASHIER_CANDIDATES: {
     label: "Офлайн-касса: нет кассиров в списке при создании кассы",

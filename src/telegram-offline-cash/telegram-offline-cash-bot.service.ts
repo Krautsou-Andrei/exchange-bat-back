@@ -1910,23 +1910,55 @@ export class TelegramOfflineCashBotService {
     ctx: Context,
     title: string,
     deskId?: string,
+    page = 1,
   ) {
     const candidates = await this.offlineCash.listAssignableCashierCandidates(
       config.id,
+      page,
     );
     this.pendingDeskCreations.set(this.stateKey(config, ctx), {
       step: "cashier",
       title,
       deskId,
     });
-    const buttons = candidates.data.map((candidate) => [
+    const buttons: ReturnType<typeof Markup.button.callback>[][] =
+      candidates.data.map((candidate) => [
       Markup.button.callback(
         candidate.username
           ? `@${candidate.username}`
           : candidate.firstName || candidate.telegramId || candidate.id,
         `oc:dc:${candidate.id}`,
       ),
-    ]);
+      ]);
+    const totalPages = Math.max(
+      1,
+      Math.ceil(candidates.total / candidates.limit),
+    );
+    if (totalPages > 1) {
+      const paginationButtons: ReturnType<typeof Markup.button.callback>[] =
+        [];
+      if (candidates.page > 1) {
+        paginationButtons.push(
+          Markup.button.callback(
+            await this.telegramButton.getText(
+              "OFFLINE_CASH_ADMIN_PREVIOUS_CASHIER_PAGE",
+            ),
+            `oc:dc:p:${candidates.page - 1}`,
+          ),
+        );
+      }
+      if (candidates.page < totalPages) {
+        paginationButtons.push(
+          Markup.button.callback(
+            await this.telegramButton.getText(
+              "OFFLINE_CASH_ADMIN_NEXT_CASHIER_PAGE",
+            ),
+            `oc:dc:p:${candidates.page + 1}`,
+          ),
+        );
+      }
+      if (paginationButtons.length) buttons.push(paginationButtons);
+    }
     buttons.push([
       Markup.button.callback(
         await this.telegramButton.getText(
@@ -1940,9 +1972,25 @@ export class TelegramOfflineCashBotService {
         candidates.data.length
           ? "OFFLINE_CASH_ADMIN_CREATE_DESK_SELECT_CASHIER"
           : "OFFLINE_CASH_ADMIN_CREATE_DESK_NO_CASHIER_CANDIDATES",
+        { page: candidates.page, pages: totalPages },
       ),
       Markup.inlineKeyboard(buttons),
     );
+  }
+
+  async showCashierCandidatePage(
+    config: TelegramBot,
+    ctx: Context,
+    page: number,
+  ) {
+    if (ctx.callbackQuery) await ctx.answerCbQuery();
+    if (!(await this.hasAdminAccess(config, ctx))) return;
+    const pending = this.pendingDeskCreations.get(this.stateKey(config, ctx));
+    if (!pending?.title || pending.step !== "cashier") {
+      await ctx.reply("Данные создания кассы устарели. Начните заново.");
+      return;
+    }
+    await this.showCashierCandidates(config, ctx, pending.title, pending.deskId, page);
   }
 
   async beginCashierTelegramIdInput(config: TelegramBot, ctx: Context) {
