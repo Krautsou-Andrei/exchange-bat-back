@@ -95,11 +95,13 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     text: "Выберите пустую кассу для назначения кассира.",
   },
   OFFLINE_CASH_ADMIN_REUSE_DESK_ENTER_TITLE: {
-    label: "Офлайн-касса: ввод названия существующей кассы при назначении кассира",
+    label:
+      "Офлайн-касса: ввод названия существующей кассы при назначении кассира",
     text: "Введите название кассы <b>{{deskTitle}}</b>. Отправьте текущее название, чтобы оставить его без изменений.",
   },
   OFFLINE_CASH_ADMIN_ASSIGN_CASHIER_CONFIRM: {
-    label: "Офлайн-касса: подтверждение назначения кассира в существующую кассу",
+    label:
+      "Офлайн-касса: подтверждение назначения кассира в существующую кассу",
     text: "<b>Назначить кассира в кассу?</b>\nНазвание: <b>{{title}}</b>\nTelegram ID кассира: <code>{{telegramId}}</code>",
   },
   OFFLINE_CASH_ADMIN_ASSIGN_CASHIER_SUCCESS: {
@@ -311,7 +313,8 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     text: "Черновик сделки <code>{{exchangeId}}</code> создан. Для продолжения выберите проверку клиента.",
   },
   OFFLINE_CASH_MANUAL_EXCHANGE_ENTER_CUSTOMER: {
-    label: "Офлайн-касса: ввод ФИО или номера паспорта для ручного согласования",
+    label:
+      "Офлайн-касса: ввод ФИО или номера паспорта для ручного согласования",
     text: "Введите точное ФИО клиента или номер паспорта.",
   },
   OFFLINE_CASH_MANUAL_EXCHANGE_CUSTOMER_NOT_FOUND: {
@@ -1114,6 +1117,18 @@ Pending: {{transactionPending}}`,
   CANCELED_WITHDRAW: {
     label: "Вывод отменен",
     text: "В выплате по реферальной программе {{amount}} USDT отказано!",
+  },
+  WITHDRAW_STATUS_ADMIN: {
+    label: "Админу: изменение статуса вывода",
+    text: "Статус вывода по реферальной программе изменен.\nСумма: {{amount}} USDT\nСтатус: {{status}}\nКошелек: {{wallet}}",
+  },
+  WITHDRAW_STATUS_USER: {
+    label: "Пользователю: изменение статуса вывода",
+    text: "Статус вывода {{amount}} USDT изменен: {{status}}.\nКошелек: {{wallet}}",
+  },
+  WITHDRAW_EXPORT_CAPTION: {
+    label: "Подпись Excel по рефералам",
+    text: "Excel-отчет по рефералам и их обменам пользователя. Вывод: {{amount}} USDT, статус: {{status}}.",
   },
   ERROR_MESSAGE: {
     label: "Ошибка приложения",

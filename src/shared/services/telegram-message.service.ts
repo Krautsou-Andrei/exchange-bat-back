@@ -1014,6 +1014,31 @@ export class TelegramMessageService {
     return this.render("CANCELED_WITHDRAW", { amount }, language);
   }
 
+  async withdrawStatusAdmin(amount: number, status: string, wallet: string) {
+    return this.render("WITHDRAW_STATUS_ADMIN", { amount, status, wallet });
+  }
+
+  async withdrawStatusUser(
+    amount: number,
+    status: string,
+    wallet: string,
+    language?: string,
+  ) {
+    return this.render(
+      "WITHDRAW_STATUS_USER",
+      { amount, status, wallet },
+      language,
+    );
+  }
+
+  async withdrawExportCaption(
+    amount: number,
+    status: string,
+    language?: string,
+  ) {
+    return this.render("WITHDRAW_EXPORT_CAPTION", { amount, status }, language);
+  }
+
   async errorMessage(language?: string) {
     return this.render("ERROR_MESSAGE", {}, language);
   }

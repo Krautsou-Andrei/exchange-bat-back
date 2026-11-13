@@ -1085,6 +1085,91 @@ export class NotificationService {
     });
   }
 
+  async withdrawalStatusChanged(
+    withdraw: {
+      amount: number;
+      status: STATUS_EXCHANGE;
+      wallet_to: string;
+      user: User;
+    },
+    report?: Buffer,
+  ) {
+    const [adminIds, userMessage] = await Promise.all([
+      this.getWithdrawalAdminTelegramIds(),
+      this.telegramMessageService.withdrawStatusUser(
+        withdraw.amount,
+        withdraw.status,
+        withdraw.wallet_to,
+        withdraw.user.telegramLanguage,
+      ),
+    ]);
+    const adminMessage = await this.telegramMessageService.withdrawStatusAdmin(
+      withdraw.amount,
+      withdraw.status,
+      withdraw.wallet_to,
+    );
+    if (withdraw.user.telegramId) {
+      await this.telegram
+        .sendMessageUser(withdraw.user.telegramId, userMessage)
+        .catch((error) =>
+          console.error("[notification] failed to send withdrawal status", {
+            userId: withdraw.user.id,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
+    }
+    for (const adminId of adminIds) {
+      await this.telegram
+        .sendMessageUser(adminId, adminMessage)
+        .catch((error) =>
+          console.error("[notification] failed to send withdrawal status", {
+            adminId,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      if (report) {
+        const caption = await this.telegramMessageService.withdrawExportCaption(
+          withdraw.amount,
+          withdraw.status,
+        );
+        await this.telegram
+          .sendDocumentUser(
+            adminId,
+            {
+              buffer: report,
+              filename: `user-referrals-${withdraw.user.id}.xlsx`,
+            },
+            caption,
+          )
+          .catch((error) =>
+            console.error("[notification] failed to send withdrawal report", {
+              adminId,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+          );
+      }
+    }
+  }
+
+  private async getWithdrawalAdminTelegramIds() {
+    const admins = await this.prisma.admin.findMany({
+      where: {
+        telegramId: { not: null },
+        role: { in: ["ADMIN", "SUPER_ADMIN"] },
+      },
+      select: { telegramId: true },
+    });
+    return [
+      this.superAdminTelegramID,
+      ...admins
+        .map((admin) => admin.telegramId)
+        .filter((id): id is string => Boolean(id)),
+    ].filter(
+      (id, index, values): id is string =>
+        Boolean(id) && values.indexOf(id) === index,
+    );
+  }
+
   async inviteReferral(options?: {
     telegramIds?: string[];
     userIds?: string[];

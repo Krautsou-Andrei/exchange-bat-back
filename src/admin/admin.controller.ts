@@ -490,6 +490,25 @@ export class AdminController {
     response.send(buffer);
   }
 
+  @Get("/users/:userId/referrals/export")
+  @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
+  @ApiOperation({ summary: "Выгрузка рефералов и их обменов пользователя" })
+  async exportUserReferrals(
+    @Param("userId") userId: string,
+    @Res() response: Response,
+  ) {
+    const buffer = await this.adminService.exportUserReferrals(userId);
+    response.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    response.setHeader(
+      "Content-Disposition",
+      `attachment; filename="user-referrals-${userId}-${new Date().toISOString().slice(0, 10)}.xlsx"`,
+    );
+    response.send(buffer);
+  }
+
   @Get("/users/export-link")
   @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   @ApiOperation({

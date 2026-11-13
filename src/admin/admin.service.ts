@@ -480,32 +480,72 @@ export class AdminService {
     });
   }
 
-  async getUserById(userId: string): Promise<User> {
-    const [users, paymentSums, payoutSums] = await Promise.all([
-      this.prisma.user.findMany({
-        where: { id: userId },
-        include: { payments: true, payouts: true },
-      }),
-      this.prisma.payment.groupBy({
-        by: ["userId", "toCurrency"],
-        where: {
-          statusPayment: STATUS_EXCHANGE.OK,
-        },
-        _sum: {
-          toAmount: true,
-        },
-      }),
-      this.prisma.payout.groupBy({
-        by: ["userId", "toCurrency"],
-        where: {
-          exchangeId: { not: "" },
-          statusPayout: STATUS_EXCHANGE.OK,
-        },
-        _sum: {
-          toAmount: true,
-        },
-      }),
-    ]);
+  async getUserById(userId: string): Promise<User & Record<string, unknown>> {
+    const [users, paymentSums, payoutSums, referralPayments, referralCount] =
+      await Promise.all([
+        this.prisma.user.findMany({
+          where: { id: userId },
+          include: { payments: true, payouts: true },
+        }),
+        this.prisma.payment.groupBy({
+          by: ["userId", "toCurrency"],
+          where: {
+            statusPayment: STATUS_EXCHANGE.OK,
+          },
+          _sum: {
+            toAmount: true,
+          },
+        }),
+        this.prisma.payout.groupBy({
+          by: ["userId", "toCurrency"],
+          where: {
+            exchangeId: { not: "" },
+            statusPayout: STATUS_EXCHANGE.OK,
+          },
+          _sum: {
+            toAmount: true,
+          },
+        }),
+        this.prisma.referral_Payment.findMany({
+          where: { userId },
+          orderBy: { createdAt: "desc" },
+          include: {
+            exchange: {
+              select: {
+                id: true,
+                userId: true,
+                fromCurrency: true,
+                fromAmount: true,
+                toCurrency: true,
+                toAmount: true,
+                statusExchange: true,
+              },
+            },
+            transaction: {
+              select: {
+                id: true,
+                userId: true,
+                amount: true,
+                commission: true,
+                currency_from: true,
+                currency_to: true,
+                status: true,
+              },
+            },
+          },
+        }),
+        this.prisma.user.count({
+          where: {
+            inviterCode:
+              (
+                await this.prisma.user.findUnique({
+                  where: { id: userId },
+                  select: { referralCode: true },
+                })
+              )?.referralCode ?? "__missing_referral_code__",
+          },
+        }),
+      ]);
 
     const usersWithTotals = getUsersWithBalances(
       users,
@@ -517,7 +557,119 @@ export class AdminService {
       throw new NotFoundException("User not found");
     }
 
-    return usersWithTotals[0];
+    return {
+      ...usersWithTotals[0],
+      referralPayments,
+      referralCount,
+      referralTotalAmount: referralPayments.reduce(
+        (sum, payment) => sum + payment.amount,
+        0,
+      ),
+    };
+  }
+
+  async exportUserReferrals(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, referralCode: true },
+    });
+    if (!user) throw new NotFoundException("User not found");
+
+    const referrals = user.referralCode
+      ? await this.prisma.user.findMany({
+          where: { inviterCode: user.referralCode },
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            telegramId: true,
+            username: true,
+            firstName: true,
+            lastName: true,
+            phone: true,
+            referralCode: true,
+            inviterCode: true,
+            createdAt: true,
+          },
+        })
+      : [];
+    const referralIds = referrals.map((referral) => referral.id);
+    const exchanges = referralIds.length
+      ? await this.prisma.exchange.findMany({
+          where: { userId: { in: referralIds } },
+          include: {
+            user: {
+              select: { id: true, telegramId: true, username: true },
+            },
+            payment: { select: { statusPayment: true, paymentMethod: true } },
+            payouts: { select: { statusPayout: true } },
+          },
+          orderBy: { createdAt: "asc" },
+        })
+      : [];
+
+    const referralPayments = await this.prisma.referral_Payment.findMany({
+      where: { userId },
+      include: {
+        exchange: { select: { id: true, userId: true } },
+        transaction: { select: { id: true, userId: true } },
+      },
+    });
+    const earnedByExchange = new Map(
+      referralPayments
+        .filter((payment) => payment.exchangeId)
+        .map((payment) => [payment.exchangeId as string, payment.amount]),
+    );
+
+    const referralRows = referrals.map((referral) => ({
+      id: referral.id,
+      telegramId: referral.telegramId,
+      username: referral.username,
+      firstName: referral.firstName,
+      lastName: referral.lastName,
+      phone: referral.phone,
+      referralCode: referral.referralCode,
+      inviterCode: referral.inviterCode,
+      registeredAt: referral.createdAt.toISOString(),
+      accruedAmount: referralPayments
+        .filter(
+          (payment) =>
+            payment.exchange?.userId === referral.id ||
+            payment.transaction?.userId === referral.id,
+        )
+        .reduce((sum, payment) => sum + payment.amount, 0),
+    }));
+    const exchangeRows = exchanges.map((exchange) => ({
+      id: exchange.id,
+      referralId: exchange.userId,
+      telegramId: exchange.user.telegramId,
+      username: exchange.user.username,
+      type: exchange.type,
+      fromCurrency: exchange.fromCurrency,
+      fromAmount: exchange.fromAmount,
+      toCurrency: exchange.toCurrency,
+      toAmount: exchange.toAmount,
+      rate: exchange.rate,
+      statusExchange: exchange.statusExchange,
+      statusPayment: exchange.payment?.statusPayment ?? null,
+      statusPayout: exchange.payouts
+        .map((payout) => payout.statusPayout)
+        .join(", "),
+      referralAccrual: earnedByExchange.get(exchange.id) ?? 0,
+      createdAt: exchange.createdAt.toISOString(),
+    }));
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet(referralRows),
+      "Referrals",
+    );
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet(exchangeRows),
+      "Exchanges",
+    );
+    return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
   }
 
   async createExchange(userId: string, dto: CreateExchangeDto, role?: string) {
@@ -2056,6 +2208,8 @@ export class AdminService {
       throw new NotFoundException(`Withdraw with id ${withdrawId} not found`);
     }
 
+    const previousStatus = withdraw.status;
+    let updatedWithdraw;
     if (
       dto.status === STATUS_EXCHANGE.OK &&
       withdraw.status !== STATUS_EXCHANGE.OK
@@ -2064,8 +2218,8 @@ export class AdminService {
         throw new BadRequestException("Недостаточно реферального баланса");
       }
 
-      return this.prisma.$transaction(async (tx) => {
-        const updatedWithdraw = await tx.withdraw.update({
+      updatedWithdraw = await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.withdraw.update({
           where: { id: withdrawId },
           data: {
             status: dto.status,
@@ -2081,18 +2235,38 @@ export class AdminService {
           },
         });
 
-        return updatedWithdraw;
+        return updated;
+      });
+    } else {
+      updatedWithdraw = await this.prisma.withdraw.update({
+        where: { id: withdrawId },
+        data: {
+          status: dto.status,
+          txHash: dto.txHash,
+        },
+        include: { user: true },
       });
     }
 
-    return this.prisma.withdraw.update({
-      where: { id: withdrawId },
-      data: {
-        status: dto.status,
-        txHash: dto.txHash,
-      },
-      include: { user: true },
-    });
+    if (dto.status && dto.status !== previousStatus) {
+      let report: Buffer | undefined;
+      const finalStatuses = new Set<STATUS_EXCHANGE>([
+        STATUS_EXCHANGE.OK,
+        STATUS_EXCHANGE.CANCELED,
+        STATUS_EXCHANGE.ERROR_BANK,
+        STATUS_EXCHANGE.REFUNDED,
+        STATUS_EXCHANGE.ERROR_INIT,
+      ]);
+      if (finalStatuses.has(dto.status)) {
+        report = await this.exportUserReferrals(withdraw.userId);
+      }
+      await this.notificationService?.withdrawalStatusChanged(
+        updatedWithdraw,
+        report,
+      );
+    }
+
+    return updatedWithdraw;
   }
 
   private withoutPassword(admin: Admin) {

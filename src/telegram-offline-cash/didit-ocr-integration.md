@@ -19,10 +19,10 @@ implementation. It is deliberately limited to primary Didit documentation.
   exists per `(workflow_id, vendor_data)`, so retries with the same pair return
   that pending session rather than creating a duplicate.
   [Vendor-data linking](https://docs.didit.me/entities/vendor-data-linking)
-- Send `metadata: { offlineExchangeId: <exchange id> }` and a public HTTPS
-  `callback` if the hosted page should redirect back to the service. The
-  callback's origin must be in Didit's allowed domains. The redirect is not a
-  trusted approval signal.
+- Send `metadata: { offlineExchangeId: <exchange id> }`. The offline bot does
+  not send a `callback`/return path to Didit: after verification the user stays
+  in the hosted Didit flow, while the result is delivered to the separately
+  configured webhook. A redirect is not a trusted approval signal.
   [Create session](https://docs.didit.me/sessions-api/create-session)
 
 ## Webhook and decision

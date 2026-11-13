@@ -1911,6 +1911,7 @@ export class TelegramOfflineCashBotService {
     title: string,
     deskId?: string,
     page = 1,
+    editMessage = false,
   ) {
     const candidates = await this.offlineCash.listAssignableCashierCandidates(
       config.id,
@@ -1967,15 +1968,18 @@ export class TelegramOfflineCashBotService {
         "oc:dc:input",
       ),
     ]);
-    await ctx.reply(
-      await this.telegramMessage.renderTemplate(
-        candidates.data.length
-          ? "OFFLINE_CASH_ADMIN_CREATE_DESK_SELECT_CASHIER"
-          : "OFFLINE_CASH_ADMIN_CREATE_DESK_NO_CASHIER_CANDIDATES",
-        { page: candidates.page, pages: totalPages },
-      ),
-      Markup.inlineKeyboard(buttons),
+    const text = await this.telegramMessage.renderTemplate(
+      candidates.data.length
+        ? "OFFLINE_CASH_ADMIN_CREATE_DESK_SELECT_CASHIER"
+        : "OFFLINE_CASH_ADMIN_CREATE_DESK_NO_CASHIER_CANDIDATES",
+      { page: candidates.page, pages: totalPages },
     );
+    const keyboard = Markup.inlineKeyboard(buttons);
+    if (editMessage) {
+      await ctx.editMessageText(text, keyboard);
+      return;
+    }
+    await ctx.reply(text, keyboard);
   }
 
   async showCashierCandidatePage(
@@ -1990,7 +1994,14 @@ export class TelegramOfflineCashBotService {
       await ctx.reply("Данные создания кассы устарели. Начните заново.");
       return;
     }
-    await this.showCashierCandidates(config, ctx, pending.title, pending.deskId, page);
+    await this.showCashierCandidates(
+      config,
+      ctx,
+      pending.title,
+      pending.deskId,
+      page,
+      true,
+    );
   }
 
   async beginCashierTelegramIdInput(config: TelegramBot, ctx: Context) {

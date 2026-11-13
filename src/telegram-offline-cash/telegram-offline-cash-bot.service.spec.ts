@@ -171,6 +171,35 @@ describe("TelegramOfflineCashBotService administrator access", () => {
       ]),
     );
   });
+
+  it("edits the cashier selection message when switching pages", async () => {
+    const { service } = createService();
+    const reply = jest.fn();
+    const editMessageText = jest.fn();
+    (service as any).offlineCash.listAssignableCashierCandidates = jest
+      .fn()
+      .mockResolvedValue({
+        data: [{ id: "second-page-user", telegramId: "2", firstName: "Второй" }],
+        total: 11,
+        page: 2,
+        limit: 10,
+      });
+
+    await (service as any).showCashierCandidates(
+      { id: "offline-bot" },
+      { from: { id: 42 }, reply, editMessageText },
+      "Касса",
+      undefined,
+      2,
+      true,
+    );
+
+    expect(editMessageText).toHaveBeenCalledWith(
+      "Админское меню",
+      expect.objectContaining({ reply_markup: expect.any(Object) }),
+    );
+    expect(reply).not.toHaveBeenCalled();
+  });
 });
 
 describe("TelegramOfflineCashBotService movement callbacks", () => {

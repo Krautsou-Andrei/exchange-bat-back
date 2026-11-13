@@ -47,6 +47,20 @@ export class TelegramService {
     );
   }
 
+  async sendDocumentUser(
+    userId: string,
+    file: { buffer: Buffer; filename: string },
+    caption?: string,
+  ) {
+    return this.withTelegramRetry(() =>
+      this.bot.telegram.sendDocument(
+        this.normalizeTelegramChatId(userId),
+        { source: file.buffer, filename: file.filename },
+        { caption, parse_mode: "HTML" },
+      ),
+    );
+  }
+
   async sendPhotoUser(
     userId: string,
     photoUrl: string,

@@ -457,23 +457,11 @@ export class OfflineCashService {
       );
     }
     const vendorData = `offline:${exchange.id}:${randomUUID()}`;
-    const callbackBaseUrl = (
-      process.env.APP_URL ||
-      process.env.BACKEND_URL ||
-      ""
-    ).replace(/\/$/, "");
-    if (!callbackBaseUrl) {
-      throw new BadRequestException(
-        "Для Didit укажите APP_URL или BACKEND_URL",
-      );
-    }
     const response = await axios.post<Record<string, unknown>>(
       `${(process.env.DIDIT_API_URL || "https://verification.didit.me/v3").replace(/\/$/, "")}/session/`,
       {
         workflow_id: settings.diditWorkflowId,
         vendor_data: vendorData,
-        callback: `${callbackBaseUrl}/api/offline-cash/didit/webhook`,
-        callback_method: "both",
         metadata: { offlineExchangeId: exchange.id },
         language: "ru",
       },
