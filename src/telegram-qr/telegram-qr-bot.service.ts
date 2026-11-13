@@ -1987,6 +1987,9 @@ export class TelegramQrBotService {
           { userIds: [exchange.userId] },
         );
       }
+      await this.exchange.processReferralPaymentForCompletedExchange(
+        updatedExchange.id,
+      );
     }
     await ctx
       .editMessageReplyMarkup({ inline_keyboard: [] })

@@ -203,6 +203,14 @@ export class ExchangeService {
     };
   }
 
+  async processReferralPaymentForCompletedExchange(exchangeId: string) {
+    const exchange = await this.prisma.exchange.findUnique({
+      where: { id: exchangeId },
+    });
+    if (!exchange || exchange.statusExchange !== STATUS_EXCHANGE.OK) return;
+    await this.referralService.processReferralPayment(exchange);
+  }
+
   async findMyHistory(userId: string, query: GetExchangeHistoryDto) {
     const page = this.normalizePaginationValue(query.page, 1);
     const limit = this.normalizePaginationValue(query.limit, 10);
@@ -668,6 +676,9 @@ export class ExchangeService {
         multiflowKycUserId,
       },
     );
+    if (status === STATUS_EXCHANGE.OK && updatedExchange) {
+      await this.referralService.processReferralPayment(updatedExchange);
+    }
 
     if (isMultiflow) {
       console.info("[multiflow:webhook] processed", {
@@ -880,6 +891,9 @@ export class ExchangeService {
         suppressBotExchangeStatusMessage: true,
       },
     );
+    if (updatedExchange) {
+      await this.referralService.processReferralPayment(updatedExchange);
+    }
     await this.notification.updatePaymentManualReviewMessages(
       { ...updatedPayment, exchange: updatedExchange || payment.exchange },
       "confirmed",
@@ -1160,6 +1174,7 @@ export class ExchangeService {
         STATUS_EXCHANGE.OK,
         { userIds: [exchange.userId] },
       );
+      await this.referralService.processReferralPayment(updatedExchange);
 
       await this.syncExternalPaymentStatus(
         updatedPayment.id,
@@ -1400,6 +1415,9 @@ export class ExchangeService {
         { userIds: [updatedPayment.userId] },
       );
       await this.syncExternalPaymentStatus(updatedPayment.id, status);
+      if (status === STATUS_EXCHANGE.OK && updatedExchange) {
+        await this.referralService.processReferralPayment(updatedExchange);
+      }
     }
 
     return status;
@@ -2191,17 +2209,6 @@ export class ExchangeService {
           qrCookie: providerPayment.qrCookie,
         },
       );
-    }
-
-    if (!deliveryOptions?.skipReferralProcessing) {
-      try {
-        await this.referralService.processReferralPayment(updatedExchange);
-      } catch (error) {
-        console.error("[exchange] referral processing after QR failed", {
-          exchangeId,
-          message: error instanceof Error ? error.message : String(error),
-        });
-      }
     }
 
     return {

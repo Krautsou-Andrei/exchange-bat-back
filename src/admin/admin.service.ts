@@ -46,6 +46,7 @@ import {
 import { DEFAULT_TELEGRAM_MESSAGE_TEMPLATES } from "src/shared/constants/telegram-messages";
 import { NotificationService } from "src/notification/notification.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import { CURRENCIES } from "src/shared/constants/currencies";
 import * as XLSX from "xlsx";
 
 type ReferralDefaultTarget = "refLevel1" | "refLevel2" | "refTransaction";
@@ -617,7 +618,7 @@ export class AdminService {
     const earnedByExchange = new Map(
       referralPayments
         .filter((payment) => payment.exchangeId)
-        .map((payment) => [payment.exchangeId as string, payment.amount]),
+        .map((payment) => [payment.exchangeId as string, payment]),
     );
 
     const referralRows = referrals.map((referral) => ({
@@ -654,7 +655,14 @@ export class AdminService {
       statusPayout: exchange.payouts
         .map((payout) => payout.statusPayout)
         .join(", "),
-      referralAccrual: earnedByExchange.get(exchange.id) ?? 0,
+      referralAccrual: earnedByExchange.get(exchange.id)?.amount ?? 0,
+      referralCurrency:
+        earnedByExchange.get(exchange.id)?.currency ?? CURRENCIES.USDT,
+      referralBaseAmount: earnedByExchange.get(exchange.id)?.baseAmount ?? null,
+      referralBaseCurrency:
+        earnedByExchange.get(exchange.id)?.baseCurrency ?? null,
+      referralConversionRate:
+        earnedByExchange.get(exchange.id)?.conversionRate ?? null,
       createdAt: exchange.createdAt.toISOString(),
     }));
 
@@ -670,6 +678,10 @@ export class AdminService {
       "Exchanges",
     );
     return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
+  }
+
+  async recalculateReferralPayments() {
+    return this.referralService.recalculateExchangeReferralPayments();
   }
 
   async createExchange(userId: string, dto: CreateExchangeDto, role?: string) {
@@ -900,7 +912,6 @@ export class AdminService {
     }
 
     if (
-      updatedExchange.fromCurrency.toUpperCase() === "USDT" &&
       exchangeExists.statusExchange !== STATUS_EXCHANGE.OK &&
       updatedExchange.statusExchange === STATUS_EXCHANGE.OK
     ) {
@@ -1123,9 +1134,7 @@ export class AdminService {
       });
     }
 
-    if (updatedExchange.fromCurrency.toUpperCase() === "USDT") {
-      await this.referralService.processReferralPayment(updatedExchange);
-    }
+    await this.referralService.processReferralPayment(updatedExchange);
 
     return { success: true };
   }

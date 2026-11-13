@@ -509,6 +509,15 @@ export class AdminController {
     response.send(buffer);
   }
 
+  @Post("/referrals/recalculate")
+  @Roles(ROLE.SUPER_ADMIN)
+  @ApiOperation({
+    summary: "Пересчитать реферальные начисления по успешным обменам в USDT",
+  })
+  recalculateReferralPayments() {
+    return this.adminService.recalculateReferralPayments();
+  }
+
   @Get("/users/export-link")
   @Roles(ROLE.ADMIN, ROLE.OPERATOR, ROLE.SUPER_ADMIN)
   @ApiOperation({

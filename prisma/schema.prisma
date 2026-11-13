@@ -632,6 +632,10 @@ model Referral_Payment {
   exchangeId    String?
   transactionId String?
   amount        Float
+  currency      String  @default("USDT online")
+  baseAmount    Float?
+  baseCurrency  String?
+  conversionRate Float?
   level         Int
   userId        String
 

@@ -1597,6 +1597,9 @@ export class TelegramUpdate implements OnModuleInit {
         data: { statusPayment: STATUS_EXCHANGE.HOLD },
       });
     }
+    await this.exchangeService.processReferralPaymentForCompletedExchange(
+      exchange.id,
+    );
   }
 
   private async markLatestExchangeInProgress(userId: string) {

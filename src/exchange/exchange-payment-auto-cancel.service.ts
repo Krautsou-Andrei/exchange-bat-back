@@ -15,6 +15,7 @@ import {
   RubPaymentProviderService,
 } from "./rub-payment-provider.service";
 import { ExchangeService } from "./exchange.service";
+import { ReferralService } from "src/referral/referral.service";
 
 const NSPK_AUTO_CANCEL_AFTER_MS = 12 * 60 * 1000;
 const ARBIPAY_AUTO_CANCEL_AFTER_MS = 30 * 60 * 1000;
@@ -45,6 +46,7 @@ export class ExchangePaymentAutoCancelService
     private readonly rubPaymentProvider: RubPaymentProviderService,
     private readonly notification: NotificationService,
     private readonly exchangeService: ExchangeService,
+    private readonly referralService: ReferralService,
   ) {}
 
   onModuleInit() {
@@ -320,12 +322,12 @@ export class ExchangePaymentAutoCancelService
       include: { exchange: true },
     });
 
-    if (updatedPayment.exchange) {
-      await this.prisma.exchange.update({
-        where: { id: updatedPayment.exchange.id },
-        data: { statusExchange: status },
-      });
-    }
+    const updatedExchange = updatedPayment.exchange
+      ? await this.prisma.exchange.update({
+          where: { id: updatedPayment.exchange.id },
+          data: { statusExchange: status },
+        })
+      : null;
 
     await this.notification.updatePaymentByStatus(updatedPayment, status, {
       userIds: [updatedPayment.userId],
@@ -334,6 +336,9 @@ export class ExchangePaymentAutoCancelService
       updatedPayment.id,
       status,
     );
+    if (status === STATUS_EXCHANGE.OK && updatedExchange) {
+      await this.referralService.processReferralPayment(updatedExchange);
+    }
   }
 
   private toJsonInput(value: unknown): Prisma.InputJsonValue {
