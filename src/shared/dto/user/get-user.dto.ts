@@ -8,6 +8,12 @@ export class GetUsersDto {
   limit: number = 10;
 
   @IsOptional()
+  sortField?: string;
+
+  @IsOptional()
+  sortOrder?: string;
+
+  @IsOptional()
   id?: string;
 
   @IsOptional()

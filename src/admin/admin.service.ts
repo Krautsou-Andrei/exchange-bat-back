@@ -8,6 +8,7 @@ import { randomUUID } from "crypto";
 import {
   Admin,
   ADMIN_ROLES,
+  Prisma,
   STATUS_EXCHANGE,
   TYPE_EXCHANGE,
   User,
@@ -50,6 +51,35 @@ import { CURRENCIES } from "src/shared/constants/currencies";
 import * as XLSX from "xlsx";
 
 type ReferralDefaultTarget = "refLevel1" | "refLevel2" | "refTransaction";
+
+const USER_SORT_FIELDS = new Set<keyof Prisma.UserOrderByWithRelationInput>([
+  "id",
+  "telegramId",
+  "telegramLanguage",
+  "username",
+  "email",
+  "firstName",
+  "lastName",
+  "phone",
+  "role",
+  "status",
+  "verify",
+  "startVerify",
+  "diditStatus",
+  "balance",
+  "referralCode",
+  "inviterCode",
+  "refLevel1",
+  "refLevel2",
+  "refTransaction",
+  "createdAt",
+  "updatedAt",
+]);
+
+type UserSortField =
+  | keyof Prisma.UserOrderByWithRelationInput
+  | "balanceUSDT"
+  | "balanceRUB";
 
 type UserExportDownload = {
   expiresAt: number;
@@ -307,18 +337,29 @@ export class AdminService {
       verifyAddress?: string;
       verifyPassport?: string;
     },
+    sort?: { field?: string; order?: string },
   ): Promise<ResponseUsers> {
-    const skip = (page - 1) * limit;
+    const safePage = Math.max(page || 1, 1);
+    const safeLimit = Math.max(limit || 10, 1);
+    const skip = (safePage - 1) * safeLimit;
 
     const where = userFilters(filters);
+    const sortField = this.getUserSortField(sort?.field);
+    const sortOrder = sort?.order?.toUpperCase() === "DESC" ? "desc" : "asc";
+    const computedBalanceSort =
+      sortField === "balanceUSDT" || sortField === "balanceRUB";
 
     const [users, total, paymentSums, payoutSums] = await Promise.all([
       this.prisma.user.findMany({
         where,
-        skip,
-        take: limit,
+        ...(computedBalanceSort ? {} : { skip, take: safeLimit }),
         include: { payments: true, payouts: true },
-        orderBy: { createdAt: "desc" },
+        orderBy: computedBalanceSort
+          ? { id: "asc" }
+          : [
+              { [sortField]: sortOrder } as Prisma.UserOrderByWithRelationInput,
+              { id: "asc" },
+            ],
       }),
 
       this.prisma.user.count({ where }),
@@ -350,13 +391,39 @@ export class AdminService {
       paymentSums,
       payoutSums,
     );
+    const sortedUsers = computedBalanceSort
+      ? this.sortUsersByComputedBalance(
+          usersWithTotals,
+          sortField,
+          sortOrder,
+        ).slice(skip, skip + safeLimit)
+      : usersWithTotals;
 
     return {
-      data: usersWithTotals,
+      data: sortedUsers,
       total,
-      page,
-      limit,
+      page: safePage,
+      limit: safeLimit,
     };
+  }
+
+  private getUserSortField(field?: string): UserSortField {
+    if (field === "balanceUSDT" || field === "balanceRUB") return field;
+    return USER_SORT_FIELDS.has(
+      field as keyof Prisma.UserOrderByWithRelationInput,
+    )
+      ? (field as keyof Prisma.UserOrderByWithRelationInput)
+      : "createdAt";
+  }
+
+  private sortUsersByComputedBalance<
+    T extends { id: string; balanceUSDT: number; balanceRUB: number },
+  >(users: T[], field: "balanceUSDT" | "balanceRUB", order: "asc" | "desc") {
+    const direction = order === "asc" ? 1 : -1;
+    return [...users].sort((first, second) => {
+      const difference = (first[field] - second[field]) * direction;
+      return difference || first.id.localeCompare(second.id);
+    });
   }
 
   async exportUsers(filters?: Parameters<typeof userFilters>[0]) {

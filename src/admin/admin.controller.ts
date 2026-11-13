@@ -456,6 +456,7 @@ export class AdminController {
         Number(query.page),
         Number(query.limit),
         filter,
+        { field: query.sortField, order: query.sortOrder },
       );
     } catch (error) {
       const errorMessage = getErrorMessage(error);

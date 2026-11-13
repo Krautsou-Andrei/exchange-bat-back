@@ -5,6 +5,51 @@ jest.mock("uuid", () => ({ v4: () => "test-uuid" }));
 import { AdminService } from "./admin.service";
 
 describe("AdminService.exportUsers", () => {
+  it("sorts the complete user set by calculated USDT balance before paging", async () => {
+    const users = [
+      { id: "first", payments: [], payouts: [] },
+      { id: "second", payments: [], payouts: [] },
+    ];
+    const service = new AdminService(
+      {
+        user: {
+          findMany: jest.fn().mockResolvedValue(users),
+          count: jest.fn().mockResolvedValue(2),
+        },
+        payment: {
+          groupBy: jest.fn().mockResolvedValue([
+            {
+              userId: "first",
+              toCurrency: "USDT online",
+              _sum: { toAmount: 3 },
+            },
+            {
+              userId: "second",
+              toCurrency: "USDT online",
+              _sum: { toAmount: 9 },
+            },
+          ]),
+        },
+        payout: { groupBy: jest.fn().mockResolvedValue([]) },
+      } as never,
+      undefined as never,
+      undefined as never,
+      undefined as never,
+    );
+
+    const result = await service.getAllUsers(
+      1,
+      1,
+      undefined,
+      { field: "balanceUSDT", order: "DESC" },
+    );
+
+    expect(result.total).toBe(2);
+    expect(result.data).toEqual([
+      expect.objectContaining({ id: "second", balanceUSDT: 9 }),
+    ]);
+  });
+
   it("exports exchanges using the selected status filter", async () => {
     const exchange = {
       id: "exchange-1",
