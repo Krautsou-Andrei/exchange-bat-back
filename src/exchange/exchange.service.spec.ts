@@ -19,20 +19,21 @@ describe("ExchangeService external payment status reconciliation", () => {
     };
     const updatedPayment = {
       ...payment,
-      statusPayment: STATUS_EXCHANGE.HOLD,
+      statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
       callbackPayload: { payment_status: "SUCCESS" },
       exchange: payment.exchange,
     };
     const prisma = {
       payment: {
         findFirst: jest.fn().mockResolvedValue(payment),
+        findMany: jest.fn().mockResolvedValue([]),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: jest.fn().mockResolvedValue(updatedPayment),
       },
       exchange: {
         update: jest.fn().mockResolvedValue({
           ...payment.exchange,
-          statusExchange: STATUS_EXCHANGE.HOLD,
+          statusExchange: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
         }),
       },
     };
@@ -44,7 +45,7 @@ describe("ExchangeService external payment status reconciliation", () => {
       {} as never,
       {} as never,
       notification as never,
-      {} as never,
+      { processReferralPayment: jest.fn() } as never,
       {} as never,
       {} as never,
     );
@@ -57,12 +58,14 @@ describe("ExchangeService external payment status reconciliation", () => {
       }),
     ).resolves.toMatchObject({
       manualReview: true,
-      status: STATUS_EXCHANGE.HOLD,
+      status: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
     });
 
     expect(prisma.payment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ statusPayment: STATUS_EXCHANGE.HOLD }),
+        data: expect.objectContaining({
+          statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+        }),
       }),
     );
     expect(notification.paymentManualReviewRequired).toHaveBeenCalledTimes(1);
@@ -75,7 +78,7 @@ describe("ExchangeService external payment status reconciliation", () => {
       provider: "doverkapay",
       userId: "user-id",
       exchangeId: "exchange-id",
-      statusPayment: STATUS_EXCHANGE.HOLD,
+      statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
       callbackPayload: { payer_name: "Bank payer" },
       exchange: { id: "exchange-id" },
     };
@@ -106,7 +109,7 @@ describe("ExchangeService external payment status reconciliation", () => {
       {} as never,
       {} as never,
       notification as never,
-      {} as never,
+      { processReferralPayment: jest.fn() } as never,
       {} as never,
       {} as never,
     );
@@ -128,7 +131,7 @@ describe("ExchangeService external payment status reconciliation", () => {
     );
   });
 
-  it("refreshes payer details from ArbiPay without changing manual review status", async () => {
+  it("moves an ArbiPay payment to payer-data-received after bank data arrives", async () => {
     const payment = {
       id: "payment-id",
       externalId: "order-id",
@@ -137,8 +140,8 @@ describe("ExchangeService external payment status reconciliation", () => {
       provider: "arbipay",
       userId: "user-id",
       exchangeId: "exchange-id",
-      statusPayment: STATUS_EXCHANGE.HOLD,
-      callbackPayload: { payer: { declared_name: "Old name" } },
+      statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+      callbackPayload: { payer: { declared_name: null } },
       exchange: { id: "exchange-id" },
     };
     const provider = {
@@ -150,6 +153,7 @@ describe("ExchangeService external payment status reconciliation", () => {
     };
     const updatedPayment = {
       ...payment,
+      statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
       callbackPayload: {
         payer: { declared_name: "Old name" },
         latestCallback: { payer: { declared_name: "Updated payer name" } },
@@ -160,13 +164,14 @@ describe("ExchangeService external payment status reconciliation", () => {
         findUnique: jest.fn().mockResolvedValue(payment),
         update: jest.fn().mockResolvedValue(updatedPayment),
       },
+      exchange: { update: jest.fn() },
     };
     const service = new ExchangeService(
       prisma as never,
       {} as never,
       provider as never,
       { updatePaymentManualReviewMessages: jest.fn() } as never,
-      {} as never,
+      { processReferralPayment: jest.fn() } as never,
       {} as never,
       {} as never,
     );
@@ -189,14 +194,14 @@ describe("ExchangeService external payment status reconciliation", () => {
     );
   });
 
-  it("does not confirm a held DoverkaPay payment before the bank returns payer name", async () => {
+  it("does not confirm a payment before the bank returns payer name", async () => {
     const payment = {
       id: "payment-id",
       externalId: "order-id",
       provider: "doverkapay",
       userId: "user-id",
       exchangeId: "exchange-id",
-      statusPayment: STATUS_EXCHANGE.HOLD,
+      statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
       callbackPayload: { payer_name: null },
       exchange: { id: "exchange-id" },
     };
@@ -215,7 +220,7 @@ describe("ExchangeService external payment status reconciliation", () => {
 
     await expect(
       service.confirmManualProviderPayment(payment.id),
-    ).rejects.toThrow("Payer identity data is not available from the bank yet");
+    ).rejects.toThrow("Payment is not awaiting manual review");
   });
 
   it("rejects a 2can QR without the payer phone before calling the provider", async () => {
@@ -354,7 +359,7 @@ describe("ExchangeService external payment status reconciliation", () => {
       {} as never,
       {} as never,
       notification as never,
-      {} as never,
+      { processReferralPayment: jest.fn() } as never,
       {} as never,
       {} as never,
     );

@@ -15,8 +15,8 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     text: "<b>Требуется проверка платежа</b>\n\nПровайдер: <b>{{provider}}</b>\nПлатёж: <code>{{paymentId}}</code>\nСумма: <b>{{amount}}</b>\nФИО, для которого создан QR: <b>{{expectedPayerName}}</b>\nФИО плательщика: <b>{{payerName}}</b>\nТелефон плательщика: <b>{{payerPhone}}</b>\n\nПроверьте, что ФИО, для которого создан QR, совпадает с ФИО плательщика. Самостоятельно подтверждая платёж, вы берёте ответственность на себя.",
   },
   PAYMENT_MANUAL_REVIEW_BANK_DATA_PENDING: {
-    label: "Платёж: данные плательщика ещё не получены от банка",
-    text: "<b>Требуется проверка данных клиента</b>\n\nПровайдер: <b>{{provider}}</b>\nПлатёж: <code>{{paymentId}}</code>\nСумма: <b>{{amount}}</b>\nФИО, для которого создан QR: <b>{{expectedPayerName}}</b>\nФИО плательщика: <b>{{payerName}}</b>\nТелефон плательщика: <b>{{payerPhone}}</b>\n\nНе завершайте сделку сейчас, подождите обновления информации о плательщике из банка и проверьте через 30-60 секунд.\n\nНесовпадение данных плательщика и верифицированного пользователя ведет к возврату платежа отправителю и штрафу",
+    label: "Платёж: получен, ожидается проверка данных банка",
+    text: "<b>Платёж получен</b>\n\nПровайдер: <b>{{provider}}</b>\nПлатёж: <code>{{paymentId}}</code>\nСумма: <b>{{amount}}</b>\nФИО, для которого создан QR: <b>{{expectedPayerName}}</b>\nФИО плательщика: <b>{{payerName}}</b>\nТелефон плательщика: <b>{{payerPhone}}</b>\n\nЗавершить платёж можно будет только после проверки данных банком. Это занимает 30-60 секунд, ожидайте обновления.\n\nНесовпадение данных плательщика и верифицированного пользователя ведёт к возврату платежа отправителю и штрафу.",
   },
   PAYMENT_MANUAL_REVIEW_BANK_DATA_NOT_READY: {
     label: "Платёж: данные банка ещё не готовы для действия",
@@ -1446,6 +1446,8 @@ export const TEXT_STATUS_PAYOUT = {
   [STATUS_EXCHANGE.IN_PROGRESS]: "ожидают выплаты",
   [STATUS_EXCHANGE.WAIT_BANK]: "ожидают выплаты",
   [STATUS_EXCHANGE.HOLD]: "ожидают выплаты",
+  [STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA]: "ожидают выплаты",
+  [STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA]: "ожидают выплаты",
   [STATUS_EXCHANGE.CANCELED]: "отклонены к выплате",
   [STATUS_EXCHANGE.ERROR_ANTIFRAUD]: "отклонены к выплате",
   [STATUS_EXCHANGE.ERROR_BANK]: "отклонены к выплате",
@@ -1460,6 +1462,10 @@ export const TEXT_STATUS_PAYMENT = {
   [STATUS_EXCHANGE.IN_PROGRESS]: "обмен создан",
   [STATUS_EXCHANGE.WAIT_BANK]: "ожидаем платеж",
   [STATUS_EXCHANGE.HOLD]: "ожидаем квитанцию",
+  [STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA]:
+    "платёж получен, ожидаем данные плательщика",
+  [STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA]:
+    "платёж получен, ожидает ручного подтверждения",
   [STATUS_EXCHANGE.CANCELED]: "отклонен",
   [STATUS_EXCHANGE.ERROR_ANTIFRAUD]: "отклонен",
   [STATUS_EXCHANGE.ERROR_BANK]: "отклонен",

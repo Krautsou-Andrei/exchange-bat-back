@@ -453,7 +453,15 @@ export class TelegramQrBotService {
       where: { id: paymentId },
       include: { exchange: true },
     });
-    if (!payment || payment.statusPayment !== STATUS_EXCHANGE.HOLD) {
+    if (
+      !payment ||
+      !(
+        [
+          STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+          STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+        ] as STATUS_EXCHANGE[]
+      ).includes(payment.statusPayment)
+    ) {
       await this.answerCallbackQuerySafe(
         ctx,
         "Платёж уже обработан или не ожидает проверки",

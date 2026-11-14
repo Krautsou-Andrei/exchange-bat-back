@@ -1267,7 +1267,15 @@ export class TelegramUpdate implements OnModuleInit {
       where: { id: paymentId },
       include: { exchange: true },
     });
-    if (!payment || payment.statusPayment !== STATUS_EXCHANGE.HOLD) {
+    if (
+      !payment ||
+      !(
+        [
+          STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+          STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+        ] as STATUS_EXCHANGE[]
+      ).includes(payment.statusPayment)
+    ) {
       await this.answerCallbackQuerySafe(
         ctx,
         "Платёж уже обработан или не ожидает проверки",
@@ -1300,7 +1308,9 @@ export class TelegramUpdate implements OnModuleInit {
       await ctx
         .editMessageText(text, {
           parse_mode: "HTML",
-          reply_markup: Markup.inlineKeyboard(keyboard).reply_markup,
+          reply_markup: keyboard
+            ? Markup.inlineKeyboard(keyboard).reply_markup
+            : { inline_keyboard: [] },
         })
         .catch(() => undefined);
       await this.answerCallbackQuerySafe(ctx, updatedMessage);
@@ -1433,23 +1443,12 @@ export class TelegramUpdate implements OnModuleInit {
       payment.callbackPayload,
     );
     if (!this.hasManualPaymentReviewBankIdentity(payment.provider, callback)) {
-      return [
-        [
-          await this.telegramButtonService.callbackButton(
-            "PAYMENT_MANUAL_REVIEW_FETCH_BANK_DATA",
-            `payrev:${target === "admin" ? "admin-bank" : "bank"}:${payment.id}`,
-          ),
-        ],
-      ];
+      return [];
     }
-    const [confirm, bankData, sendToAdmin, cancel] = await Promise.all([
+    const [confirm, sendToAdmin, cancel] = await Promise.all([
       this.telegramButtonService.callbackButton(
         "PAYMENT_MANUAL_REVIEW_CONFIRM",
         `payrev:${target === "admin" ? "admin-confirm" : "confirm"}:${payment.id}`,
-      ),
-      this.telegramButtonService.callbackButton(
-        "PAYMENT_MANUAL_REVIEW_FETCH_BANK_DATA",
-        `payrev:${target === "admin" ? "admin-bank" : "bank"}:${payment.id}`,
       ),
       target === "creator"
         ? this.telegramButtonService.callbackButton(
@@ -1467,7 +1466,6 @@ export class TelegramUpdate implements OnModuleInit {
     return [
       [confirm],
       ...(sendToAdmin ? [[sendToAdmin]] : []),
-      ...(target === "admin" ? [[bankData]] : []),
       ...(cancel ? [[cancel]] : []),
     ];
   }

@@ -750,6 +750,8 @@ enum STATUS_EXCHANGE {
   WAIT_BANK // (ожидание банка)
   OK // (успешно, финальный)
   HOLD // (холд)
+  PAYMENT_RECEIVED_NO_PAYER_DATA // (платеж получен, данные плательщика ожидаются)
+  PAYMENT_RECEIVED_WITH_PAYER_DATA // (платеж получен, данные плательщика получены)
   CANCELED // (отменена, финальный)
   ERROR_ANTIFRAUD // (ошибка антифрод, промежуточный)
   ERROR_BANK // (ошибка банка, финальный)

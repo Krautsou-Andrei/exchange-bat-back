@@ -236,42 +236,29 @@ export class NotificationService {
       callback,
     );
     if (!hasBankIdentity) {
-      return [
-        [
-          await this.telegramButtonService.callbackButton(
-            "PAYMENT_MANUAL_REVIEW_FETCH_BANK_DATA",
-            `payrev:${target === "admin" ? "admin-bank" : "bank"}:${payment.id}`,
-          ),
-        ],
-      ];
+      return [];
     }
-    const [confirmButton, bankDataButton, sendToAdminButton, cancelButton] =
-      await Promise.all([
-        this.telegramButtonService.callbackButton(
-          "PAYMENT_MANUAL_REVIEW_CONFIRM",
-          `payrev:${target === "admin" ? "admin-confirm" : "confirm"}:${payment.id}`,
-        ),
-        this.telegramButtonService.callbackButton(
-          "PAYMENT_MANUAL_REVIEW_FETCH_BANK_DATA",
-          `payrev:${target === "admin" ? "admin-bank" : "bank"}:${payment.id}`,
-        ),
-        target === "creator"
-          ? this.telegramButtonService.callbackButton(
-              "PAYMENT_MANUAL_REVIEW_SEND_TO_ADMIN",
-              `payrev:admin:${payment.id}`,
-            )
-          : Promise.resolve(null),
-        target === "admin" && payment.provider === "doverkapay"
-          ? this.telegramButtonService.callbackButton(
-              "PAYMENT_MANUAL_REVIEW_CANCEL",
-              `payrev:admin-cancel:${payment.id}`,
-            )
-          : Promise.resolve(null),
-      ]);
+    const [confirmButton, sendToAdminButton, cancelButton] = await Promise.all([
+      this.telegramButtonService.callbackButton(
+        "PAYMENT_MANUAL_REVIEW_CONFIRM",
+        `payrev:${target === "admin" ? "admin-confirm" : "confirm"}:${payment.id}`,
+      ),
+      target === "creator"
+        ? this.telegramButtonService.callbackButton(
+            "PAYMENT_MANUAL_REVIEW_SEND_TO_ADMIN",
+            `payrev:admin:${payment.id}`,
+          )
+        : Promise.resolve(null),
+      target === "admin" && payment.provider === "doverkapay"
+        ? this.telegramButtonService.callbackButton(
+            "PAYMENT_MANUAL_REVIEW_CANCEL",
+            `payrev:admin-cancel:${payment.id}`,
+          )
+        : Promise.resolve(null),
+    ]);
     return [
       [confirmButton],
       ...(sendToAdminButton ? [[sendToAdminButton]] : []),
-      ...(target === "admin" ? [[bankDataButton]] : []),
       ...(cancelButton ? [[cancelButton]] : []),
     ];
   }
@@ -317,7 +304,9 @@ export class NotificationService {
             message,
             {
               parse_mode: "HTML",
-              reply_markup: Markup.inlineKeyboard(keyboard).reply_markup,
+              ...(keyboard
+                ? { reply_markup: Markup.inlineKeyboard(keyboard).reply_markup }
+                : {}),
             },
           );
           messages.push({

@@ -3,6 +3,8 @@ import {
   BadRequestException,
   HttpException,
   Injectable,
+  OnModuleDestroy,
+  OnModuleInit,
   NotFoundException,
 } from "@nestjs/common";
 import {
@@ -77,8 +79,10 @@ type CalculationRateRange = {
 };
 
 @Injectable()
-export class ExchangeService {
+export class ExchangeService implements OnModuleInit, OnModuleDestroy {
   private readonly qrSendOperations = new Map<string, Promise<unknown>>();
+  private holdPayerPollTimer?: NodeJS.Timeout;
+  private holdPayerPollRunning = false;
   constructor(
     private readonly prisma: PrismaService,
     private readonly ratesService: RatesService,
@@ -88,6 +92,18 @@ export class ExchangeService {
     private readonly secretCrypto: SecretCryptoService,
     private readonly diditVerification: DiditVerificationService,
   ) {}
+
+  async onModuleInit() {
+    await this.ensureHeldPayerPolling().catch((error) => {
+      console.error("[payment-manual-review] initial bank check failed", {
+        message: error instanceof Error ? error.message : String(error),
+      });
+    });
+  }
+
+  onModuleDestroy() {
+    this.stopHeldPayerPolling();
+  }
 
   async calculate(dto: CalculateExchangeDto) {
     const amount = Number(dto.amount);
@@ -512,7 +528,7 @@ export class ExchangeService {
     // A DoverkaPay refund can emit an intermediate PENDING callback. It is not
     // a new payment attempt and must not release the manual-review hold.
     if (
-      payment.statusPayment === STATUS_EXCHANGE.HOLD &&
+      this.isProviderPaymentAwaitingPayerData(payment.statusPayment) &&
       this.requiresPayerIdentityReview(payment.provider) &&
       status === STATUS_EXCHANGE.WAIT_BANK
     ) {
@@ -528,7 +544,7 @@ export class ExchangeService {
         success: true,
         duplicate: true,
         manualReview: true,
-        status: STATUS_EXCHANGE.HOLD,
+        status: payment.statusPayment,
         paymentId: payment.id,
         exchangeId: payment.exchangeId,
       };
@@ -711,6 +727,22 @@ export class ExchangeService {
     );
   }
 
+  private isProviderPaymentAwaitingPayerData(status: STATUS_EXCHANGE) {
+    return (
+      status === STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA ||
+      status === STATUS_EXCHANGE.HOLD
+    );
+  }
+
+  private getProviderManualReviewStatus(
+    provider: string | null | undefined,
+    callbackPayload: unknown,
+  ) {
+    return this.hasManualProviderPayerIdentity(provider, callbackPayload)
+      ? STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA
+      : STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA;
+  }
+
   hasManualProviderPayerIdentity(
     provider: string | null | undefined,
     callbackPayload: unknown,
@@ -753,11 +785,20 @@ export class ExchangeService {
       where: {
         id: payment.id,
         statusPayment: {
-          in: [STATUS_EXCHANGE.IN_PROGRESS, STATUS_EXCHANGE.WAIT_BANK],
+          in: [
+            STATUS_EXCHANGE.IN_PROGRESS,
+            STATUS_EXCHANGE.WAIT_BANK,
+            STATUS_EXCHANGE.HOLD,
+            STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+            STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+          ],
         },
       },
       data: {
-        statusPayment: STATUS_EXCHANGE.HOLD,
+        statusPayment: this.getProviderManualReviewStatus(
+          (payment as { provider?: string | null }).provider,
+          callbackPayload,
+        ),
         callbackPayload: this.toJsonInput(callbackPayload),
         ...(providerPaymentId
           ? { paymentId: providerPaymentId, providerPaymentId }
@@ -784,10 +825,13 @@ export class ExchangeService {
         { ...duplicate, exchange: payment.exchange },
         "review",
       );
+      this.startHeldPayerPolling();
       return {
         success: true,
         duplicate: true,
-        manualReview: duplicate.statusPayment === STATUS_EXCHANGE.HOLD,
+        manualReview: this.isProviderPaymentAwaitingPayerData(
+          duplicate.statusPayment,
+        ),
         status: duplicate.statusPayment,
         paymentId: duplicate.id,
         exchangeId: duplicate.exchangeId,
@@ -801,7 +845,7 @@ export class ExchangeService {
     const updatedExchange = updatedPayment.exchange
       ? await this.prisma.exchange.update({
           where: { id: updatedPayment.exchange.id },
-          data: { statusExchange: STATUS_EXCHANGE.HOLD },
+          data: { statusExchange: updatedPayment.statusPayment },
         })
       : null;
 
@@ -812,17 +856,19 @@ export class ExchangeService {
       })
       .catch((error) => {
         // A provider callback must be acknowledged even when Telegram is
-        // temporarily unavailable; the payment remains visible in HOLD.
+        // temporarily unavailable; the payment remains visible for review.
         console.error("[payment-manual-review] notification failed", {
           paymentId: updatedPayment.id,
           message: error instanceof Error ? error.message : String(error),
         });
       });
 
+    this.startHeldPayerPolling();
+
     return {
       success: true,
       manualReview: true,
-      status: STATUS_EXCHANGE.HOLD,
+      status: updatedPayment.statusPayment,
       paymentId: updatedPayment.id,
       exchangeId: updatedPayment.exchangeId,
     };
@@ -852,7 +898,9 @@ export class ExchangeService {
         "Payment awaiting manual review was not found",
       );
     }
-    if (payment.statusPayment !== STATUS_EXCHANGE.HOLD) {
+    if (
+      payment.statusPayment !== STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA
+    ) {
       throw new BadRequestException("Payment is not awaiting manual review");
     }
     if (
@@ -867,7 +915,10 @@ export class ExchangeService {
     }
 
     const update = await this.prisma.payment.updateMany({
-      where: { id: payment.id, statusPayment: STATUS_EXCHANGE.HOLD },
+      where: {
+        id: payment.id,
+        statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+      },
       data: { statusPayment: STATUS_EXCHANGE.OK },
     });
     if (update.count === 0) {
@@ -912,7 +963,7 @@ export class ExchangeService {
         "Payment awaiting manual review was not found",
       );
     }
-    if (payment.statusPayment !== STATUS_EXCHANGE.HOLD) {
+    if (!this.isProviderPaymentAwaitingPayerData(payment.statusPayment)) {
       throw new BadRequestException("Payment is not awaiting manual review");
     }
 
@@ -928,15 +979,19 @@ export class ExchangeService {
       throw new BadRequestException("Provider payment details were not found");
     }
 
+    const callbackPayload = this.mergeManualCallbackPayload(
+      payment.callbackPayload,
+      providerStatus.raw,
+    );
+    const nextStatus = this.getProviderManualReviewStatus(
+      payment.provider,
+      callbackPayload,
+    );
     const updatedPayment = await this.prisma.payment.update({
       where: { id: payment.id },
       data: {
-        callbackPayload: this.toJsonInput(
-          this.mergeManualCallbackPayload(
-            payment.callbackPayload,
-            providerStatus.raw,
-          ),
-        ),
+        statusPayment: nextStatus,
+        callbackPayload: this.toJsonInput(callbackPayload),
         ...(providerStatus.id || providerStatus.providerPaymentId
           ? {
               paymentId:
@@ -952,11 +1007,113 @@ export class ExchangeService {
       },
       include: { exchange: true },
     });
+    if (updatedPayment.exchange) {
+      await this.prisma.exchange.update({
+        where: { id: updatedPayment.exchange.id },
+        data: { statusExchange: nextStatus },
+      });
+      updatedPayment.exchange.statusExchange = nextStatus;
+    }
     await this.notification.updatePaymentManualReviewMessages(
       updatedPayment,
       "review",
     );
     return updatedPayment;
+  }
+
+  private async ensureHeldPayerPolling() {
+    if (this.holdPayerPollTimer) return;
+    const hasPendingIdentity = await this.hasHeldPaymentsWithoutPayerIdentity();
+    if (!hasPendingIdentity) return;
+
+    this.holdPayerPollTimer = setInterval(
+      () => void this.pollHeldPayerDetails(),
+      30_000,
+    );
+  }
+
+  private startHeldPayerPolling() {
+    void this.ensureHeldPayerPolling().catch((error) => {
+      console.error("[payment-manual-review] bank check start failed", {
+        message: error instanceof Error ? error.message : String(error),
+      });
+    });
+  }
+
+  private stopHeldPayerPolling() {
+    if (!this.holdPayerPollTimer) return;
+    clearInterval(this.holdPayerPollTimer);
+    this.holdPayerPollTimer = undefined;
+  }
+
+  private async pollHeldPayerDetails() {
+    if (this.holdPayerPollRunning) return;
+    this.holdPayerPollRunning = true;
+    try {
+      const payments = await this.prisma.payment.findMany({
+        where: {
+          statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+          provider: {
+            in: [
+              PAYMENT_PROVIDERS.RUB_ARBIPAY,
+              PAYMENT_PROVIDERS.RUB_DOVERKAPAY,
+            ],
+          },
+        },
+        select: { id: true, provider: true, callbackPayload: true },
+        orderBy: { updatedAt: "asc" },
+      });
+      const pending = payments.filter(
+        (payment) =>
+          !this.hasManualProviderPayerIdentity(
+            payment.provider,
+            payment.callbackPayload,
+          ),
+      );
+      if (!pending.length) {
+        this.stopHeldPayerPolling();
+        return;
+      }
+
+      for (const payment of pending) {
+        await this.refreshManualProviderPaymentDetails(payment.id).catch(
+          (error) => {
+            console.error(
+              "[payment-manual-review] automatic bank check failed",
+              {
+                paymentId: payment.id,
+                message: error instanceof Error ? error.message : String(error),
+              },
+            );
+          },
+        );
+      }
+
+      if (!(await this.hasHeldPaymentsWithoutPayerIdentity())) {
+        this.stopHeldPayerPolling();
+      }
+    } finally {
+      this.holdPayerPollRunning = false;
+    }
+  }
+
+  private async hasHeldPaymentsWithoutPayerIdentity() {
+    const payments = await this.prisma.payment.findMany({
+      where: {
+        statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+        provider: {
+          in: [PAYMENT_PROVIDERS.RUB_ARBIPAY, PAYMENT_PROVIDERS.RUB_DOVERKAPAY],
+        },
+      },
+      select: { provider: true, callbackPayload: true },
+    });
+    return payments.some(
+      (payment) =>
+        !this.hasManualProviderPayerIdentity(
+          payment.provider,
+          payment.callbackPayload,
+        ),
+    );
   }
 
   async requestDoverkaPayRefund(paymentId: string) {
@@ -967,7 +1124,7 @@ export class ExchangeService {
     if (
       !payment ||
       payment.provider !== PAYMENT_PROVIDERS.RUB_DOVERKAPAY ||
-      payment.statusPayment !== STATUS_EXCHANGE.HOLD
+      payment.statusPayment !== STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA
     ) {
       throw new BadRequestException(
         "Only a DoverkaPay payment awaiting manual review can be refunded",
