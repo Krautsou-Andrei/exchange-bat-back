@@ -156,6 +156,9 @@ describe("ExternalPaymentsService partner API", () => {
       fromAmount: 15000,
       toAmount: 5700,
       rate: "2.62/1",
+      rateId: "internal-rate-range-id",
+      roundingStep: 100,
+      range: { id: "internal-rate-range-id" },
     };
     const request = {
       method: "POST",
@@ -176,7 +179,15 @@ describe("ExternalPaymentsService partner API", () => {
         },
         request,
       ),
-    ).resolves.toEqual({ data: calculation });
+    ).resolves.toEqual({
+      data: {
+        fromCurrency: "RUB",
+        toCurrency: "THB",
+        fromAmount: 15000,
+        toAmount: 5700,
+        rate: "2.62/1",
+      },
+    });
 
     expect(exchangeService.calculate).toHaveBeenCalledWith(dto);
   });

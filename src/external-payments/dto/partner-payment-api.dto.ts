@@ -4,26 +4,6 @@ import { CalculateExchangeDto } from "src/exchange/dto/exchange.dto";
 
 export class PartnerCalculateExchangeRequestDto extends CalculateExchangeDto {}
 
-export class PartnerExchangeRangeDto {
-  @ApiProperty({ example: "rate-range-id" })
-  id!: string;
-
-  @ApiProperty({ example: 1000 })
-  minAmount!: number | null;
-
-  @ApiPropertyOptional({ example: 5000 })
-  maxAmount!: number | null;
-
-  @ApiProperty({ example: "2.62" })
-  rateFromAmount!: string;
-
-  @ApiProperty({ example: "1" })
-  rateToAmount!: string;
-
-  @ApiPropertyOptional({ example: "receive-atm" })
-  receiveMethodId!: string | null;
-}
-
 export class PartnerExchangeCalculationDataDto {
   @ApiProperty({ example: "RUB" })
   fromCurrency!: string;
@@ -39,42 +19,6 @@ export class PartnerExchangeCalculationDataDto {
 
   @ApiProperty({ example: "2.62/1" })
   rate!: string;
-
-  @ApiProperty({ example: "1" })
-  reverseRate!: string;
-
-  @ApiProperty({ example: "2.62" })
-  rateFromAmount!: string;
-
-  @ApiProperty({ example: "1" })
-  rateToAmount!: string;
-
-  @ApiProperty({ example: "RUB" })
-  rateFromCurrency!: string;
-
-  @ApiProperty({ example: "THB" })
-  rateToCurrency!: string;
-
-  @ApiProperty({ example: "rate-range-id" })
-  rateId!: string;
-
-  @ApiPropertyOptional({ example: "receive-atm" })
-  receiveMethodId!: string | null;
-
-  @ApiProperty({ example: 1000 })
-  exchangeMinAmount!: number;
-
-  @ApiProperty({ example: true })
-  rounded!: boolean;
-
-  @ApiProperty({ example: 100 })
-  roundingStep!: number;
-
-  @ApiPropertyOptional({ example: "payment-bank-transfer" })
-  paymentMethod!: string | null;
-
-  @ApiProperty({ type: PartnerExchangeRangeDto })
-  range!: PartnerExchangeRangeDto;
 }
 
 export class PartnerExchangeCalculationResponseDto {
@@ -126,8 +70,12 @@ export class PartnerCreatePaymentRequestDto {
   @ApiProperty({ example: "1500.00", description: "Сумма в RUB." })
   amount!: string;
 
-  @ApiProperty({ example: "RUB", enum: ["RUB"] })
-  currency!: "RUB";
+  @ApiPropertyOptional({
+    example: "RUB",
+    enum: ["RUB"],
+    description: "Необязательно; при отсутствии используется RUB.",
+  })
+  currency?: "RUB";
 
   @ApiPropertyOptional({ example: "Оплата заказа 1042" })
   description?: string;
@@ -167,6 +115,21 @@ export class PartnerPaymentDataDto {
     example: "payment_received_with_payer_data",
     description:
       "Статус платежа из общего набора STATUS_EXCHANGE, используемого QR-ботом.",
+    enum: [
+      "in_progress",
+      "wait_bank",
+      "ok",
+      "hold",
+      "payment_received_no_payer_data",
+      "payment_received_with_payer_data",
+      "canceled",
+      "error_antifraud",
+      "error_bank",
+      "refund_requested",
+      "refunded",
+      "error_init",
+      "timeout",
+    ],
   })
   status!: string;
 

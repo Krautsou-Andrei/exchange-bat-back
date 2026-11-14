@@ -16,6 +16,7 @@ import { ExternalPaymentsService } from "./external-payments.service";
 import {
   ApiBadRequestResponse,
   ApiBody,
+  ApiConflictResponse,
   ApiForbiddenResponse,
   ApiHeader,
   ApiNotFoundResponse,
@@ -24,6 +25,7 @@ import {
   ApiParam,
   ApiQuery,
   ApiResponse,
+  ApiServiceUnavailableResponse,
   ApiTags,
 } from "@nestjs/swagger";
 import {
@@ -79,7 +81,7 @@ export class PartnerPaymentsController {
   @ApiOperation({
     summary: "Получить методы обмена партнёра",
     description:
-      "Возвращает активные методы оплаты и получения, настроенные в EX88. Для GET RAW_BODY и IDEMPOTENCY_KEY в HMAC пустые; QUERY должен совпадать с query-строкой запроса.",
+      "Возвращает настроенные методы оплаты и получения в EX88 вместе с признаком isActive. Для нового расчёта используйте методы с isActive=true. Для GET RAW_BODY и IDEMPOTENCY_KEY в HMAC пустые; QUERY должен совпадать с query-строкой запроса.",
   })
   @ApiQuery({
     name: "type",
@@ -114,7 +116,7 @@ export class PartnerPaymentsController {
   @ApiOperation({
     summary: "Создать внешний RUB-платёж и получить QR",
     description:
-      "Тело JSON: external_id, amount и currency обязательны; description, email, lang и return_url необязательны. Подпись HMAC-SHA256 считается от строки METHOD\\nPATH\\nQUERY\\nRAW_BODY\\nTIMESTAMP\\nIDEMPOTENCY_KEY. Для этого POST путь — /api/partner/payments. X-Idempotency-Key должен быть уникальным для одного заказа и защищает от повторного создания.",
+      "Тело JSON: external_id и amount обязательны; currency необязателен и по умолчанию равен RUB; description, email, lang и return_url необязательны. Подпись HMAC-SHA256 считается от строки METHOD\\nPATH\\nQUERY\\nRAW_BODY\\nTIMESTAMP\\nIDEMPOTENCY_KEY. Для этого POST путь — /api/partner/payments. X-Idempotency-Key должен быть уникальным для одного заказа и защищает от повторного создания.",
   })
   @ApiBody({ type: PartnerCreatePaymentRequestDto })
   @ApiHeader({
@@ -143,6 +145,9 @@ export class PartnerPaymentsController {
   })
   @ApiForbiddenResponse({
     description: "Неверный API key, HMAC или timestamp.",
+  })
+  @ApiServiceUnavailableResponse({
+    description: "Временно недоступен платёжный провайдер.",
   })
   create(
     @Body() body: Record<string, unknown>,
@@ -173,6 +178,10 @@ export class PartnerPaymentsController {
   @ApiOkResponse({ type: PartnerPaymentResponseDto })
   @ApiBadRequestResponse({
     description: "Некорректное решение, Didit-сессия или состояние платежа.",
+  })
+  @ApiConflictResponse({
+    description:
+      "По платежу уже принято другое решение KYC или передана другая Didit-сессия.",
   })
   @ApiForbiddenResponse({
     description: "Неверный API key, HMAC или timestamp.",

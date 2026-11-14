@@ -1018,7 +1018,17 @@ export class ExternalPaymentsService {
   ) {
     await this.authenticatePartnerRequest(headers, request, false);
 
-    return { data: await this.exchangeService.calculate(dto) };
+    const calculation = await this.exchangeService.calculate(dto);
+
+    return {
+      data: {
+        fromCurrency: calculation.fromCurrency,
+        toCurrency: calculation.toCurrency,
+        fromAmount: calculation.fromAmount,
+        toAmount: calculation.toAmount,
+        rate: calculation.rate,
+      },
+    };
   }
 
   async getPartnerExchangeMethods(
