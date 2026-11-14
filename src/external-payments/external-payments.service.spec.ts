@@ -156,7 +156,12 @@ describe("ExternalPaymentsService partner API", () => {
       fromAmount: 15000,
       toAmount: 5700,
       rate: "2.62/1",
+      rateFromAmount: "2.62",
+      rateToAmount: "1",
       rateId: "internal-rate-range-id",
+      receiveMethodId: "receive-atm",
+      exchangeMinAmount: 1000,
+      rounded: true,
       roundingStep: 100,
       range: { id: "internal-rate-range-id" },
     };
@@ -186,6 +191,13 @@ describe("ExternalPaymentsService partner API", () => {
         fromAmount: 15000,
         toAmount: 5700,
         rate: "2.62/1",
+        rateFromAmount: "2.62",
+        rateToAmount: "1",
+        rateId: "internal-rate-range-id",
+        receiveMethodId: "receive-atm",
+        exchangeMinAmount: 1000,
+        rounded: true,
+        roundingStep: 100,
       },
     });
 

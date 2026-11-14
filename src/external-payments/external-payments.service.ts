@@ -1027,6 +1027,13 @@ export class ExternalPaymentsService {
         fromAmount: calculation.fromAmount,
         toAmount: calculation.toAmount,
         rate: calculation.rate,
+        rateFromAmount: calculation.rateFromAmount,
+        rateToAmount: calculation.rateToAmount,
+        rateId: calculation.rateId,
+        receiveMethodId: calculation.receiveMethodId,
+        exchangeMinAmount: calculation.exchangeMinAmount,
+        rounded: calculation.rounded,
+        roundingStep: calculation.roundingStep,
       },
     };
   }

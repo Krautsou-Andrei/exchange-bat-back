@@ -19,6 +19,27 @@ export class PartnerExchangeCalculationDataDto {
 
   @ApiProperty({ example: "2.62/1" })
   rate!: string;
+
+  @ApiProperty({ example: "2.62" })
+  rateFromAmount!: string;
+
+  @ApiProperty({ example: "1" })
+  rateToAmount!: string;
+
+  @ApiProperty({ example: "rate-range-id" })
+  rateId!: string;
+
+  @ApiProperty({ example: "receive-atm" })
+  receiveMethodId!: string;
+
+  @ApiProperty({ example: 1000 })
+  exchangeMinAmount!: number;
+
+  @ApiProperty({ example: true })
+  rounded!: boolean;
+
+  @ApiProperty({ example: 100 })
+  roundingStep!: number;
 }
 
 export class PartnerExchangeCalculationResponseDto {
