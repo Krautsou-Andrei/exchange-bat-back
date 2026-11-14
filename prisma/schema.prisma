@@ -206,7 +206,7 @@ model ExternalPaymentInvoice {
   rawStatusPayload     Json?
   externalDecisionId   String?
   externalDecision     String?
-  diditSessionId       String?                 @unique
+  diditSessionId       String?
   diditPayload         Json?
   verifiedUserId       String?
   manualReviewMessages Json?
