@@ -296,9 +296,6 @@ GET /api/partner/payments/{external_id}
 
 Ответ имеет такой же объект `data`.
 
-`status` использует тот же набор `STATUS_EXCHANGE`, что QR-бот. Отдельного
-`payment_status` в API нет. До финального решения особенно важны:
-
 | `status` | Значение |
 | --- | --- |
 | `in_progress`, `wait_bank` | Платёж создан или ожидает подтверждения банка. |
