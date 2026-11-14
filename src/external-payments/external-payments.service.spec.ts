@@ -80,6 +80,7 @@ describe("ExternalPaymentsService partner API", () => {
     externalPaymentInvoice: { findFirst: jest.fn(), update: jest.fn() },
     diditConfig: { upsert: jest.fn() },
     externalPaymentService: { updateMany: jest.fn() },
+    payment: { findUnique: jest.fn() },
   };
   const exchangeService = {
     calculate: jest.fn(),
@@ -94,6 +95,9 @@ describe("ExternalPaymentsService partner API", () => {
     rubPaymentProvider as never,
     { decrypt: jest.fn().mockReturnValue(partnerSecret) } as never,
     { toImageSrc: jest.fn((value: string) => value) } as never,
+    { getExternalPaymentIdentity: jest.fn() } as never,
+    { renderTemplate: jest.fn() } as never,
+    { callbackButton: jest.fn() } as never,
   );
   const request = {
     method: "GET",
@@ -105,6 +109,7 @@ describe("ExternalPaymentsService partner API", () => {
     jest.clearAllMocks();
     prisma.externalPaymentPartner.findFirst.mockResolvedValue(partner);
     prisma.externalPaymentInvoice.findFirst.mockResolvedValue(invoice);
+    prisma.payment.findUnique.mockResolvedValue(null);
     exchangeService.refreshExternalPaymentStatus.mockResolvedValue(null);
     rubPaymentProvider.validateConfiguration.mockReturnValue(undefined);
   });
@@ -122,7 +127,7 @@ describe("ExternalPaymentsService partner API", () => {
 
     expect(result.data).toMatchObject({
       externalId: "order-1042",
-      status: "wait",
+      status: "in_progress",
       qrUrl: invoice.qrUrl,
     });
     expect(prisma.externalPaymentInvoice.findFirst).toHaveBeenCalledWith({
@@ -246,6 +251,6 @@ describe("ExternalPaymentsService partner API", () => {
       where: { id: waitingInvoice.id },
       data: { status: EXTERNAL_PAYMENT_STATUS.PAID },
     });
-    expect(result.data.status).toBe("paid");
+    expect(result.data.status).toBe("ok");
   });
 });

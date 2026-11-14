@@ -36,6 +36,16 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     text: "Отменить платёж",
     url: "",
   },
+  EXTERNAL_PAYMENT_KYC_REVIEW_APPROVE: {
+    label: "Внешний платёж: подтвердить после проверки KYC",
+    text: "Подтвердить платёж",
+    url: "",
+  },
+  EXTERNAL_PAYMENT_KYC_REVIEW_CANCEL: {
+    label: "Внешний платёж: отменить после проверки KYC",
+    text: "Отменить платёж",
+    url: "",
+  },
   OFFLINE_CASH_ADMIN_ADD_CASHIER: {
     label: "Офлайн-касса: добавить кассира",
     text: "Добавить кассира",

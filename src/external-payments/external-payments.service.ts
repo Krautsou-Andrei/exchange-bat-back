@@ -1,17 +1,24 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from "@nestjs/common";
 import {
+  ADMIN_ROLES,
   EXCHANGE_METHOD_TYPE,
   EXTERNAL_PAYMENT_STATUS,
+  START_VERIFY,
   STATUS_EXCHANGE,
+  STATUS_VERIFY,
+  TELEGRAM_BOT_FUNCTIONALITY,
 } from "@prisma/client";
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { Request, Response } from "express";
 import * as XLSX from "xlsx";
+import { Markup, Telegraf } from "telegraf";
 
 import { ExchangeService } from "src/exchange/exchange.service";
 import { CalculateExchangeDto } from "src/exchange/dto/exchange.dto";
@@ -21,6 +28,9 @@ import { RatesService } from "src/rates/rates.service";
 import { CURRENCIES } from "src/shared/constants/currencies";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { QrImageService } from "src/shared/services/qr-image.service";
+import { TelegramButtonService } from "src/shared/services/telegram-button.service";
+import { TelegramMessageService } from "src/shared/services/telegram-message.service";
+import { DiditVerificationService } from "src/user/didit-verification.service";
 import type { RubPaymentProvider } from "src/exchange/rub-payment-provider.service";
 import {
   CreateExternalPaymentPartnerDto,
@@ -28,6 +38,7 @@ import {
   UpdateExternalPaymentPartnerDto,
   UpdateExternalPaymentServiceDto,
 } from "./dto/external-payment-service.dto";
+import { PartnerPaymentVerificationDecisionDto } from "./dto/partner-payment-api.dto";
 import {
   signDigisellerPayload,
   verifyDigisellerSignature,
@@ -37,6 +48,8 @@ export type ExternalRubPaymentRateSource = RubPaymentProvider;
 
 @Injectable()
 export class ExternalPaymentsService {
+  private readonly logger = new Logger(ExternalPaymentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly exchangeService: ExchangeService,
@@ -44,6 +57,9 @@ export class ExternalPaymentsService {
     private readonly rubPaymentProvider: RubPaymentProviderService,
     private readonly secretCrypto: SecretCryptoService,
     private readonly qrImages: QrImageService,
+    private readonly diditVerification: DiditVerificationService,
+    private readonly telegramMessage: TelegramMessageService,
+    private readonly telegramButton: TelegramButtonService,
   ) {}
 
   async list(query: Record<string, unknown> = {}) {
@@ -970,7 +986,7 @@ export class ExternalPaymentsService {
       }));
 
     if (invoice.paymentId && (invoice.paymentUrl || invoice.qrUrl)) {
-      return { data: this.toApiInvoiceResponse(invoice) };
+      return { data: await this.toApiInvoiceResponse(invoice) };
     }
 
     try {
@@ -980,7 +996,7 @@ export class ExternalPaymentsService {
         "api",
       );
 
-      return { data: this.toApiInvoiceResponse(created.data) };
+      return { data: await this.toApiInvoiceResponse(created.data) };
     } catch (error) {
       await this.prisma.externalPaymentInvoice.update({
         where: { id: invoice.id },
@@ -1042,7 +1058,145 @@ export class ExternalPaymentsService {
 
     const refreshed = await this.refreshExternalPaymentInvoiceStatus(invoice);
 
-    return { data: this.toApiInvoiceResponse(refreshed) };
+    return { data: await this.toApiInvoiceResponse(refreshed) };
+  }
+
+  async submitPartnerVerificationDecision(
+    externalId: string,
+    body: PartnerPaymentVerificationDecisionDto,
+    headers: Record<string, string | string[] | undefined>,
+    request: Request,
+  ) {
+    const auth = await this.authenticatePartnerRequest(headers, request, true);
+    const invoice = await this.prisma.externalPaymentInvoice.findFirst({
+      where: {
+        partnerId: auth.partner.id,
+        standaloneExternalId: externalId,
+      },
+    });
+
+    if (!invoice?.paymentId || !invoice.exchangeId) {
+      throw new NotFoundException("Payment was not found");
+    }
+
+    const decisionId = this.requiredString(body.decision_id, "decision_id");
+    const diditSessionId = this.requiredString(
+      body.didit_session_id,
+      "didit_session_id",
+    );
+    const decision = body.decision;
+    if (
+      invoice.externalDecisionId &&
+      invoice.externalDecisionId !== decisionId
+    ) {
+      throw new ConflictException(
+        "A verification decision was already submitted",
+      );
+    }
+    if (
+      invoice.externalDecision &&
+      invoice.externalDecision.toLowerCase() !== decision
+    ) {
+      throw new ConflictException(
+        "A conflicting verification decision was submitted",
+      );
+    }
+    if (invoice.diditSessionId && invoice.diditSessionId !== diditSessionId) {
+      throw new ConflictException(
+        "A different Didit session was already submitted",
+      );
+    }
+    if (
+      (decision === "approve" && invoice.externalDecision === "APPROVED") ||
+      (decision === "reject" && invoice.externalDecision === "REJECTED")
+    ) {
+      return { data: await this.toApiInvoiceResponse(invoice) };
+    }
+
+    const identity =
+      await this.diditVerification.getExternalPaymentIdentity(diditSessionId);
+
+    if (decision === "approve" && !identity.approved) {
+      throw new BadRequestException("Didit verification is not approved");
+    }
+
+    if (decision === "approve") {
+      await this.attachApprovedExternalPaymentIdentity(
+        invoice.id,
+        identity,
+        decisionId,
+      );
+      await this.exchangeService.confirmManualProviderPayment(
+        invoice.paymentId,
+        { allowMissingPayerIdentity: true },
+      );
+      const completed =
+        await this.prisma.externalPaymentInvoice.findUniqueOrThrow({
+          where: { id: invoice.id },
+        });
+      return { data: await this.toApiInvoiceResponse(completed) };
+    }
+
+    const rejected = await this.markExternalPaymentForAdminReview(
+      invoice.id,
+      identity,
+      decisionId,
+    );
+    await this.sendExternalPaymentKycReview(rejected.id);
+    return { data: await this.toApiInvoiceResponse(rejected) };
+  }
+
+  async resolveExternalPaymentKycReview(
+    invoiceId: string,
+    decision: "approve" | "cancel",
+  ) {
+    const invoice = await this.prisma.externalPaymentInvoice.findUnique({
+      where: { id: invoiceId },
+    });
+    if (
+      !invoice?.paymentId ||
+      !invoice.diditSessionId ||
+      invoice.externalDecision !== "REJECTED"
+    ) {
+      throw new NotFoundException("External payment review was not found");
+    }
+
+    if (decision === "cancel") {
+      const payment = await this.prisma.payment.findUnique({
+        where: { id: invoice.paymentId },
+      });
+      if (payment?.provider !== "doverkapay") {
+        throw new BadRequestException("Payment cancellation is not available");
+      }
+      await this.exchangeService.requestDoverkaPayRefund(payment.id);
+      const updated = await this.prisma.externalPaymentInvoice.update({
+        where: { id: invoice.id },
+        data: { externalDecision: "ADMIN_REJECTED" },
+      });
+      await this.updateExternalPaymentKycReviewMessages(updated.id, "canceled");
+      return updated;
+    }
+
+    const identity = await this.diditVerification.getExternalPaymentIdentity(
+      invoice.diditSessionId,
+    );
+    if (!identity.approved) {
+      throw new BadRequestException("Didit verification is not approved");
+    }
+    await this.attachApprovedExternalPaymentIdentity(
+      invoice.id,
+      identity,
+      invoice.externalDecisionId || `admin:${invoice.id}`,
+      "ADMIN_APPROVED",
+    );
+    await this.exchangeService.confirmManualProviderPayment(invoice.paymentId, {
+      allowMissingPayerIdentity: true,
+    });
+    const updated = await this.prisma.externalPaymentInvoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+    });
+    await this.updateExternalPaymentKycReviewMessages(updated.id, "approved");
+    return updated;
   }
 
   async initializeApiStandalonePayment(
@@ -1408,7 +1562,7 @@ export class ExternalPaymentsService {
       data: { rawStatusPayload: this.toJson(Object.fromEntries(params)) },
     });
 
-    return { data: this.toApiInvoiceResponse(refreshed) };
+    return { data: await this.toApiInvoiceResponse(refreshed) };
   }
 
   async handleApiStandaloneCallback(
@@ -1480,7 +1634,7 @@ export class ExternalPaymentsService {
       },
     });
 
-    return { data: this.toApiInvoiceResponse(updated) };
+    return { data: await this.toApiInvoiceResponse(updated) };
   }
 
   async renderPaymentPage(
@@ -2365,7 +2519,317 @@ export class ExternalPaymentsService {
     );
   }
 
-  private toApiInvoiceResponse(invoice: {
+  private async attachApprovedExternalPaymentIdentity(
+    invoiceId: string,
+    identity: Awaited<
+      ReturnType<DiditVerificationService["getExternalPaymentIdentity"]>
+    >,
+    decisionId: string,
+    externalDecision = "APPROVED",
+  ) {
+    if (!identity.passport) {
+      throw new BadRequestException(
+        "Didit verification has no document number",
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const invoice = await tx.externalPaymentInvoice.findUnique({
+        where: { id: invoiceId },
+      });
+      if (!invoice?.paymentId || !invoice.exchangeId) {
+        throw new NotFoundException("Payment was not found");
+      }
+      const payment = await tx.payment.findUnique({
+        where: { id: invoice.paymentId },
+      });
+      const reviewStatuses: STATUS_EXCHANGE[] = [
+        STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+        STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+      ];
+      if (!payment || !reviewStatuses.includes(payment.statusPayment)) {
+        throw new BadRequestException("Payment is not awaiting verification");
+      }
+
+      const existingUser = await tx.user.findFirst({
+        where: {
+          passport: { equals: identity.passport, mode: "insensitive" },
+        },
+        orderBy: { createdAt: "asc" },
+      });
+      const userData = {
+        ...(identity.firstName ? { firstName: identity.firstName } : {}),
+        ...(identity.lastName ? { lastName: identity.lastName } : {}),
+        ...(identity.phone ? { phone: identity.phone } : {}),
+        passport: identity.passport,
+        diditSessionId: identity.sessionId,
+        diditStatus: identity.status,
+        diditPayload: identity.payload as any,
+        diditVerifiedAt: new Date(),
+        startVerify: START_VERIFY.SUCCESS,
+        verify: STATUS_VERIFY.FULL,
+        error: null,
+      };
+      const user = existingUser
+        ? await tx.user.update({
+            where: { id: existingUser.id },
+            data: userData,
+          })
+        : await tx.user.create({ data: userData });
+
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: { userId: user.id },
+      });
+      await tx.exchange.update({
+        where: { id: invoice.exchangeId },
+        data: { userId: user.id },
+      });
+      await tx.externalPaymentInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          externalDecisionId: decisionId,
+          externalDecision,
+          diditSessionId: identity.sessionId,
+          diditPayload: identity.payload as any,
+          verifiedUserId: user.id,
+        },
+      });
+      return user;
+    });
+  }
+
+  private async markExternalPaymentForAdminReview(
+    invoiceId: string,
+    identity: Awaited<
+      ReturnType<DiditVerificationService["getExternalPaymentIdentity"]>
+    >,
+    decisionId: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const invoice = await tx.externalPaymentInvoice.findUnique({
+        where: { id: invoiceId },
+      });
+      if (!invoice?.paymentId || !invoice.exchangeId) {
+        throw new NotFoundException("Payment was not found");
+      }
+      const payment = await tx.payment.findUnique({
+        where: { id: invoice.paymentId },
+      });
+      const reviewStatuses: STATUS_EXCHANGE[] = [
+        STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+        STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+      ];
+      if (!payment || !reviewStatuses.includes(payment.statusPayment)) {
+        throw new BadRequestException("Payment is not awaiting verification");
+      }
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+        },
+      });
+      await tx.exchange.update({
+        where: { id: invoice.exchangeId },
+        data: {
+          statusExchange: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+        },
+      });
+      return tx.externalPaymentInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          externalDecisionId: decisionId,
+          externalDecision: "REJECTED",
+          diditSessionId: identity.sessionId,
+          diditPayload: identity.payload as any,
+        },
+      });
+    });
+  }
+
+  private async sendExternalPaymentKycReview(invoiceId: string) {
+    const invoice = await this.prisma.externalPaymentInvoice.findUnique({
+      where: { id: invoiceId },
+    });
+    if (!invoice?.paymentId) return;
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: invoice.paymentId },
+    });
+    if (!payment) return;
+
+    const identity = this.toRecord(invoice.diditPayload);
+    const [message, approveButton, cancelButton] = await Promise.all([
+      this.telegramMessage.renderTemplate(
+        "EXTERNAL_PAYMENT_KYC_REVIEW_REQUIRED",
+        {
+          paymentId: this.escapeHtml(
+            invoice.standaloneExternalId || invoice.invoiceId,
+          ),
+          amount: this.escapeHtml(
+            `${payment.fromAmount} ${payment.fromCurrency}`,
+          ),
+          payerName: this.escapeHtml(
+            this.getDeclaredPayerName(payment.callbackPayload) || "не передано",
+          ),
+          diditName: this.escapeHtml(
+            this.getDiditIdentityName(identity) || "не передано",
+          ),
+          diditStatus: this.escapeHtml(
+            this.getDiditIdentityStatus(identity) || "UNKNOWN",
+          ),
+        },
+      ),
+      this.telegramButton.callbackButton(
+        "EXTERNAL_PAYMENT_KYC_REVIEW_APPROVE",
+        `extkyc:approve:${invoice.id}`,
+      ),
+      payment.provider === "doverkapay"
+        ? this.telegramButton.callbackButton(
+            "EXTERNAL_PAYMENT_KYC_REVIEW_CANCEL",
+            `extkyc:cancel:${invoice.id}`,
+          )
+        : Promise.resolve(null),
+    ]);
+    const keyboard = [
+      [approveButton],
+      ...(cancelButton ? [[cancelButton]] : []),
+    ];
+    const bots = await this.prisma.telegramBot.findMany({
+      where: {
+        functionality: TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR,
+        isActive: true,
+      },
+      select: { id: true, botToken: true, allowedAdminIds: true },
+    });
+    const messages: Array<{
+      botId: string;
+      chatId: string;
+      messageId: number;
+    }> = [];
+
+    for (const botConfig of bots) {
+      const admins = await this.prisma.admin.findMany({
+        where: {
+          telegramId: { not: null },
+          OR: [
+            { id: { in: botConfig.allowedAdminIds } },
+            { role: ADMIN_ROLES.SUPER_ADMIN },
+            { hasSuperAdminAccess: true },
+          ],
+        },
+        select: { telegramId: true },
+      });
+      const token = this.secretCrypto.decrypt(botConfig.botToken);
+      if (!token) continue;
+      const bot = new Telegraf(token);
+      await Promise.all(
+        admins.map(async (admin) => {
+          if (!admin.telegramId) return;
+          try {
+            const sent = await bot.telegram.sendMessage(
+              admin.telegramId,
+              message,
+              {
+                parse_mode: "HTML",
+                reply_markup: Markup.inlineKeyboard(keyboard).reply_markup,
+              },
+            );
+            messages.push({
+              botId: botConfig.id,
+              chatId: admin.telegramId,
+              messageId: sent.message_id,
+            });
+          } catch (error) {
+            this.logger.error("QR admin review delivery failed", {
+              invoiceId,
+              botId: botConfig.id,
+              message: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }),
+      );
+    }
+    await this.prisma.externalPaymentInvoice.update({
+      where: { id: invoice.id },
+      data: { manualReviewMessages: this.toJson(messages) },
+    });
+  }
+
+  private async updateExternalPaymentKycReviewMessages(
+    invoiceId: string,
+    outcome: "approved" | "canceled",
+  ) {
+    const invoice = await this.prisma.externalPaymentInvoice.findUnique({
+      where: { id: invoiceId },
+    });
+    if (!invoice) return;
+    const targets = Array.isArray(invoice.manualReviewMessages)
+      ? invoice.manualReviewMessages
+      : [];
+    const message = await this.telegramMessage.renderTemplate(
+      outcome === "approved"
+        ? "EXTERNAL_PAYMENT_KYC_REVIEW_APPROVED"
+        : "EXTERNAL_PAYMENT_KYC_REVIEW_REFUND_REQUESTED",
+      {
+        paymentId: this.escapeHtml(
+          invoice.standaloneExternalId || invoice.invoiceId,
+        ),
+      },
+    );
+    await Promise.all(
+      targets.map(async (target) => {
+        const review = this.toRecord(target);
+        const botId = this.optionalString(review?.botId);
+        const chatId = this.optionalString(review?.chatId);
+        const messageId = Number(review?.messageId);
+        if (!botId || !chatId || !Number.isInteger(messageId)) return;
+        const botConfig = await this.prisma.telegramBot.findUnique({
+          where: { id: botId },
+          select: { botToken: true },
+        });
+        const token = this.secretCrypto.decrypt(botConfig?.botToken);
+        if (!token) return;
+        await new Telegraf(token).telegram
+          .editMessageText(chatId, messageId, undefined, message, {
+            parse_mode: "HTML",
+            reply_markup: { inline_keyboard: [] },
+          })
+          .catch(() => undefined);
+      }),
+    );
+  }
+
+  private getDeclaredPayerName(callbackPayload: unknown) {
+    const root = this.toRecord(callbackPayload);
+    const callback =
+      this.toRecord(root?.latestCallback) ||
+      this.toRecord(root?.callback) ||
+      root;
+    return (
+      this.firstString(this.toRecord(callback?.payer), [
+        "declared_name",
+        "provider_name",
+      ]) || this.firstString(callback, ["payer_name"])
+    );
+  }
+
+  private getDiditIdentityName(payload: Record<string, unknown> | null) {
+    return (
+      this.firstString(payload, ["fullName"]) ||
+      [
+        this.firstString(payload, ["firstName"]),
+        this.firstString(payload, ["lastName"]),
+      ]
+        .filter(Boolean)
+        .join(" ")
+    );
+  }
+
+  private getDiditIdentityStatus(payload: Record<string, unknown> | null) {
+    return this.firstString(payload, ["status"]);
+  }
+
+  private async toApiInvoiceResponse(invoice: {
     id: string;
     invoiceId: string;
     amount: number;
@@ -2373,6 +2837,7 @@ export class ExternalPaymentsService {
     status: EXTERNAL_PAYMENT_STATUS;
     description?: string | null;
     standaloneExternalId?: string | null;
+    paymentId?: string | null;
     providerPaymentId?: string | null;
     paymentUrl?: string | null;
     qrUrl?: string | null;
@@ -2381,13 +2846,39 @@ export class ExternalPaymentsService {
     createdAt?: Date;
     updatedAt?: Date;
   }) {
+    const payment = invoice.paymentId
+      ? await this.prisma.payment.findUnique({
+          where: { id: invoice.paymentId },
+          include: { exchange: true },
+        })
+      : null;
+    const exchange = payment?.exchange;
     return {
       id: invoice.id,
       idempotencyKey: invoice.invoiceId,
       externalId: invoice.standaloneExternalId || "",
       amount: this.formatAmount(invoice.amount),
       currency: invoice.currency,
-      status: invoice.status.toLowerCase(),
+      status: this.toPartnerPaymentStatus(
+        payment?.statusPayment,
+        invoice.status,
+      ),
+      rate: exchange?.rate || payment?.rate || null,
+      from_currency: exchange?.fromCurrency || payment?.fromCurrency || null,
+      to_currency: exchange?.toCurrency || payment?.toCurrency || null,
+      from_amount: exchange
+        ? this.formatAmount(exchange.fromAmount)
+        : payment
+          ? this.formatAmount(payment.fromAmount)
+          : null,
+      to_amount: exchange
+        ? this.formatAmount(exchange.toAmount)
+        : payment
+          ? this.formatAmount(payment.toAmount)
+          : null,
+      declared_name: payment
+        ? this.getDeclaredPayerName(payment.callbackPayload)
+        : null,
       description: invoice.description || "",
       providerPaymentId: invoice.providerPaymentId || "",
       paymentUrl: invoice.paymentUrl || "",
@@ -2397,6 +2888,22 @@ export class ExternalPaymentsService {
       createdAt: invoice.createdAt?.toISOString?.() || "",
       updatedAt: invoice.updatedAt?.toISOString?.() || "",
     };
+  }
+
+  private toPartnerPaymentStatus(
+    paymentStatus: STATUS_EXCHANGE | null | undefined,
+    invoiceStatus: EXTERNAL_PAYMENT_STATUS,
+  ) {
+    if (paymentStatus) return paymentStatus.toLowerCase();
+
+    const fallback: Record<EXTERNAL_PAYMENT_STATUS, STATUS_EXCHANGE> = {
+      [EXTERNAL_PAYMENT_STATUS.WAIT]: STATUS_EXCHANGE.IN_PROGRESS,
+      [EXTERNAL_PAYMENT_STATUS.PAID]: STATUS_EXCHANGE.OK,
+      [EXTERNAL_PAYMENT_STATUS.CANCELED]: STATUS_EXCHANGE.CANCELED,
+      [EXTERNAL_PAYMENT_STATUS.REFUNDED]: STATUS_EXCHANGE.REFUNDED,
+      [EXTERNAL_PAYMENT_STATUS.ERROR]: STATUS_EXCHANGE.ERROR_INIT,
+    };
+    return fallback[invoiceStatus].toLowerCase();
   }
 
   private assertAllowedIp(allowedIps: string[], request: Request) {

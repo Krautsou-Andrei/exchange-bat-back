@@ -849,19 +849,27 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
         })
       : null;
 
-    await this.notification
-      .paymentManualReviewRequired({
-        ...updatedPayment,
-        exchange: updatedExchange || updatedPayment.exchange,
-      })
-      .catch((error) => {
-        // A provider callback must be acknowledged even when Telegram is
-        // temporarily unavailable; the payment remains visible for review.
-        console.error("[payment-manual-review] notification failed", {
-          paymentId: updatedPayment.id,
-          message: error instanceof Error ? error.message : String(error),
+    const externalInvoice = await this.prisma.externalPaymentInvoice.findUnique(
+      {
+        where: { paymentId: updatedPayment.id },
+        select: { partnerId: true },
+      },
+    );
+    if (!externalInvoice?.partnerId) {
+      await this.notification
+        .paymentManualReviewRequired({
+          ...updatedPayment,
+          exchange: updatedExchange || updatedPayment.exchange,
+        })
+        .catch((error) => {
+          // A provider callback must be acknowledged even when Telegram is
+          // temporarily unavailable; the payment remains visible for review.
+          console.error("[payment-manual-review] notification failed", {
+            paymentId: updatedPayment.id,
+            message: error instanceof Error ? error.message : String(error),
+          });
         });
-      });
+    }
 
     this.startHeldPayerPolling();
 
@@ -888,7 +896,10 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async confirmManualProviderPayment(paymentId: string) {
+  async confirmManualProviderPayment(
+    paymentId: string,
+    options: { allowMissingPayerIdentity?: boolean } = {},
+  ) {
     const payment = await this.prisma.payment.findUnique({
       where: { id: paymentId },
       include: { exchange: true },
@@ -898,12 +909,17 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
         "Payment awaiting manual review was not found",
       );
     }
-    if (
-      payment.statusPayment !== STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA
-    ) {
+    const allowedStatuses: STATUS_EXCHANGE[] = [
+      STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+      ...(options.allowMissingPayerIdentity
+        ? [STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA]
+        : []),
+    ];
+    if (!allowedStatuses.includes(payment.statusPayment)) {
       throw new BadRequestException("Payment is not awaiting manual review");
     }
     if (
+      !options.allowMissingPayerIdentity &&
       !this.hasManualProviderPayerIdentity(
         payment.provider,
         payment.callbackPayload,
@@ -917,7 +933,7 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
     const update = await this.prisma.payment.updateMany({
       where: {
         id: payment.id,
-        statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+        statusPayment: payment.statusPayment,
       },
       data: { statusPayment: STATUS_EXCHANGE.OK },
     });

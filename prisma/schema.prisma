@@ -204,12 +204,19 @@ model ExternalPaymentInvoice {
   lastStatusSendError  String?
   rawInitPayload       Json?
   rawStatusPayload     Json?
+  externalDecisionId   String?
+  externalDecision     String?
+  diditSessionId       String?                 @unique
+  diditPayload         Json?
+  verifiedUserId       String?
+  manualReviewMessages Json?
   createdAt            DateTime                @default(now())
   updatedAt            DateTime                @updatedAt
   service              ExternalPaymentService  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
   partner              ExternalPaymentPartner? @relation(fields: [partnerId], references: [id], onDelete: SetNull)
 
   @@unique([partnerId, invoiceId])
+  @@unique([partnerId, externalDecisionId])
   @@index([serviceId, invoiceId])
   @@index([serviceId, status])
   @@index([partnerId, status])
@@ -217,6 +224,7 @@ model ExternalPaymentInvoice {
   @@index([paymentId])
   @@index([standaloneExternalId])
   @@index([providerPaymentId])
+  @@index([verifiedUserId])
 }
 
 enum EXTERNAL_PAYMENT_SERVICE_TYPE {

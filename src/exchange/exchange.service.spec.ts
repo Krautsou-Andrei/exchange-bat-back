@@ -36,6 +36,7 @@ describe("ExchangeService external payment status reconciliation", () => {
           statusExchange: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
         }),
       },
+      externalPaymentInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const notification = {
       paymentManualReviewRequired: jest.fn().mockResolvedValue(undefined),

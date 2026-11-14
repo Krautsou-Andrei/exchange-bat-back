@@ -283,6 +283,9 @@ export class TelegramBotRegistryService
         /^payrev:(confirm|admin|admin-confirm|admin-cancel|bank|admin-bank):(.+)$/,
         (ctx) => this.qrBot.handleProviderPaymentReviewAction(config, ctx),
       );
+      bot.action(/^extkyc:(approve|cancel):(.+)$/, (ctx) =>
+        this.qrBot.handleExternalPaymentKycReviewAction(config, ctx),
+      );
       bot.action("create:edit-from", (ctx) =>
         this.qrBot.editFromAmount(config, ctx),
       );
@@ -1143,7 +1146,11 @@ export class TelegramBotRegistryService
   private clean<T extends Partial<CreateTelegramBotDto>>(dto: T) {
     // p2pNotificationSettings is stored inside TelegramBot.channelConfigs,
     // not as a standalone Prisma column.
-    const { p2pNotificationSettings, diditWorkflowId: _diditWorkflowId, ...baseDto } = dto;
+    const {
+      p2pNotificationSettings,
+      diditWorkflowId: _diditWorkflowId,
+      ...baseDto
+    } = dto;
     const normalizedChannels = baseDto.channelConfigs
       ? this.normalizeChannelConfigs(baseDto.channelConfigs)
       : undefined;

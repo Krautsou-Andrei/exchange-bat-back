@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { IsIn, IsString, MinLength } from "class-validator";
 import { CalculateExchangeDto } from "src/exchange/dto/exchange.dto";
 
 export class PartnerCalculateExchangeRequestDto extends CalculateExchangeDto {}
@@ -163,10 +164,29 @@ export class PartnerPaymentDataDto {
   currency!: string;
 
   @ApiProperty({
-    example: "wait",
-    enum: ["wait", "paid", "canceled", "refunded", "error"],
+    example: "payment_received_with_payer_data",
+    description:
+      "Статус платежа из общего набора STATUS_EXCHANGE, используемого QR-ботом.",
   })
   status!: string;
+
+  @ApiPropertyOptional({ example: "1" })
+  rate!: string | null;
+
+  @ApiPropertyOptional({ example: "RUB" })
+  from_currency!: string | null;
+
+  @ApiPropertyOptional({ example: "THB" })
+  to_currency!: string | null;
+
+  @ApiPropertyOptional({ example: "5000.00" })
+  from_amount!: string | null;
+
+  @ApiPropertyOptional({ example: "1908.40" })
+  to_amount!: string | null;
+
+  @ApiPropertyOptional({ example: "Иван Петров" })
+  declared_name!: string | null;
 
   @ApiProperty({ example: "provider-payment-id" })
   providerPaymentId!: string;
@@ -193,4 +213,20 @@ export class PartnerPaymentDataDto {
 export class PartnerPaymentResponseDto {
   @ApiProperty({ type: PartnerPaymentDataDto })
   data!: PartnerPaymentDataDto;
+}
+
+export class PartnerPaymentVerificationDecisionDto {
+  @ApiProperty({ enum: ["approve", "reject"], example: "approve" })
+  @IsIn(["approve", "reject"])
+  decision!: "approve" | "reject";
+
+  @ApiProperty({ example: "partner-review-1042" })
+  @IsString()
+  @MinLength(1)
+  decision_id!: string;
+
+  @ApiProperty({ example: "didit-session-id" })
+  @IsString()
+  @MinLength(1)
+  didit_session_id!: string;
 }

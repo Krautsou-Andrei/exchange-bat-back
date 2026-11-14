@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { AuthModule } from "src/auth/auth.module";
 import { ExchangeModule } from "src/exchange/exchange.module";
+import { ExternalPaymentsModule } from "src/external-payments/external-payments.module";
 import { PrismaService } from "src/prisma/prisma.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
@@ -16,6 +17,7 @@ import { TelegramQrStaffService } from "./telegram-qr-staff.service";
   imports: [
     AuthModule,
     ExchangeModule,
+    ExternalPaymentsModule,
     TelegramPostModule,
     TelegramRateControlModule,
     SharedModule,

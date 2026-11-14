@@ -173,6 +173,48 @@ export class DiditVerificationService {
     }
   }
 
+  /**
+   * Reads a Didit decision for a payment without trusting client-supplied KYC
+   * data. The caller decides whether a non-approved decision may be reviewed
+   * manually; only an approved identity may be attached to a payment.
+   */
+  async getExternalPaymentIdentity(sessionId: string) {
+    const normalizedSessionId = sessionId.trim();
+    if (!normalizedSessionId) {
+      throw new BadRequestException("Didit session ID is required");
+    }
+
+    const payload = await this.retrieveDecision(normalizedSessionId);
+    const status = this.mapStatus(this.getStatus(payload));
+    const profile = this.extractUserProfile(payload);
+    const passport = this.firstNestedString(payload, [
+      "document_number",
+      "documentNumber",
+      "passport_number",
+      "passportNumber",
+      "personal_number",
+    ]);
+    const fullName =
+      this.firstNestedString(payload, [
+        "full_name",
+        "fullName",
+        "document_full_name",
+      ]) || [profile.firstName, profile.lastName].filter(Boolean).join(" ");
+
+    return {
+      sessionId: normalizedSessionId,
+      status: this.getStatus(payload) || "UNKNOWN",
+      approved: status.startVerify === START_VERIFY.SUCCESS,
+      decisionId: this.firstString(payload, ["decision_id", "id", "uuid"]),
+      passport: passport?.trim() || null,
+      fullName: fullName || null,
+      firstName: profile.firstName || null,
+      lastName: profile.lastName || null,
+      phone: profile.phone || null,
+      payload: this.toJson(this.sanitizePayload(payload)),
+    };
+  }
+
   /** Files and identity data for a provider that accepts merchant-verified KYC. */
   async getVerifiedKycForPayment(userId: string) {
     console.info("[multiflow:didit] KYC requested", { userId });

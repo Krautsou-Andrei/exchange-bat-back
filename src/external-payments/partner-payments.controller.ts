@@ -32,6 +32,7 @@ import {
   PartnerExchangeCalculationResponseDto,
   PartnerExchangeMethodsResponseDto,
   PartnerPaymentResponseDto,
+  PartnerPaymentVerificationDecisionDto,
 } from "./dto/partner-payment-api.dto";
 
 @Controller("partner/payments")
@@ -156,11 +157,46 @@ export class PartnerPaymentsController {
   }
 
   @PublicRoute()
+  @Post(":externalId/verification-decision")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Передать решение внешней проверки клиента",
+    description:
+      "approve требует одобренную Didit-сессию и завершает платёж. reject передаёт платёж администраторам QR-бота для ручного решения. Подпись HMAC считается от полного пути /api/partner/payments/{externalId}/verification-decision; X-Idempotency-Key обязателен.",
+  })
+  @ApiParam({ name: "externalId", example: "order-1042" })
+  @ApiBody({ type: PartnerPaymentVerificationDecisionDto })
+  @ApiHeader({ name: "X-API-Key", required: true })
+  @ApiHeader({ name: "X-Timestamp", required: true })
+  @ApiHeader({ name: "X-Signature", required: true })
+  @ApiHeader({ name: "X-Idempotency-Key", required: true })
+  @ApiOkResponse({ type: PartnerPaymentResponseDto })
+  @ApiBadRequestResponse({
+    description: "Некорректное решение, Didit-сессия или состояние платежа.",
+  })
+  @ApiForbiddenResponse({
+    description: "Неверный API key, HMAC или timestamp.",
+  })
+  verificationDecision(
+    @Param("externalId") externalId: string,
+    @Body() body: PartnerPaymentVerificationDecisionDto,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Req() request: Request,
+  ) {
+    return this.externalPaymentsService.submitPartnerVerificationDecision(
+      externalId,
+      body,
+      headers,
+      request,
+    );
+  }
+
+  @PublicRoute()
   @Get(":externalId")
   @ApiOperation({
     summary: "Получить статус внешнего платежа",
     description:
-      "Опросите endpoint до конечного статуса paid/canceled/refunded/error. Для GET RAW_BODY и QUERY пустые, а IDEMPOTENCY_KEY в строке подписи — пустая строка. Путь включает значение externalId: /api/partner/payments/{externalId}.",
+      "Опросите endpoint до конечного status=ok/canceled/refunded/error_bank/error_init. Поле status использует общий набор STATUS_EXCHANGE, как QR-бот, включая промежуточные payment_received_no_payer_data и payment_received_with_payer_data. Для GET RAW_BODY и QUERY пустые, а IDEMPOTENCY_KEY в строке подписи — пустая строка. Путь включает значение externalId: /api/partner/payments/{externalId}.",
   })
   @ApiParam({ name: "externalId", example: "order-1042" })
   @ApiHeader({ name: "X-API-Key", required: true })

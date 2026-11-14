@@ -50,6 +50,18 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Платёж: администратор запросил возврат в чате сделки",
     text: "Администратор отменил платёж <code>{{paymentId}}</code>. Возврат запрошен у провайдера; итоговый статус будет обновлён после callback.",
   },
+  EXTERNAL_PAYMENT_KYC_REVIEW_REQUIRED: {
+    label: "Внешний платёж: требуется решение администратора по KYC",
+    text: "<b>Требуется проверка внешнего платежа</b>\n\nПлатёж: <code>{{paymentId}}</code>\nСумма: <b>{{amount}}</b>\nФИО плательщика: <b>{{payerName}}</b>\nФИО из Didit: <b>{{diditName}}</b>\nСтатус Didit: <b>{{diditStatus}}</b>\n\nВнешняя проверка отклонила платёж. Подтвердите платёж только после сверки данных клиента.",
+  },
+  EXTERNAL_PAYMENT_KYC_REVIEW_APPROVED: {
+    label: "Внешний платёж: подтверждён администратором после KYC",
+    text: "Платёж <code>{{paymentId}}</code> подтверждён администратором.",
+  },
+  EXTERNAL_PAYMENT_KYC_REVIEW_REFUND_REQUESTED: {
+    label: "Внешний платёж: возврат запрошен администратором после KYC",
+    text: "По платежу <code>{{paymentId}}</code> запрошен возврат. Итоговый статус будет обновлён после callback.",
+  },
   OFFLINE_CASH_ADMIN_WELCOME: {
     label: "Офлайн-касса: приветствие администратора",
     text: "<b>Управление офлайн-кассами</b>\nВыберите действие в меню.",

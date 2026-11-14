@@ -14,6 +14,7 @@ import { Input } from "telegraf";
 
 import { AuthService } from "src/auth/auth.service";
 import { ExchangeService } from "src/exchange/exchange.service";
+import { ExternalPaymentsService } from "src/external-payments/external-payments.service";
 import {
   RubPaymentProvider,
   RubPaymentProviderService,
@@ -71,6 +72,7 @@ export class TelegramQrBotService {
     private readonly rubPaymentProvider: RubPaymentProviderService,
     private readonly telegramMessage: TelegramMessageService,
     private readonly telegramButton: TelegramButtonService,
+    private readonly externalPayments: ExternalPaymentsService,
   ) {}
 
   postRuntime() {
@@ -633,6 +635,44 @@ export class TelegramQrBotService {
         "PAYMENT_MANUAL_REVIEW_SENT_TO_ADMIN",
       ),
     );
+  }
+
+  async handleExternalPaymentKycReviewAction(
+    config: TelegramBot,
+    ctx: Context,
+  ) {
+    const data = (ctx.callbackQuery as { data?: string } | undefined)?.data;
+    const match = data?.match(/^extkyc:(approve|cancel):(.+)$/);
+    if (!match || !ctx.from) return;
+    const [, action, invoiceId] = match;
+    const access = await this.getQrAccess(config, ctx);
+    if (!access || access.level !== "ADMIN") {
+      await this.answerCallbackQuerySafe(
+        ctx,
+        await this.telegramMessage.renderTemplate("ADMIN_ACCESS_MESSAGE"),
+      );
+      return;
+    }
+
+    try {
+      await this.externalPayments.resolveExternalPaymentKycReview(
+        invoiceId,
+        action as "approve" | "cancel",
+      );
+      await this.answerCallbackQuerySafe(
+        ctx,
+        await this.telegramMessage.renderTemplate(
+          action === "approve"
+            ? "PAYMENT_MANUAL_REVIEW_CONFIRMED"
+            : "PAYMENT_MANUAL_REVIEW_REFUND_REQUESTED",
+        ),
+      );
+    } catch {
+      await this.answerCallbackQuerySafe(
+        ctx,
+        await this.telegramMessage.renderTemplate("ERROR_MESSAGE"),
+      );
+    }
   }
 
   private async getQrReviewAdminTelegramIds(config: TelegramBot) {

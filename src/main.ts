@@ -113,7 +113,7 @@ async function bootstrap() {
     .setDescription(
       "Документация API для сайта и внешних интеграторов.\\n\\n" +
         "POST /api/exchange/calculate доступен без JWT и применяет серверные комиссии и округления. Для POST /api/exchange/create нужен JWT пользователя в Authorization: Bearer <token>; передайте значения, полученные из calculate.\\n\\n" +
-        "Для /api/partner/payments JWT не нужен: каждый запрос подписывается API key, Unix timestamp и HMAC-SHA256. POST /api/partner/payments/calculate возвращает расчёт курса, POST /api/partner/payments создаёт paymentUrl и qrUrl, статус проверяется GET-запросом.",
+        "Для /api/partner/payments JWT не нужен: каждый запрос подписывается API key, Unix timestamp и HMAC-SHA256. POST /api/partner/payments/calculate возвращает расчёт курса, POST /api/partner/payments создаёт paymentUrl и qrUrl, GET возвращает единый с QR-ботом status, а POST /api/partner/payments/{externalId}/verification-decision передаёт решение Didit по платежу.",
     )
     .setVersion("1.0")
     .addServer("https://ex-88.pro", "Production")
