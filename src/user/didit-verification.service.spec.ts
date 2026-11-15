@@ -5,6 +5,12 @@ jest.mock("uuid", () => ({ v4: () => "test-uuid" }));
 import { DiditVerificationService } from "./didit-verification.service";
 
 type DiditVerificationServicePrivate = {
+  createDiditSession(input: {
+    vendorData: string;
+    metadata?: Record<string, unknown>;
+    contactDetails?: Record<string, unknown>;
+    language?: string;
+  }): Promise<Record<string, unknown>>;
   retrieveUserSession(user: {
     diditSessionId?: string | null;
   }): Promise<Record<string, unknown>>;
@@ -22,6 +28,8 @@ describe("DiditVerificationService export session lookup", () => {
   const previousExportDelay = process.env.DIDIT_EXPORT_DELAY_MS;
 
   afterEach(() => {
+    jest.restoreAllMocks();
+
     if (previousApiKey === undefined) {
       delete process.env.DIDIT_API_KEY;
       return;
@@ -34,6 +42,42 @@ describe("DiditVerificationService export session lookup", () => {
     } else {
       process.env.DIDIT_EXPORT_DELAY_MS = previousExportDelay;
     }
+  });
+
+  it("creates a hosted session without a browser return callback", async () => {
+    process.env.DIDIT_API_KEY = "environment-api-key";
+    const post = jest.spyOn(axios, "post").mockResolvedValue({
+      data: {
+        session_id: "session-id",
+        url: "https://verification.didit.me/session-id",
+      },
+    } as never);
+    const service = new DiditVerificationService(
+      {
+        diditConfig: {
+          findUnique: jest
+            .fn()
+            .mockResolvedValue({ workflowId: "workflow-id" }),
+        },
+      } as never,
+      {} as never,
+      { decrypt: jest.fn() } as never,
+    );
+    const privateService =
+      service as unknown as DiditVerificationServicePrivate;
+
+    await expect(
+      privateService.createDiditSession({ vendorData: "user-id" }),
+    ).resolves.toMatchObject({ session_id: "session-id" });
+
+    const requestBody = post.mock.calls[0][1] as Record<string, unknown>;
+    expect(requestBody).toMatchObject({
+      workflow_id: "workflow-id",
+      vendor_data: "user-id",
+      language: "ru",
+    });
+    expect(requestBody).not.toHaveProperty("callback");
+    expect(requestBody).not.toHaveProperty("callback_method");
   });
 
   it("retries application-restricted sessions with the environment API key", async () => {

@@ -457,8 +457,6 @@ export class DiditVerificationService {
       {
         workflow_id: await this.getWorkflowId(),
         vendor_data: input.vendorData,
-        callback: this.getCallbackUrl(),
-        callback_method: "both",
         metadata: input.metadata,
         language: input.language || "ru",
         ...(input.contactDetails
@@ -1737,16 +1735,6 @@ export class DiditVerificationService {
     return ["OCR", "LIVENESS", "FACE_MATCH"].every((feature) =>
       features.includes(feature),
     );
-  }
-
-  private getCallbackUrl() {
-    const publicApiUrl = (process.env.PUBLIC_API_URL || "").replace(/\/$/, "");
-
-    if (!publicApiUrl) {
-      throw new BadRequestException("PUBLIC_API_URL is not configured");
-    }
-
-    return `${publicApiUrl}/api/users/verification/didit/callback`;
   }
 
   private firstString(source: Record<string, unknown>, keys: string[]) {
