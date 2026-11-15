@@ -615,6 +615,22 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     textZh: "您好",
     url: "",
   },
+  SUPPORT_REPLY_CUSTOM_1: {
+    label: "Быстрый ответ: настраиваемое сообщение 1",
+    text: "Сообщение 1",
+    textEn: "Message 1",
+    textTh: "ข้อความ 1",
+    textZh: "消息 1",
+    url: "",
+  },
+  SUPPORT_REPLY_CUSTOM_2: {
+    label: "Быстрый ответ: настраиваемое сообщение 2",
+    text: "Сообщение 2",
+    textEn: "Message 2",
+    textTh: "ข้อความ 2",
+    textZh: "消息 2",
+    url: "",
+  },
   SUPPORT_REPLY_QR: {
     label: "Быстрый ответ: отправить QR",
     text: "Отправить QR",

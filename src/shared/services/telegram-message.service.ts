@@ -46,6 +46,8 @@ export class TelegramMessageService {
       "__EXCHANGE_RATES_TEMPLATE_VERSION_20260716_1__";
     const exchangeCreatedAdminTemplateVersionKey =
       "__EXCHANGE_CREATED_ADMIN_TEMPLATE_VERSION_20261023_1__";
+    const paymentStatusTemplateVersionKey =
+      "__PAYMENT_STATUS_TEMPLATE_VERSION_20261115_1__";
 
     await this.prisma.telegramMessage.createMany({
       data: defaults.map((value) => ({
@@ -202,7 +204,80 @@ export class TelegramMessageService {
       defaults,
       exchangeCreatedAdminTemplateVersionKey,
     );
+    await this.seedPaymentStatusTemplateOnce(
+      defaults,
+      paymentStatusTemplateVersionKey,
+    );
     await this.seedOfflineCashTemplatesOnce(defaults);
+  }
+
+  private async seedPaymentStatusTemplateOnce(
+    defaults: typeof TELEGRAM_MESSAGE_CATALOG,
+    versionKey: string,
+  ) {
+    const version = await this.prisma.telegramMessage.findUnique({
+      where: { key: versionKey },
+      select: { key: true },
+    });
+    if (version) return;
+
+    const template = defaults.find(
+      (value) => value.key === "UPDATE_ADMIN_MESSAGE_PAYMENT",
+    );
+    if (!template) return;
+
+    const current = await this.prisma.telegramMessage.findUnique({
+      where: { key: template.key },
+    });
+    const addReceiveLine = (
+      text: string | null | undefined,
+      fallback: string | undefined,
+      line: string,
+    ) => {
+      const value = text || fallback || "";
+      if (value.includes("{{toAmount}}")) return value;
+
+      const userLine = "Пользователь: {{userName}}";
+      return value.includes(userLine)
+        ? value.replace(userLine, `${line}\n${userLine}`)
+        : `${value.trimEnd()}\n${line}`;
+    };
+
+    await this.prisma.$transaction([
+      this.prisma.telegramMessage.update({
+        where: { key: template.key },
+        data: {
+          label: current?.label || template.label,
+          text: addReceiveLine(
+            current?.text,
+            template.text,
+            "Получает: {{toAmount}} {{toCurrency}}",
+          ),
+          textEn: addReceiveLine(
+            current?.textEn,
+            template.textEn,
+            "Receives: {{toAmount}} {{toCurrency}}",
+          ),
+          textTh: addReceiveLine(
+            current?.textTh,
+            template.textTh,
+            "ได้รับ: {{toAmount}} {{toCurrency}}",
+          ),
+          textZh: addReceiveLine(
+            current?.textZh,
+            template.textZh,
+            "获得: {{toAmount}} {{toCurrency}}",
+          ),
+        },
+      }),
+      this.prisma.telegramMessage.create({
+        data: {
+          key: versionKey,
+          label: "Payment status template version",
+          text: "2026-11-15.1",
+        },
+      }),
+    ]);
   }
 
   private async seedOfflineCashTemplatesOnce(
@@ -725,11 +800,15 @@ export class TelegramMessageService {
       "id" | "username" | "telegramId" | "firstName" | "lastName"
     > | null,
     language?: string,
+    toAmount?: string,
+    toCurrency?: string,
   ) {
     return this.render(
       "UPDATE_ADMIN_MESSAGE_PAYMENT",
       {
         amount,
+        toAmount: toAmount || "не указано",
+        toCurrency: toCurrency || "",
         statusText: await this.getPaymentStatusText(status, language),
         userName: this.getUserName(user),
         userId: user?.id || "не указан",
@@ -932,6 +1011,8 @@ export class TelegramMessageService {
       | "HELLO"
       | "WAIT_RECEIPT"
       | "THANKS"
+      | "CUSTOM_1"
+      | "CUSTOM_2"
       | "QR"
       | "KYC"
       | "CANCEL"

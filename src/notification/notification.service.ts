@@ -88,6 +88,8 @@ export class NotificationService {
       String(payment.exchange?.fromAmount || payment.fromAmount) +
       " " +
       (payment.exchange?.fromCurrency || payment.fromCurrency);
+    const toAmount = String(payment.exchange?.toAmount || payment.toAmount);
+    const toCurrency = payment.exchange?.toCurrency || payment.toCurrency;
     const paymentUser = await this.prisma.user.findUnique({
       where: { id: payment.userId },
     });
@@ -107,6 +109,9 @@ export class NotificationService {
         amount,
         status,
         statusUser,
+        undefined,
+        toAmount,
+        toCurrency,
       );
 
     if (status === STATUS_EXCHANGE.OK && payment.exchange && statusUser) {
@@ -401,10 +406,15 @@ export class NotificationService {
       },
     });
     const amount = `${payment.exchange?.fromAmount || payment.fromAmount} ${payment.exchange?.fromCurrency || payment.fromCurrency}`;
+    const toAmount = String(payment.exchange?.toAmount || payment.toAmount);
+    const toCurrency = payment.exchange?.toCurrency || payment.toCurrency;
     return this.telegramMessageService.updateAdminMessagePayment(
       amount,
       STATUS_EXCHANGE.OK,
       user,
+      undefined,
+      toAmount,
+      toCurrency,
     );
   }
 

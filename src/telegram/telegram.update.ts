@@ -1084,7 +1084,7 @@ export class TelegramUpdate implements OnModuleInit {
   }
 
   @Action(
-    /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|COMPLETE_SILENTLY|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/,
+    /^support_quick_reply:(HELLO|CUSTOM_1|CUSTOM_2|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|COMPLETE_SILENTLY|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/,
   )
   async onSupportQuickReply(@Ctx() ctx: Context) {
     const callbackQuery = ctx.callbackQuery as any;
@@ -1102,12 +1102,14 @@ export class TelegramUpdate implements OnModuleInit {
 
     const [, action, userIdFromCallback] =
       callbackData.match(
-        /^support_quick_reply:(HELLO|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|COMPLETE_SILENTLY|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/,
+        /^support_quick_reply:(HELLO|CUSTOM_1|CUSTOM_2|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|COMPLETE_SILENTLY|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/,
       ) || [];
     const quickReplyAction = action as
       | "QR"
       | "KYC"
       | "HELLO"
+      | "CUSTOM_1"
+      | "CUSTOM_2"
       | "WAIT_RECEIPT"
       | "THANKS"
       | "CANCEL"

@@ -782,6 +782,20 @@ export class TelegramButtonService {
       ],
       [
         await this.getCallbackButton(
+          "SUPPORT_REPLY_CUSTOM_1",
+          `support_quick_reply:CUSTOM_1${callbackSuffix}`,
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "SUPPORT_REPLY_CUSTOM_2",
+          `support_quick_reply:CUSTOM_2${callbackSuffix}`,
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
           "SUPPORT_REPLY_QR",
           `support_quick_reply:QR${callbackSuffix}`,
           language,
@@ -805,22 +819,6 @@ export class TelegramButtonService {
         await this.getCallbackButton(
           "SUPPORT_REPLY_THANKS",
           `support_quick_reply:THANKS${callbackSuffix}`,
-          language,
-        ),
-      ],
-      [
-        await this.getFarewellCallbackButton(
-          "FAREWELL_1",
-          "SUPPORT_REPLY_FAREWELL_1",
-          "support_quick_reply:FAREWELL_1" + callbackSuffix,
-          language,
-        ),
-      ],
-      [
-        await this.getFarewellCallbackButton(
-          "FAREWELL_2",
-          "SUPPORT_REPLY_FAREWELL_2",
-          "support_quick_reply:FAREWELL_2" + callbackSuffix,
           language,
         ),
       ],

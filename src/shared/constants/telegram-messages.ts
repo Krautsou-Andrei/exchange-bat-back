@@ -737,24 +737,28 @@ Choose the section you need in the menu below.`,
     label: "Админу: статус платежа",
     text: `<b>Платеж {{statusText}}</b>
 Сумма: {{amount}}
+Получает: {{toAmount}} {{toCurrency}}
 Пользователь: {{userName}}
 Внутренний ID пользователя: <code>{{userId}}</code>
 Telegram ID: {{telegramId}}
 ФИО: {{fullName}}`,
     textEn: `<b>Payment {{statusText}}</b>
 Amount: {{amount}}
+Receives: {{toAmount}} {{toCurrency}}
 User: {{userName}}
 Internal user ID: <code>{{userId}}</code>
 Telegram ID: {{telegramId}}
 Full name: {{fullName}}`,
     textTh: `<b>การชำระเงิน {{statusText}}</b>
 จำนวน: {{amount}}
+ได้รับ: {{toAmount}} {{toCurrency}}
 ผู้ใช้: {{userName}}
 รหัสผู้ใช้ภายใน: <code>{{userId}}</code>
 Telegram ID: {{telegramId}}
 ชื่อเต็ม: {{fullName}}`,
     textZh: `<b>付款{{statusText}}</b>
 金额: {{amount}}
+获得: {{toAmount}} {{toCurrency}}
 用户: {{userName}}
 用户内部 ID: <code>{{userId}}</code>
 Telegram ID: {{telegramId}}
@@ -1022,6 +1026,20 @@ Pending: {{transactionPending}}`,
     textEn: "Hello, the operator is already on the way.",
     textTh: "สวัสดี เจ้าหน้าที่กำลังติดต่อคุณ",
     textZh: "您好，客服正在处理。",
+  },
+  SUPPORT_QUICK_REPLY_CUSTOM_1: {
+    label: "Быстрый ответ: настраиваемое сообщение 1",
+    text: "Сообщение 1.",
+    textEn: "Message 1.",
+    textTh: "ข้อความ 1",
+    textZh: "消息 1。",
+  },
+  SUPPORT_QUICK_REPLY_CUSTOM_2: {
+    label: "Быстрый ответ: настраиваемое сообщение 2",
+    text: "Сообщение 2.",
+    textEn: "Message 2.",
+    textTh: "ข้อความ 2",
+    textZh: "消息 2。",
   },
   SUPPORT_QUICK_REPLY_QR: {
     label: "Быстрый ответ: отправить QR",
