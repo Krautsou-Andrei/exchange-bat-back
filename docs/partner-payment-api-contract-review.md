@@ -17,10 +17,11 @@ DOCX — первичный источник требований, а исход
 
 В DOCX по ошибке склеены две несовместимые версии API. Канонической следует
 считать первую, новую редакцию на с. 1–7: в ней есть расчёт курса, методы
-обмена, общие с QR-ботом статусы, поля расчёта и маршрут решения Didit. Блоки
+обмена, общие с QR-ботом статусы, поля расчёта и маршрут решения партнёра. Блоки
 на с. 7–12 являются устаревшими повторами и не должны попасть в итоговый DOCX:
 они снова описывают заголовки, создание платежа, получение статуса, расчёт и
-методы, но возвращают старые статусы `wait`, `paid`, `error` и не знают KYC.
+методы, но возвращают старые статусы `wait`, `paid`, `error` и не знают решения
+по платежу.
 
 Текущий `docs/partner-payment-api.md` уже оставляет только новую редакцию,
 поэтому дубли из приложенного файла в Markdown не переносить. Его нужно
@@ -38,17 +39,17 @@ METHOD\nPATH\nQUERY\nRAW_BODY\nTIMESTAMP\nIDEMPOTENCY_KEY
 Это точные байты отправленного JSON, без завершающего перевода строки (DOCX,
 с. 1). `X-API-Key`, `X-Timestamp` и `X-Signature` обязательны; допустимое
 отклонение времени — пять минут. `X-Idempotency-Key` обязателен только для
-создания QR и решения KYC. Для `GET` body и idempotency key пусты; при query
+создания QR и решения по платежу. Для `GET` body и idempotency key пусты; при query
 передаётся исходная строка после `?` (DOCX, с. 1, 3, 5–6; реализация —
 `authenticatePartnerRequest`).
 
-| Маршрут | Тело / результат | Источник |
-| --- | --- | --- |
-| `POST /calculate` | Обязательны `fromCurrency`, `toCurrency`, `amount`, `amountCurrency`; `receiveMethodId` и `paymentMethod` влияют на диапазон и округление. Возвращает расчёт. | DOCX, с. 2–4; `calculatePartnerExchange` |
-| `GET /exchange-methods?type=PAYMENT|RECEIVE` | Возвращает методы и их текущую конфигурацию. | DOCX, с. 2–3; `getPartnerExchangeMethods` |
-| `POST /` | Создаёт RUB QR. Обязательны `external_id`, `amount`, idempotency header; `currency` только `RUB`. | DOCX, с. 4–5; `createPartnerPayment` |
-| `GET /:externalId` | Возвращает тот же объект платежа и синхронизирует ожидающий счёт с провайдером. | DOCX, с. 5–6; `getPartnerPayment` |
-| `POST /:externalId/verification-decision` | Принимает `decision`, `decision_id`, `didit_session_id`; `approve` завершает одобренную Didit-проверку, `reject` передаёт запрос администраторам QR-бота. | DOCX, с. 6–7; `submitPartnerVerificationDecision` |
+| Маршрут                                   | Тело / результат                                                                                                                                              | Источник                                     |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------- |
+| `POST /calculate`                         | Обязательны `fromCurrency`, `toCurrency`, `amount`, `amountCurrency`; `receiveMethodId` и `paymentMethod` влияют на диапазон и округление. Возвращает расчёт. | DOCX, с. 2–4; `calculatePartnerExchange`     |
+| `GET /exchange-methods?type=PAYMENT       | RECEIVE`                                                                                                                                                      | Возвращает методы и их текущую конфигурацию. | DOCX, с. 2–3; `getPartnerExchangeMethods` |
+| `POST /`                                  | Создаёт RUB QR. Обязательны `external_id`, `amount`, idempotency header; `currency` только `RUB`.                                                             | DOCX, с. 4–5; `createPartnerPayment`         |
+| `GET /:externalId`                        | Возвращает тот же объект платежа и синхронизирует ожидающий счёт с провайдером.                                                                               | DOCX, с. 5–6; `getPartnerPayment`            |
+| `POST /:externalId/verification-decision` | Принимает `decision` и `decision_id`; `approve` завершает платёж, `reject` передаёт запрос администраторам QR-бота.                                           | `submitPartnerPaymentDecision`               |
 
 Статус должен быть одним полем `status`, с именами `STATUS_EXCHANGE` в нижнем
 регистре, а не парой `status`/`payment_status`: `in_progress`, `wait_bank`,
@@ -70,13 +71,13 @@ METHOD\nPATH\nQUERY\nRAW_BODY\nTIMESTAMP\nIDEMPOTENCY_KEY
 1. **Удалить старую копию контракта.** На с. 7–9 повторены заголовки,
    `POST /`, `GET /:external_id` и ошибки; на с. 9–12 ещё раз повторены
    `/calculate` и `/exchange-methods`. Это прямо конфликтует с первой частью:
-   в старом блоке `status` равен `wait`/`paid`/`error`, а `409` и Didit-route
+   в старом блоке `status` равен `wait`/`paid`/`error`, а `409` и маршрут решения
    отсутствуют.
 2. **Убрать незавершённый комментарий из внешнего документа.** В конце
    раздела `reject` на с. 7 оставлено «это обсуждаемо…». Это решение уже
    реализовано: `reject` отправляет админам QR-бота кнопки подтверждения и
    отмены; отмена доступна только для DoverkaPay
-   (`sendExternalPaymentKycReview`, `resolveExternalPaymentKycReview`).
+   (`sendExternalPaymentReview`, `resolveExternalPaymentReview`).
 
 ### Между Markdown/Swagger и кодом
 
@@ -115,8 +116,8 @@ METHOD\nPATH\nQUERY\nRAW_BODY\nTIMESTAMP\nIDEMPOTENCY_KEY
    `external_id`, `amount` и idempotency header. Следует сохранить удобное
    поведение сервера и отметить `currency` как необязательное со значением
    `RUB`, или сделать проверку строгой и синхронно изменить все три источника.
-7. **Swagger не объявляет реально возможные ответы `409` и `503` у KYC route.**
-   `submitPartnerVerificationDecision` выбрасывает `ConflictException`, а QR
+7. **Swagger не объявляет реально возможные ответы `409` и `503` у маршрута решения.**
+   `submitPartnerPaymentDecision` выбрасывает `ConflictException`, а QR
    провайдеры используют `ServiceUnavailableException`; DOCX/Markdown уже
    описывают эти HTTP-коды. Добавить Swagger-декораторы — отдельная работа,
    чтобы `/api/docs` не расходился с внешним документом.
@@ -133,6 +134,5 @@ METHOD\nPATH\nQUERY\nRAW_BODY\nTIMESTAMP\nIDEMPOTENCY_KEY
 - Для `reject` — действующее правило: это не автоматический возврат; финальное
   решение администратора меняет тот же `status`, который партнёр читает
   polling-ом.
-- Никаких паспортных данных, фотографий или raw Didit payload в запросе:
-  только `didit_session_id`; EX88 сам получает Didit-решение (DOCX, с. 6–7;
-  `getExternalPaymentIdentity`).
+- Никаких сессий Didit, паспортных данных, фотографий или raw KYC payload в
+  запросе: партнёр передаёт только своё решение и уникальный `decision_id`.

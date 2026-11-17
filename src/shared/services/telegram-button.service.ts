@@ -83,6 +83,27 @@ export class TelegramButtonService {
       ]),
     );
 
+    await Promise.all([
+      this.prisma.telegramButton.updateMany({
+        where: {
+          key: "EXTERNAL_PAYMENT_KYC_REVIEW_APPROVE",
+          label: "Внешний платёж: подтвердить после проверки KYC",
+        },
+        data: {
+          label: "Внешний платёж: подтвердить после решения партнёра",
+        },
+      }),
+      this.prisma.telegramButton.updateMany({
+        where: {
+          key: "EXTERNAL_PAYMENT_KYC_REVIEW_CANCEL",
+          label: "Внешний платёж: отменить после проверки KYC",
+        },
+        data: {
+          label: "Внешний платёж: отменить после решения партнёра",
+        },
+      }),
+    ]);
+
     await this.seedLanguageButtonsOnce();
   }
 

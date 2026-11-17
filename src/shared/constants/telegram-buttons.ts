@@ -37,12 +37,12 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     url: "",
   },
   EXTERNAL_PAYMENT_KYC_REVIEW_APPROVE: {
-    label: "Внешний платёж: подтвердить после проверки KYC",
+    label: "Внешний платёж: подтвердить после решения партнёра",
     text: "Подтвердить платёж",
     url: "",
   },
   EXTERNAL_PAYMENT_KYC_REVIEW_CANCEL: {
-    label: "Внешний платёж: отменить после проверки KYC",
+    label: "Внешний платёж: отменить после решения партнёра",
     text: "Отменить платёж",
     url: "",
   },

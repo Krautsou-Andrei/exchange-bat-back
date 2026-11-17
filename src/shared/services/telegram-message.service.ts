@@ -208,7 +208,37 @@ export class TelegramMessageService {
       defaults,
       paymentStatusTemplateVersionKey,
     );
+    await this.updateLegacyExternalPaymentReviewTemplate(defaults);
     await this.seedOfflineCashTemplatesOnce(defaults);
+  }
+
+  private async updateLegacyExternalPaymentReviewTemplate(
+    defaults: typeof TELEGRAM_MESSAGE_CATALOG,
+  ) {
+    const template = defaults.find(
+      (value) => value.key === "EXTERNAL_PAYMENT_KYC_REVIEW_REQUIRED",
+    );
+    if (!template) return;
+
+    const legacyText =
+      "<b>Требуется проверка внешнего платежа</b>\n\nПлатёж: <code>{{paymentId}}</code>\nСумма: <b>{{amount}}</b>\nФИО плательщика: <b>{{payerName}}</b>\nФИО из Didit: <b>{{diditName}}</b>\nСтатус Didit: <b>{{diditStatus}}</b>\n\nВнешняя проверка отклонила платёж. Подтвердите платёж только после сверки данных клиента.";
+    const fields = ["text", "textEn", "textTh", "textZh"] as const;
+
+    await Promise.all([
+      ...fields.map((field) =>
+        this.prisma.telegramMessage.updateMany({
+          where: { key: template.key, [field]: legacyText },
+          data: { [field]: template[field] || template.text },
+        }),
+      ),
+      this.prisma.telegramMessage.updateMany({
+        where: {
+          key: template.key,
+          label: "Внешний платёж: требуется решение администратора по KYC",
+        },
+        data: { label: template.label },
+      }),
+    ]);
   }
 
   private async seedPaymentStatusTemplateOnce(

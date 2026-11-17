@@ -10,9 +10,7 @@ import {
   ADMIN_ROLES,
   EXCHANGE_METHOD_TYPE,
   EXTERNAL_PAYMENT_STATUS,
-  START_VERIFY,
   STATUS_EXCHANGE,
-  STATUS_VERIFY,
   TELEGRAM_BOT_FUNCTIONALITY,
 } from "@prisma/client";
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
@@ -30,7 +28,6 @@ import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { QrImageService } from "src/shared/services/qr-image.service";
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 import { TelegramMessageService } from "src/shared/services/telegram-message.service";
-import { DiditVerificationService } from "src/user/didit-verification.service";
 import type { RubPaymentProvider } from "src/exchange/rub-payment-provider.service";
 import {
   CreateExternalPaymentPartnerDto,
@@ -38,7 +35,7 @@ import {
   UpdateExternalPaymentPartnerDto,
   UpdateExternalPaymentServiceDto,
 } from "./dto/external-payment-service.dto";
-import { PartnerPaymentVerificationDecisionDto } from "./dto/partner-payment-api.dto";
+import { PartnerPaymentDecisionDto } from "./dto/partner-payment-api.dto";
 import {
   signDigisellerPayload,
   verifyDigisellerSignature,
@@ -57,7 +54,6 @@ export class ExternalPaymentsService {
     private readonly rubPaymentProvider: RubPaymentProviderService,
     private readonly secretCrypto: SecretCryptoService,
     private readonly qrImages: QrImageService,
-    private readonly diditVerification: DiditVerificationService,
     private readonly telegramMessage: TelegramMessageService,
     private readonly telegramButton: TelegramButtonService,
   ) {}
@@ -1090,9 +1086,9 @@ export class ExternalPaymentsService {
     return { data: await this.toApiInvoiceResponse(refreshed) };
   }
 
-  async submitPartnerVerificationDecision(
+  async submitPartnerPaymentDecision(
     externalId: string,
-    body: PartnerPaymentVerificationDecisionDto,
+    body: PartnerPaymentDecisionDto,
     headers: Record<string, string | string[] | undefined>,
     request: Request,
   ) {
@@ -1109,10 +1105,6 @@ export class ExternalPaymentsService {
     }
 
     const decisionId = this.requiredString(body.decision_id, "decision_id");
-    const diditSessionId = this.requiredString(
-      body.didit_session_id,
-      "didit_session_id",
-    );
     const decision = body.decision;
     if (
       invoice.externalDecisionId &&
@@ -1130,11 +1122,6 @@ export class ExternalPaymentsService {
         "A conflicting verification decision was submitted",
       );
     }
-    if (invoice.diditSessionId && invoice.diditSessionId !== diditSessionId) {
-      throw new ConflictException(
-        "A different Didit session was already submitted",
-      );
-    }
     if (
       (decision === "approve" && invoice.externalDecision === "APPROVED") ||
       (decision === "reject" && invoice.externalDecision === "REJECTED")
@@ -1142,19 +1129,14 @@ export class ExternalPaymentsService {
       return { data: await this.toApiInvoiceResponse(invoice) };
     }
 
-    const identity =
-      await this.diditVerification.getExternalPaymentIdentity(diditSessionId);
-
-    if (decision === "approve" && !identity.approved) {
-      throw new BadRequestException("Didit verification is not approved");
-    }
-
     if (decision === "approve") {
-      await this.attachApprovedExternalPaymentIdentity(
-        invoice.id,
-        identity,
-        decisionId,
-      );
+      await this.prisma.externalPaymentInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          externalDecisionId: decisionId,
+          externalDecision: "APPROVED",
+        },
+      });
       await this.exchangeService.confirmManualProviderPayment(
         invoice.paymentId,
         { allowMissingPayerIdentity: true },
@@ -1168,25 +1150,20 @@ export class ExternalPaymentsService {
 
     const rejected = await this.markExternalPaymentForAdminReview(
       invoice.id,
-      identity,
       decisionId,
     );
-    await this.sendExternalPaymentKycReview(rejected.id);
+    await this.sendExternalPaymentReview(rejected.id);
     return { data: await this.toApiInvoiceResponse(rejected) };
   }
 
-  async resolveExternalPaymentKycReview(
+  async resolveExternalPaymentReview(
     invoiceId: string,
     decision: "approve" | "cancel",
   ) {
     const invoice = await this.prisma.externalPaymentInvoice.findUnique({
       where: { id: invoiceId },
     });
-    if (
-      !invoice?.paymentId ||
-      !invoice.diditSessionId ||
-      invoice.externalDecision !== "REJECTED"
-    ) {
+    if (!invoice?.paymentId || invoice.externalDecision !== "REJECTED") {
       throw new NotFoundException("External payment review was not found");
     }
 
@@ -1202,29 +1179,18 @@ export class ExternalPaymentsService {
         where: { id: invoice.id },
         data: { externalDecision: "ADMIN_REJECTED" },
       });
-      await this.updateExternalPaymentKycReviewMessages(updated.id, "canceled");
+      await this.updateExternalPaymentReviewMessages(updated.id, "canceled");
       return updated;
     }
 
-    const identity = await this.diditVerification.getExternalPaymentIdentity(
-      invoice.diditSessionId,
-    );
-    if (!identity.approved) {
-      throw new BadRequestException("Didit verification is not approved");
-    }
-    await this.attachApprovedExternalPaymentIdentity(
-      invoice.id,
-      identity,
-      invoice.externalDecisionId || `admin:${invoice.id}`,
-      "ADMIN_APPROVED",
-    );
     await this.exchangeService.confirmManualProviderPayment(invoice.paymentId, {
       allowMissingPayerIdentity: true,
     });
-    const updated = await this.prisma.externalPaymentInvoice.findUniqueOrThrow({
+    const updated = await this.prisma.externalPaymentInvoice.update({
       where: { id: invoice.id },
+      data: { externalDecision: "ADMIN_APPROVED" },
     });
-    await this.updateExternalPaymentKycReviewMessages(updated.id, "approved");
+    await this.updateExternalPaymentReviewMessages(updated.id, "approved");
     return updated;
   }
 
@@ -2559,91 +2525,8 @@ export class ExternalPaymentsService {
     );
   }
 
-  private async attachApprovedExternalPaymentIdentity(
-    invoiceId: string,
-    identity: Awaited<
-      ReturnType<DiditVerificationService["getExternalPaymentIdentity"]>
-    >,
-    decisionId: string,
-    externalDecision = "APPROVED",
-  ) {
-    if (!identity.passport) {
-      throw new BadRequestException(
-        "Didit verification has no document number",
-      );
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const invoice = await tx.externalPaymentInvoice.findUnique({
-        where: { id: invoiceId },
-      });
-      if (!invoice?.paymentId || !invoice.exchangeId) {
-        throw new NotFoundException("Payment was not found");
-      }
-      const payment = await tx.payment.findUnique({
-        where: { id: invoice.paymentId },
-      });
-      const reviewStatuses: STATUS_EXCHANGE[] = [
-        STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
-        STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
-      ];
-      if (!payment || !reviewStatuses.includes(payment.statusPayment)) {
-        throw new BadRequestException("Payment is not awaiting verification");
-      }
-
-      const existingUser = await tx.user.findFirst({
-        where: {
-          passport: { equals: identity.passport, mode: "insensitive" },
-        },
-        orderBy: { createdAt: "asc" },
-      });
-      const userData = {
-        ...(identity.firstName ? { firstName: identity.firstName } : {}),
-        ...(identity.lastName ? { lastName: identity.lastName } : {}),
-        ...(identity.phone ? { phone: identity.phone } : {}),
-        passport: identity.passport,
-        diditSessionId: identity.sessionId,
-        diditStatus: identity.status,
-        diditPayload: identity.payload as any,
-        diditVerifiedAt: new Date(),
-        startVerify: START_VERIFY.SUCCESS,
-        verify: STATUS_VERIFY.FULL,
-        error: null,
-      };
-      const user = existingUser
-        ? await tx.user.update({
-            where: { id: existingUser.id },
-            data: userData,
-          })
-        : await tx.user.create({ data: userData });
-
-      await tx.payment.update({
-        where: { id: payment.id },
-        data: { userId: user.id },
-      });
-      await tx.exchange.update({
-        where: { id: invoice.exchangeId },
-        data: { userId: user.id },
-      });
-      await tx.externalPaymentInvoice.update({
-        where: { id: invoice.id },
-        data: {
-          externalDecisionId: decisionId,
-          externalDecision,
-          diditSessionId: identity.sessionId,
-          diditPayload: identity.payload as any,
-          verifiedUserId: user.id,
-        },
-      });
-      return user;
-    });
-  }
-
   private async markExternalPaymentForAdminReview(
     invoiceId: string,
-    identity: Awaited<
-      ReturnType<DiditVerificationService["getExternalPaymentIdentity"]>
-    >,
     decisionId: string,
   ) {
     return this.prisma.$transaction(async (tx) => {
@@ -2663,31 +2546,17 @@ export class ExternalPaymentsService {
       if (!payment || !reviewStatuses.includes(payment.statusPayment)) {
         throw new BadRequestException("Payment is not awaiting verification");
       }
-      await tx.payment.update({
-        where: { id: payment.id },
-        data: {
-          statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
-        },
-      });
-      await tx.exchange.update({
-        where: { id: invoice.exchangeId },
-        data: {
-          statusExchange: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
-        },
-      });
       return tx.externalPaymentInvoice.update({
         where: { id: invoice.id },
         data: {
           externalDecisionId: decisionId,
           externalDecision: "REJECTED",
-          diditSessionId: identity.sessionId,
-          diditPayload: identity.payload as any,
         },
       });
     });
   }
 
-  private async sendExternalPaymentKycReview(invoiceId: string) {
+  private async sendExternalPaymentReview(invoiceId: string) {
     const invoice = await this.prisma.externalPaymentInvoice.findUnique({
       where: { id: invoiceId },
     });
@@ -2697,7 +2566,6 @@ export class ExternalPaymentsService {
     });
     if (!payment) return;
 
-    const identity = this.toRecord(invoice.diditPayload);
     const [message, approveButton, cancelButton] = await Promise.all([
       this.telegramMessage.renderTemplate(
         "EXTERNAL_PAYMENT_KYC_REVIEW_REQUIRED",
@@ -2711,22 +2579,16 @@ export class ExternalPaymentsService {
           payerName: this.escapeHtml(
             this.getDeclaredPayerName(payment.callbackPayload) || "не передано",
           ),
-          diditName: this.escapeHtml(
-            this.getDiditIdentityName(identity) || "не передано",
-          ),
-          diditStatus: this.escapeHtml(
-            this.getDiditIdentityStatus(identity) || "UNKNOWN",
-          ),
         },
       ),
       this.telegramButton.callbackButton(
         "EXTERNAL_PAYMENT_KYC_REVIEW_APPROVE",
-        `extkyc:approve:${invoice.id}`,
+        `extreview:approve:${invoice.id}`,
       ),
       payment.provider === "doverkapay"
         ? this.telegramButton.callbackButton(
             "EXTERNAL_PAYMENT_KYC_REVIEW_CANCEL",
-            `extkyc:cancel:${invoice.id}`,
+            `extreview:cancel:${invoice.id}`,
           )
         : Promise.resolve(null),
     ]);
@@ -2795,7 +2657,7 @@ export class ExternalPaymentsService {
     });
   }
 
-  private async updateExternalPaymentKycReviewMessages(
+  private async updateExternalPaymentReviewMessages(
     invoiceId: string,
     outcome: "approved" | "canceled",
   ) {
@@ -2851,22 +2713,6 @@ export class ExternalPaymentsService {
         "provider_name",
       ]) || this.firstString(callback, ["payer_name"])
     );
-  }
-
-  private getDiditIdentityName(payload: Record<string, unknown> | null) {
-    return (
-      this.firstString(payload, ["fullName"]) ||
-      [
-        this.firstString(payload, ["firstName"]),
-        this.firstString(payload, ["lastName"]),
-      ]
-        .filter(Boolean)
-        .join(" ")
-    );
-  }
-
-  private getDiditIdentityStatus(payload: Record<string, unknown> | null) {
-    return this.firstString(payload, ["status"]);
   }
 
   private async toApiInvoiceResponse(invoice: {

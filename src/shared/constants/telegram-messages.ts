@@ -51,15 +51,15 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     text: "Администратор отменил платёж <code>{{paymentId}}</code>. Возврат запрошен у провайдера; итоговый статус будет обновлён после callback.",
   },
   EXTERNAL_PAYMENT_KYC_REVIEW_REQUIRED: {
-    label: "Внешний платёж: требуется решение администратора по KYC",
-    text: "<b>Требуется проверка внешнего платежа</b>\n\nПлатёж: <code>{{paymentId}}</code>\nСумма: <b>{{amount}}</b>\nФИО плательщика: <b>{{payerName}}</b>\nФИО из Didit: <b>{{diditName}}</b>\nСтатус Didit: <b>{{diditStatus}}</b>\n\nВнешняя проверка отклонила платёж. Подтвердите платёж только после сверки данных клиента.",
+    label: "Внешний платёж: требуется решение администратора",
+    text: "<b>Требуется проверка внешнего платежа</b>\n\nПлатёж: <code>{{paymentId}}</code>\nСумма: <b>{{amount}}</b>\nФИО плательщика: <b>{{payerName}}</b>\n\nПартнёр отклонил подтверждение платежа. Примите решение по платежу вручную.",
   },
   EXTERNAL_PAYMENT_KYC_REVIEW_APPROVED: {
-    label: "Внешний платёж: подтверждён администратором после KYC",
+    label: "Внешний платёж: подтверждён администратором",
     text: "Платёж <code>{{paymentId}}</code> подтверждён администратором.",
   },
   EXTERNAL_PAYMENT_KYC_REVIEW_REFUND_REQUESTED: {
-    label: "Внешний платёж: возврат запрошен администратором после KYC",
+    label: "Внешний платёж: возврат запрошен администратором",
     text: "По платежу <code>{{paymentId}}</code> запрошен возврат. Итоговый статус будет обновлён после callback.",
   },
   EXTERNAL_PAYMENT_CHANNEL_STATUS: {

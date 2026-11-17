@@ -199,7 +199,7 @@ export class PartnerPaymentResponseDto {
   data!: PartnerPaymentDataDto;
 }
 
-export class PartnerPaymentVerificationDecisionDto {
+export class PartnerPaymentDecisionDto {
   @ApiProperty({ enum: ["approve", "reject"], example: "approve" })
   @IsIn(["approve", "reject"])
   decision!: "approve" | "reject";
@@ -208,9 +208,4 @@ export class PartnerPaymentVerificationDecisionDto {
   @IsString()
   @MinLength(1)
   decision_id!: string;
-
-  @ApiProperty({ example: "didit-session-id" })
-  @IsString()
-  @MinLength(1)
-  didit_session_id!: string;
 }

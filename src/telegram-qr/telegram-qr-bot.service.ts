@@ -637,12 +637,9 @@ export class TelegramQrBotService {
     );
   }
 
-  async handleExternalPaymentKycReviewAction(
-    config: TelegramBot,
-    ctx: Context,
-  ) {
+  async handleExternalPaymentReviewAction(config: TelegramBot, ctx: Context) {
     const data = (ctx.callbackQuery as { data?: string } | undefined)?.data;
-    const match = data?.match(/^extkyc:(approve|cancel):(.+)$/);
+    const match = data?.match(/^ext(?:kyc|review):(approve|cancel):(.+)$/);
     if (!match || !ctx.from) return;
     const [, action, invoiceId] = match;
     const access = await this.getQrAccess(config, ctx);
@@ -655,7 +652,7 @@ export class TelegramQrBotService {
     }
 
     try {
-      await this.externalPayments.resolveExternalPaymentKycReview(
+      await this.externalPayments.resolveExternalPaymentReview(
         invoiceId,
         action as "approve" | "cancel",
       );

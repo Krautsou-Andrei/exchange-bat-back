@@ -1,5 +1,5 @@
 import { ForbiddenException } from "@nestjs/common";
-import { EXTERNAL_PAYMENT_STATUS } from "@prisma/client";
+import { EXTERNAL_PAYMENT_STATUS, STATUS_EXCHANGE } from "@prisma/client";
 import { createHmac } from "crypto";
 
 jest.mock("uuid", () => ({ v4: () => "test-uuid" }));
@@ -45,6 +45,26 @@ const signMethods = () =>
     )
     .digest("hex");
 
+const decisionPath = "/api/partner/payments/order-1042/verification-decision";
+const decisionIdempotencyKey = "partner-decision-request-1042";
+const decisionBody = JSON.stringify({
+  decision: "approve",
+  decision_id: "partner-decision-1042",
+});
+const signDecision = () =>
+  createHmac("sha256", partnerSecret)
+    .update(
+      [
+        "POST",
+        decisionPath,
+        "",
+        decisionBody,
+        timestamp,
+        decisionIdempotencyKey,
+      ].join("\n"),
+    )
+    .digest("hex");
+
 describe("ExternalPaymentsService partner API", () => {
   const partner = {
     id: "partner-id",
@@ -77,13 +97,18 @@ describe("ExternalPaymentsService partner API", () => {
   };
   const prisma = {
     externalPaymentPartner: { findFirst: jest.fn() },
-    externalPaymentInvoice: { findFirst: jest.fn(), update: jest.fn() },
+    externalPaymentInvoice: {
+      findFirst: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+      update: jest.fn(),
+    },
     diditConfig: { upsert: jest.fn() },
     externalPaymentService: { updateMany: jest.fn() },
     payment: { findUnique: jest.fn() },
   };
   const exchangeService = {
     calculate: jest.fn(),
+    confirmManualProviderPayment: jest.fn(),
     refreshExternalPaymentStatus: jest.fn(),
   };
   const ratesService = { getExchangeMethods: jest.fn() };
@@ -95,7 +120,6 @@ describe("ExternalPaymentsService partner API", () => {
     rubPaymentProvider as never,
     { decrypt: jest.fn().mockReturnValue(partnerSecret) } as never,
     { toImageSrc: jest.fn((value: string) => value) } as never,
-    { getExternalPaymentIdentity: jest.fn() } as never,
     { renderTemplate: jest.fn() } as never,
     { callbackButton: jest.fn() } as never,
   );
@@ -111,6 +135,7 @@ describe("ExternalPaymentsService partner API", () => {
     prisma.externalPaymentInvoice.findFirst.mockResolvedValue(invoice);
     prisma.payment.findUnique.mockResolvedValue(null);
     exchangeService.refreshExternalPaymentStatus.mockResolvedValue(null);
+    exchangeService.confirmManualProviderPayment.mockResolvedValue(undefined);
     rubPaymentProvider.validateConfiguration.mockReturnValue(undefined);
   });
 
@@ -275,5 +300,60 @@ describe("ExternalPaymentsService partner API", () => {
       data: { status: EXTERNAL_PAYMENT_STATUS.PAID },
     });
     expect(result.data.status).toBe("ok");
+  });
+
+  it("confirms a partner payment decision without a Didit session", async () => {
+    const pendingInvoice = {
+      ...invoice,
+      paymentId: "payment-id",
+      exchangeId: "exchange-id",
+      externalDecisionId: null,
+      externalDecision: null,
+    };
+    const approvedInvoice = {
+      ...pendingInvoice,
+      externalDecisionId: "partner-decision-1042",
+      externalDecision: "APPROVED",
+    };
+    prisma.externalPaymentInvoice.findFirst.mockResolvedValue(pendingInvoice);
+    prisma.externalPaymentInvoice.update.mockResolvedValue(approvedInvoice);
+    prisma.externalPaymentInvoice.findUniqueOrThrow.mockResolvedValue(
+      approvedInvoice,
+    );
+    prisma.payment.findUnique.mockResolvedValue({
+      id: "payment-id",
+      statusPayment: STATUS_EXCHANGE.OK,
+      exchange: null,
+    });
+    const request = {
+      method: "POST",
+      originalUrl: decisionPath,
+      rawBody: Buffer.from(decisionBody),
+      headers: {},
+    } as never;
+
+    await service.submitPartnerPaymentDecision(
+      "order-1042",
+      { decision: "approve", decision_id: "partner-decision-1042" },
+      {
+        "x-api-key": partner.apiKey,
+        "x-timestamp": timestamp,
+        "x-signature": signDecision(),
+        "x-idempotency-key": decisionIdempotencyKey,
+      },
+      request,
+    );
+
+    expect(exchangeService.confirmManualProviderPayment).toHaveBeenCalledWith(
+      "payment-id",
+      { allowMissingPayerIdentity: true },
+    );
+    expect(prisma.externalPaymentInvoice.update).toHaveBeenCalledWith({
+      where: { id: pendingInvoice.id },
+      data: {
+        externalDecisionId: "partner-decision-1042",
+        externalDecision: "APPROVED",
+      },
+    });
   });
 });

@@ -34,7 +34,7 @@ import {
   PartnerExchangeCalculationResponseDto,
   PartnerExchangeMethodsResponseDto,
   PartnerPaymentResponseDto,
-  PartnerPaymentVerificationDecisionDto,
+  PartnerPaymentDecisionDto,
 } from "./dto/partner-payment-api.dto";
 
 @Controller("partner/payments")
@@ -165,34 +165,33 @@ export class PartnerPaymentsController {
   @Post(":externalId/verification-decision")
   @HttpCode(200)
   @ApiOperation({
-    summary: "Передать решение внешней проверки клиента",
+    summary: "Передать решение внешнего партнёра по платежу",
     description:
-      "approve требует одобренную Didit-сессию и завершает платёж. reject передаёт платёж администраторам QR-бота для ручного решения. Подпись HMAC считается от полного пути /api/partner/payments/{externalId}/verification-decision; X-Idempotency-Key обязателен.",
+      "approve завершает платёж по решению партнёра. reject передаёт платёж администраторам QR-бота для ручного решения. Didit-сессия и данные KYC не передаются. Подпись HMAC считается от полного пути /api/partner/payments/{externalId}/verification-decision; X-Idempotency-Key обязателен.",
   })
   @ApiParam({ name: "externalId", example: "order-1042" })
-  @ApiBody({ type: PartnerPaymentVerificationDecisionDto })
+  @ApiBody({ type: PartnerPaymentDecisionDto })
   @ApiHeader({ name: "X-API-Key", required: true })
   @ApiHeader({ name: "X-Timestamp", required: true })
   @ApiHeader({ name: "X-Signature", required: true })
   @ApiHeader({ name: "X-Idempotency-Key", required: true })
   @ApiOkResponse({ type: PartnerPaymentResponseDto })
   @ApiBadRequestResponse({
-    description: "Некорректное решение, Didit-сессия или состояние платежа.",
+    description: "Некорректное решение или состояние платежа.",
   })
   @ApiConflictResponse({
-    description:
-      "По платежу уже принято другое решение KYC или передана другая Didit-сессия.",
+    description: "По платежу уже принято другое решение партнёра.",
   })
   @ApiForbiddenResponse({
     description: "Неверный API key, HMAC или timestamp.",
   })
-  verificationDecision(
+  paymentDecision(
     @Param("externalId") externalId: string,
-    @Body() body: PartnerPaymentVerificationDecisionDto,
+    @Body() body: PartnerPaymentDecisionDto,
     @Headers() headers: Record<string, string | string[] | undefined>,
     @Req() request: Request,
   ) {
-    return this.externalPaymentsService.submitPartnerVerificationDecision(
+    return this.externalPaymentsService.submitPartnerPaymentDecision(
       externalId,
       body,
       headers,

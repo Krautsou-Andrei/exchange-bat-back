@@ -283,8 +283,8 @@ export class TelegramBotRegistryService
         /^payrev:(confirm|admin|admin-confirm|admin-cancel|bank|admin-bank):(.+)$/,
         (ctx) => this.qrBot.handleProviderPaymentReviewAction(config, ctx),
       );
-      bot.action(/^extkyc:(approve|cancel):(.+)$/, (ctx) =>
-        this.qrBot.handleExternalPaymentKycReviewAction(config, ctx),
+      bot.action(/^ext(?:kyc|review):(approve|cancel):(.+)$/, (ctx) =>
+        this.qrBot.handleExternalPaymentReviewAction(config, ctx),
       );
       bot.action("create:edit-from", (ctx) =>
         this.qrBot.editFromAmount(config, ctx),
