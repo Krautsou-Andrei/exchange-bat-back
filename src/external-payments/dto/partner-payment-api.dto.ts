@@ -208,4 +208,12 @@ export class PartnerPaymentDecisionDto {
   @IsString()
   @MinLength(1)
   decision_id!: string;
+
+  @ApiProperty({
+    example: "customer-78421",
+    description: "Постоянный ID клиента в системе партнёра.",
+  })
+  @IsString()
+  @MinLength(1)
+  external_user_id!: string;
 }

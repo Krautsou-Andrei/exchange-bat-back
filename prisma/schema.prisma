@@ -175,8 +175,23 @@ model ExternalPaymentPartner {
   updatedAt  DateTime                 @updatedAt
   service    ExternalPaymentService   @relation(fields: [serviceId], references: [id], onDelete: Cascade)
   invoices   ExternalPaymentInvoice[]
+  externalUsers ExternalPaymentPartnerUser[]
 
   @@index([serviceId, isActive])
+}
+
+model ExternalPaymentPartnerUser {
+  id             String                 @id @default(cuid())
+  partnerId      String
+  externalUserId String
+  userId         String
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  partner        ExternalPaymentPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  user           User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([partnerId, externalUserId])
+  @@index([userId])
 }
 
 model ExternalPaymentInvoice {
@@ -321,6 +336,7 @@ model User {
 
   exchange         Exchange[]
   offlineCustomers OfflineCustomer[] @relation("OfflineCustomerUser")
+  externalPaymentPartnerUsers ExternalPaymentPartnerUser[]
   payments         Payment[]
   payouts          Payout[]
 

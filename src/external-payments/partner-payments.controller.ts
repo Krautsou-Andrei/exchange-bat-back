@@ -167,7 +167,7 @@ export class PartnerPaymentsController {
   @ApiOperation({
     summary: "Передать решение внешнего партнёра по платежу",
     description:
-      "approve завершает платёж по решению партнёра. reject передаёт платёж администраторам QR-бота для ручного решения. Didit-сессия и данные KYC не передаются. Подпись HMAC считается от полного пути /api/partner/payments/{externalId}/verification-decision; X-Idempotency-Key обязателен.",
+      "approve завершает платёж по решению партнёра. reject передаёт платёж администраторам QR-бота для ручного решения. external_user_id обязателен для обоих решений: EX88 находит либо создаёт пользователя партнёра и привязывает его к платежу. Didit-сессия и данные KYC не передаются. Подпись HMAC считается от полного пути /api/partner/payments/{externalId}/verification-decision; X-Idempotency-Key обязателен.",
   })
   @ApiParam({ name: "externalId", example: "order-1042" })
   @ApiBody({ type: PartnerPaymentDecisionDto })

@@ -49,7 +49,7 @@ METHOD\nPATH\nQUERY\nRAW_BODY\nTIMESTAMP\nIDEMPOTENCY_KEY
 | `GET /exchange-methods?type=PAYMENT       | RECEIVE`                                                                                                                                                      | Возвращает методы и их текущую конфигурацию. | DOCX, с. 2–3; `getPartnerExchangeMethods` |
 | `POST /`                                  | Создаёт RUB QR. Обязательны `external_id`, `amount`, idempotency header; `currency` только `RUB`.                                                             | DOCX, с. 4–5; `createPartnerPayment`         |
 | `GET /:externalId`                        | Возвращает тот же объект платежа и синхронизирует ожидающий счёт с провайдером.                                                                               | DOCX, с. 5–6; `getPartnerPayment`            |
-| `POST /:externalId/verification-decision` | Принимает `decision` и `decision_id`; `approve` завершает платёж, `reject` передаёт запрос администраторам QR-бота.                                           | `submitPartnerPaymentDecision`               |
+| `POST /:externalId/verification-decision` | Принимает `decision`, `decision_id` и `external_user_id`; `approve` завершает платёж, `reject` передаёт запрос администраторам QR-бота.                       | `submitPartnerPaymentDecision`               |
 
 Статус должен быть одним полем `status`, с именами `STATUS_EXCHANGE` в нижнем
 регистре, а не парой `status`/`payment_status`: `in_progress`, `wait_bank`,
@@ -135,4 +135,5 @@ METHOD\nPATH\nQUERY\nRAW_BODY\nTIMESTAMP\nIDEMPOTENCY_KEY
   решение администратора меняет тот же `status`, который партнёр читает
   polling-ом.
 - Никаких сессий Didit, паспортных данных, фотографий или raw KYC payload в
-  запросе: партнёр передаёт только своё решение и уникальный `decision_id`.
+  запросе: партнёр передаёт решение, уникальный `decision_id` и постоянный
+  `external_user_id` своего клиента.

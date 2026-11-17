@@ -1105,6 +1105,10 @@ export class ExternalPaymentsService {
     }
 
     const decisionId = this.requiredString(body.decision_id, "decision_id");
+    const externalUserId = this.requiredString(
+      body.external_user_id,
+      "external_user_id",
+    );
     const decision = body.decision;
     if (
       invoice.externalDecisionId &&
@@ -1128,6 +1132,12 @@ export class ExternalPaymentsService {
     ) {
       return { data: await this.toApiInvoiceResponse(invoice) };
     }
+
+    await this.bindPartnerUserToInvoice(
+      invoice.id,
+      auth.partner.id,
+      externalUserId,
+    );
 
     if (decision === "approve") {
       await this.prisma.externalPaymentInvoice.update({
@@ -2072,6 +2082,50 @@ export class ExternalPaymentsService {
         firstName: kind === "api" ? "API" : "Digiseller",
         lastName: "External payment",
       },
+    });
+  }
+
+  private async bindPartnerUserToInvoice(
+    invoiceId: string,
+    partnerId: string,
+    externalUserId: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const invoice = await tx.externalPaymentInvoice.findUnique({
+        where: { id: invoiceId },
+      });
+      if (
+        !invoice?.paymentId ||
+        !invoice.exchangeId ||
+        invoice.partnerId !== partnerId
+      ) {
+        throw new NotFoundException("Payment was not found");
+      }
+
+      const partnerUser = await tx.externalPaymentPartnerUser.upsert({
+        where: {
+          partnerId_externalUserId: { partnerId, externalUserId },
+        },
+        create: {
+          externalUserId,
+          partner: { connect: { id: partnerId } },
+          user: { create: {} },
+        },
+        update: {},
+      });
+
+      await Promise.all([
+        tx.payment.update({
+          where: { id: invoice.paymentId },
+          data: { userId: partnerUser.userId },
+        }),
+        tx.exchange.update({
+          where: { id: invoice.exchangeId },
+          data: { userId: partnerUser.userId },
+        }),
+      ]);
+
+      return partnerUser.userId;
     });
   }
 

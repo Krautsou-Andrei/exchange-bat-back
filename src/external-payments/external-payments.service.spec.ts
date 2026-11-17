@@ -50,6 +50,7 @@ const decisionIdempotencyKey = "partner-decision-request-1042";
 const decisionBody = JSON.stringify({
   decision: "approve",
   decision_id: "partner-decision-1042",
+  external_user_id: "customer-78421",
 });
 const signDecision = () =>
   createHmac("sha256", partnerSecret)
@@ -95,7 +96,14 @@ describe("ExternalPaymentsService partner API", () => {
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
     updatedAt: new Date("2026-01-01T00:00:00.000Z"),
   };
+  const transaction = {
+    externalPaymentInvoice: { findUnique: jest.fn() },
+    externalPaymentPartnerUser: { upsert: jest.fn() },
+    payment: { update: jest.fn() },
+    exchange: { update: jest.fn() },
+  };
   const prisma = {
+    $transaction: jest.fn(),
     externalPaymentPartner: { findFirst: jest.fn() },
     externalPaymentInvoice: {
       findFirst: jest.fn(),
@@ -134,6 +142,7 @@ describe("ExternalPaymentsService partner API", () => {
     prisma.externalPaymentPartner.findFirst.mockResolvedValue(partner);
     prisma.externalPaymentInvoice.findFirst.mockResolvedValue(invoice);
     prisma.payment.findUnique.mockResolvedValue(null);
+    prisma.$transaction.mockImplementation((callback) => callback(transaction));
     exchangeService.refreshExternalPaymentStatus.mockResolvedValue(null);
     exchangeService.confirmManualProviderPayment.mockResolvedValue(undefined);
     rubPaymentProvider.validateConfiguration.mockReturnValue(undefined);
@@ -307,6 +316,7 @@ describe("ExternalPaymentsService partner API", () => {
       ...invoice,
       paymentId: "payment-id",
       exchangeId: "exchange-id",
+      partnerId: partner.id,
       externalDecisionId: null,
       externalDecision: null,
     };
@@ -320,6 +330,12 @@ describe("ExternalPaymentsService partner API", () => {
     prisma.externalPaymentInvoice.findUniqueOrThrow.mockResolvedValue(
       approvedInvoice,
     );
+    transaction.externalPaymentInvoice.findUnique.mockResolvedValue(
+      pendingInvoice,
+    );
+    transaction.externalPaymentPartnerUser.upsert.mockResolvedValue({
+      userId: "user-id",
+    });
     prisma.payment.findUnique.mockResolvedValue({
       id: "payment-id",
       statusPayment: STATUS_EXCHANGE.OK,
@@ -334,7 +350,11 @@ describe("ExternalPaymentsService partner API", () => {
 
     await service.submitPartnerPaymentDecision(
       "order-1042",
-      { decision: "approve", decision_id: "partner-decision-1042" },
+      {
+        decision: "approve",
+        decision_id: "partner-decision-1042",
+        external_user_id: "customer-78421",
+      },
       {
         "x-api-key": partner.apiKey,
         "x-timestamp": timestamp,
@@ -354,6 +374,28 @@ describe("ExternalPaymentsService partner API", () => {
         externalDecisionId: "partner-decision-1042",
         externalDecision: "APPROVED",
       },
+    });
+    expect(transaction.externalPaymentPartnerUser.upsert).toHaveBeenCalledWith({
+      where: {
+        partnerId_externalUserId: {
+          partnerId: partner.id,
+          externalUserId: "customer-78421",
+        },
+      },
+      create: {
+        externalUserId: "customer-78421",
+        partner: { connect: { id: partner.id } },
+        user: { create: {} },
+      },
+      update: {},
+    });
+    expect(transaction.payment.update).toHaveBeenCalledWith({
+      where: { id: "payment-id" },
+      data: { userId: "user-id" },
+    });
+    expect(transaction.exchange.update).toHaveBeenCalledWith({
+      where: { id: "exchange-id" },
+      data: { userId: "user-id" },
     });
   });
 });
