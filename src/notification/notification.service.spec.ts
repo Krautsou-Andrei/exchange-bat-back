@@ -100,4 +100,77 @@ describe("NotificationService", () => {
       { cookie: undefined },
     );
   });
+
+  it("edits the API service channel card when the external payment status changes", async () => {
+    const prisma = {
+      externalPaymentInvoice: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "invoice-id",
+          amount: 1500,
+          currency: "RUB",
+          description: "Order 1042",
+          standaloneExternalId: "order-1042",
+          providerPaymentId: "provider-id",
+          lastStatusSendError: null,
+          telegramStatusChatId: "-1001234567890",
+          telegramStatusMessageId: 42,
+          telegramStatusValue: "IN_PROGRESS",
+          service: {
+            type: "API",
+            title: "Partner API",
+            telegramStatusChatId: "-1001234567890",
+          },
+          partner: { title: "Partner" },
+        }),
+        update: jest.fn().mockResolvedValue(undefined),
+      },
+      payment: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "payment-id",
+          provider: "doverkapay",
+          providerPaymentId: "provider-id",
+          fromAmount: 1500,
+          fromCurrency: "RUB",
+          toAmount: 5700,
+          toCurrency: "THB",
+          rate: "2.62/1",
+          callbackPayload: { payer_name: "Ivan Petrov" },
+          exchange: null,
+        }),
+      },
+    };
+    const telegram = {
+      editChannelMessage: jest.fn().mockResolvedValue(undefined),
+      sendMessageToChannel: jest.fn(),
+    };
+    const message = {
+      renderTemplate: jest.fn().mockResolvedValue("Status card"),
+    };
+    const service = new NotificationService(
+      prisma as never,
+      telegram as never,
+      message as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await service.externalPaymentChannelStatus(
+      "payment-id",
+      "WAIT_BANK" as never,
+    );
+
+    expect(telegram.editChannelMessage).toHaveBeenCalledWith(
+      "-1001234567890",
+      42,
+      "Status card",
+    );
+    expect(telegram.sendMessageToChannel).not.toHaveBeenCalled();
+    expect(prisma.externalPaymentInvoice.update).toHaveBeenCalledWith({
+      where: { id: "invoice-id" },
+      data: { telegramStatusValue: "WAIT_BANK" },
+    });
+  });
 });

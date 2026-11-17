@@ -173,6 +173,10 @@ export class ExternalPaymentsService {
         rubPaymentCostPercent: dto.rubPaymentCostPercent ?? 0,
         rubPaymentMarginPercent: dto.rubPaymentMarginPercent ?? 0,
         multiflowKycUserId: dto.multiflowKycUserId || null,
+        telegramStatusChatId:
+          type === "API"
+            ? this.normalizeTelegramStatusChatId(dto.telegramStatusChatId)
+            : null,
         isActive: dto.isActive ?? true,
       },
     });
@@ -260,6 +264,14 @@ export class ExternalPaymentsService {
           : {}),
         ...(dto.multiflowKycUserId !== undefined
           ? { multiflowKycUserId: dto.multiflowKycUserId || null }
+          : {}),
+        ...(dto.telegramStatusChatId !== undefined
+          ? {
+              telegramStatusChatId:
+                (dto.type || current.type) === "API"
+                  ? this.normalizeTelegramStatusChatId(dto.telegramStatusChatId)
+                  : null,
+            }
           : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
@@ -2152,6 +2164,17 @@ export class ExternalPaymentsService {
     if (normalized === "DOVERKAPAY") return "DOVERKAPAY";
     if (normalized === "RAPIRA") return "RAPIRA";
     return "CBR";
+  }
+
+  private normalizeTelegramStatusChatId(value: unknown) {
+    const chatId = this.optionalString(value);
+    if (!chatId) return null;
+    if (!/^-100\d+$/.test(chatId)) {
+      throw new BadRequestException(
+        "Telegram status channel ID must use the -100... format",
+      );
+    }
+    return chatId;
   }
 
   private buildInvoiceQuery(query: Record<string, unknown>) {

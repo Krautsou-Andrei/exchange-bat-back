@@ -76,6 +76,10 @@ export class CreateExternalPaymentServiceDto {
   @IsOptional() @IsString() multiflowKycUserId?: string | null;
 
   @IsOptional()
+  @IsString()
+  telegramStatusChatId?: string;
+
+  @IsOptional()
   @Type(() => Number)
   @IsNumber()
   rubPaymentCostPercent?: number;
@@ -159,6 +163,10 @@ export class UpdateExternalPaymentServiceDto {
     | "DOVERKAPAY"
     | null;
   @IsOptional() @IsString() multiflowKycUserId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  telegramStatusChatId?: string | null;
 
   @IsOptional()
   @Type(() => Number)

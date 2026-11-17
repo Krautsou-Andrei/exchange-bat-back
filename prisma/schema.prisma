@@ -153,6 +153,7 @@ model ExternalPaymentService {
   rubPaymentCostPercent   Float                         @default(0)
   rubPaymentMarginPercent Float                         @default(0)
   multiflowKycUserId      String?
+  telegramStatusChatId    String?
   isActive                Boolean                       @default(true)
   createdAt               DateTime                      @default(now())
   updatedAt               DateTime                      @updatedAt
@@ -202,6 +203,9 @@ model ExternalPaymentInvoice {
   status               EXTERNAL_PAYMENT_STATUS @default(WAIT)
   lastStatusSentAt     DateTime?
   lastStatusSendError  String?
+  telegramStatusChatId String?
+  telegramStatusMessageId Int?
+  telegramStatusValue  String?
   rawInitPayload       Json?
   rawStatusPayload     Json?
   externalDecisionId   String?

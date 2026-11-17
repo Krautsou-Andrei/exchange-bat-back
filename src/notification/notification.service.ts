@@ -21,6 +21,7 @@ import type { InlineKeyboardButton } from "telegraf/types";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { QrImageService } from "src/shared/services/qr-image.service";
 import { SupportChatService } from "src/support-chat/support-chat.service";
+import { getStatusLabel } from "src/shared/constants/status-labels";
 
 type ManualReviewMessage = {
   chatId: string;
@@ -177,6 +178,106 @@ export class NotificationService {
             );
       await this.createUserSupportTopic(statusUser, messageAdmin, keyboard);
     }
+  }
+
+  async externalPaymentChannelStatus(
+    paymentId: string,
+    status: STATUS_EXCHANGE,
+  ) {
+    const invoice = await this.prisma.externalPaymentInvoice.findUnique({
+      where: { paymentId },
+      include: { service: true, partner: true },
+    });
+    const chatId = invoice?.service.telegramStatusChatId;
+    if (!invoice || invoice.service.type !== "API" || !chatId) return;
+
+    if (
+      invoice.telegramStatusValue === status &&
+      invoice.telegramStatusMessageId &&
+      invoice.telegramStatusChatId === chatId
+    ) {
+      return;
+    }
+
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+      include: { exchange: true },
+    });
+    if (!payment) return;
+
+    const exchange = payment.exchange;
+    const text = await this.telegramMessageService.renderTemplate(
+      "EXTERNAL_PAYMENT_CHANNEL_STATUS",
+      {
+        status: this.escapeTelegramHtml(String(getStatusLabel(status, "ru"))),
+        serviceTitle: this.escapeTelegramHtml(invoice.service.title),
+        partnerTitle: this.escapeTelegramHtml(
+          invoice.partner?.title || "не указан",
+        ),
+        externalId: this.escapeTelegramHtml(
+          invoice.standaloneExternalId || "не указан",
+        ),
+        paymentId: this.escapeTelegramHtml(payment.id),
+        providerPaymentId: this.escapeTelegramHtml(
+          payment.providerPaymentId || invoice.providerPaymentId || "не указан",
+        ),
+        provider: this.escapeTelegramHtml(payment.provider || "не указан"),
+        paymentAmount: this.escapeTelegramHtml(
+          this.formatAmount(invoice.amount),
+        ),
+        paymentCurrency: this.escapeTelegramHtml(invoice.currency),
+        fromAmount: this.escapeTelegramHtml(
+          this.formatAmount(exchange?.fromAmount || payment.fromAmount),
+        ),
+        fromCurrency: this.escapeTelegramHtml(
+          exchange?.fromCurrency || payment.fromCurrency,
+        ),
+        toAmount: this.escapeTelegramHtml(
+          this.formatAmount(exchange?.toAmount || payment.toAmount),
+        ),
+        toCurrency: this.escapeTelegramHtml(
+          exchange?.toCurrency || payment.toCurrency,
+        ),
+        rate: this.escapeTelegramHtml(
+          exchange?.rate || payment.rate || "не указан",
+        ),
+        declaredName: this.escapeTelegramHtml(
+          this.getExternalPaymentPayerName(payment.callbackPayload) ||
+            "не передано",
+        ),
+        description: this.escapeTelegramHtml(
+          invoice.description || "не указано",
+        ),
+        error: this.escapeTelegramHtml(invoice.lastStatusSendError || "нет"),
+      },
+    );
+
+    if (
+      invoice.telegramStatusMessageId &&
+      invoice.telegramStatusChatId === chatId
+    ) {
+      await this.telegram.editChannelMessage(
+        chatId,
+        invoice.telegramStatusMessageId,
+        text,
+      );
+    } else {
+      const sent = await this.telegram.sendMessageToChannel(chatId, text);
+      await this.prisma.externalPaymentInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          telegramStatusChatId: chatId,
+          telegramStatusMessageId: sent.message_id,
+          telegramStatusValue: status,
+        },
+      });
+      return;
+    }
+
+    await this.prisma.externalPaymentInvoice.update({
+      where: { id: invoice.id },
+      data: { telegramStatusValue: status },
+    });
   }
 
   async renderPaymentManualReviewMessage(
@@ -444,6 +545,18 @@ export class NotificationService {
     );
   }
 
+  private getExternalPaymentPayerName(value: unknown) {
+    const callback = this.getManualPaymentReviewCallback(value);
+    return (
+      this.firstString(callback, ["payer_name", "declared_name"]) ||
+      this.firstString(this.asObject(callback?.payer), [
+        "declared_name",
+        "provider_name",
+        "name",
+      ])
+    );
+  }
+
   private hasManualPaymentReviewBankIdentity(
     provider: string | null,
     callback: Record<string, unknown> | null,
@@ -471,6 +584,10 @@ export class NotificationService {
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
+  }
+
+  private formatAmount(value: number) {
+    return Number(value || 0).toFixed(2);
   }
 
   /**

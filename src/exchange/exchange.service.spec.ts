@@ -40,6 +40,7 @@ describe("ExchangeService external payment status reconciliation", () => {
     };
     const notification = {
       paymentManualReviewRequired: jest.fn().mockResolvedValue(undefined),
+      externalPaymentChannelStatus: jest.fn().mockResolvedValue(undefined),
     };
     const service = new ExchangeService(
       prisma as never,
@@ -70,6 +71,56 @@ describe("ExchangeService external payment status reconciliation", () => {
       }),
     );
     expect(notification.paymentManualReviewRequired).toHaveBeenCalledTimes(1);
+  });
+
+  it("updates the existing manual-review message for a duplicate provider callback", async () => {
+    const payment = {
+      id: "payment-id",
+      externalId: "order-id",
+      paymentId: "provider-id",
+      providerPaymentId: "provider-id",
+      provider: "arbipay",
+      userId: "user-id",
+      exchangeId: "exchange-id",
+      statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+      callbackPayload: { payer: { declared_name: null } },
+      exchange: { id: "exchange-id" },
+    };
+    const duplicate = { ...payment };
+    const prisma = {
+      payment: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        update: jest.fn().mockResolvedValue(duplicate),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      externalPaymentInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const notification = {
+      paymentManualReviewRequired: jest.fn(),
+      updatePaymentManualReviewMessages: jest.fn().mockResolvedValue(undefined),
+      externalPaymentChannelStatus: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new ExchangeService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      notification as never,
+      { processReferralPayment: jest.fn() } as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.moveProviderPaymentToManualReview(payment, {
+        payer: { declared_name: null },
+      }),
+    ).resolves.toMatchObject({ duplicate: true });
+
+    expect(notification.paymentManualReviewRequired).not.toHaveBeenCalled();
+    expect(notification.updatePaymentManualReviewMessages).toHaveBeenCalledWith(
+      expect.objectContaining({ id: payment.id }),
+      "review",
+    );
   });
 
   it("marks a held provider payment as paid only after explicit confirmation", async () => {
@@ -104,6 +155,7 @@ describe("ExchangeService external payment status reconciliation", () => {
     const notification = {
       updatePaymentByStatus: jest.fn(),
       updatePaymentManualReviewMessages: jest.fn(),
+      externalPaymentChannelStatus: jest.fn().mockResolvedValue(undefined),
     };
     const service = new ExchangeService(
       prisma as never,
@@ -166,12 +218,16 @@ describe("ExchangeService external payment status reconciliation", () => {
         update: jest.fn().mockResolvedValue(updatedPayment),
       },
       exchange: { update: jest.fn() },
+      externalPaymentInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const service = new ExchangeService(
       prisma as never,
       {} as never,
       provider as never,
-      { updatePaymentManualReviewMessages: jest.fn() } as never,
+      {
+        updatePaymentManualReviewMessages: jest.fn(),
+        externalPaymentChannelStatus: jest.fn().mockResolvedValue(undefined),
+      } as never,
       { processReferralPayment: jest.fn() } as never,
       {} as never,
       {} as never,
@@ -354,6 +410,7 @@ describe("ExchangeService external payment status reconciliation", () => {
     };
     const notification = {
       updatePaymentByStatus: jest.fn().mockResolvedValue(undefined),
+      externalPaymentChannelStatus: jest.fn().mockResolvedValue(undefined),
     };
     const service = new ExchangeService(
       prisma as never,
@@ -410,11 +467,14 @@ describe("ExchangeService external payment status reconciliation", () => {
         }),
       },
     };
+    const notification = {
+      externalPaymentChannelStatus: jest.fn().mockResolvedValue(undefined),
+    };
     const service = new ExchangeService(
       prisma as never,
       {} as never,
       {} as never,
-      {} as never,
+      notification as never,
       {} as never,
       {} as never,
       {} as never,

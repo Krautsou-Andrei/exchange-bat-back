@@ -47,6 +47,28 @@ export class TelegramService {
     );
   }
 
+  async sendMessageToChannel(chatId: string, message: string) {
+    return this.withTelegramRetry(() =>
+      this.bot.telegram.sendMessage(
+        this.normalizeTelegramGroupChatId(chatId),
+        message,
+        { parse_mode: "HTML" },
+      ),
+    );
+  }
+
+  async editChannelMessage(chatId: string, messageId: number, message: string) {
+    return this.withTelegramRetry(() =>
+      this.bot.telegram.editMessageText(
+        this.normalizeTelegramGroupChatId(chatId),
+        messageId,
+        undefined,
+        message,
+        { parse_mode: "HTML" },
+      ),
+    );
+  }
+
   async sendDocumentUser(
     userId: string,
     file: { buffer: Buffer; filename: string },

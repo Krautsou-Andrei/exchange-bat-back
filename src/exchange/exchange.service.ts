@@ -789,8 +789,6 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
             STATUS_EXCHANGE.IN_PROGRESS,
             STATUS_EXCHANGE.WAIT_BANK,
             STATUS_EXCHANGE.HOLD,
-            STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
-            STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
           ],
         },
       },
@@ -824,6 +822,10 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       await this.notification.updatePaymentManualReviewMessages(
         { ...duplicate, exchange: payment.exchange },
         "review",
+      );
+      await this.syncExternalPaymentStatus(
+        duplicate.id,
+        duplicate.statusPayment,
       );
       this.startHeldPayerPolling();
       return {
@@ -870,6 +872,11 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
           });
         });
     }
+
+    await this.syncExternalPaymentStatus(
+      updatedPayment.id,
+      updatedPayment.statusPayment,
+    );
 
     this.startHeldPayerPolling();
 
@@ -1034,6 +1041,7 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       updatedPayment,
       "review",
     );
+    await this.syncExternalPaymentStatus(updatedPayment.id, nextStatus);
     return updatedPayment;
   }
 
@@ -2481,6 +2489,17 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       where: { id: invoice.id },
       data: { status: externalStatus },
     });
+
+    await this.notification
+      .externalPaymentChannelStatus(paymentId, status)
+      .catch((error) => {
+        console.error("[external-payments:telegram] status delivery failed", {
+          invoiceId: invoice.id,
+          paymentId,
+          status,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      });
 
     if (invoice.service.type !== "DIGISELLER") {
       return;

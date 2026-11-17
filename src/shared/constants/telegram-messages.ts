@@ -62,6 +62,69 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Внешний платёж: возврат запрошен администратором после KYC",
     text: "По платежу <code>{{paymentId}}</code> запрошен возврат. Итоговый статус будет обновлён после callback.",
   },
+  EXTERNAL_PAYMENT_CHANNEL_STATUS: {
+    label: "Внешний платёж: статус для Telegram-канала API-сервиса",
+    text: `<b>Статус внешнего платежа: {{status}}</b>
+
+Сервис: <b>{{serviceTitle}}</b>
+Партнёр: <b>{{partnerTitle}}</b>
+Внешний ID: <code>{{externalId}}</code>
+ID платежа EX88: <code>{{paymentId}}</code>
+ID платежа провайдера: <code>{{providerPaymentId}}</code>
+Провайдер: <b>{{provider}}</b>
+Оплата: <b>{{paymentAmount}} {{paymentCurrency}}</b>
+Отдаёт: <b>{{fromAmount}} {{fromCurrency}}</b>
+Получает: <b>{{toAmount}} {{toCurrency}}</b>
+Курс: <b>{{rate}}</b>
+ФИО плательщика: <b>{{declaredName}}</b>
+Описание: {{description}}
+Ошибка: {{error}}`,
+    textEn: `<b>External payment status: {{status}}</b>
+
+Service: <b>{{serviceTitle}}</b>
+Partner: <b>{{partnerTitle}}</b>
+External ID: <code>{{externalId}}</code>
+EX88 payment ID: <code>{{paymentId}}</code>
+Provider payment ID: <code>{{providerPaymentId}}</code>
+Provider: <b>{{provider}}</b>
+Payment: <b>{{paymentAmount}} {{paymentCurrency}}</b>
+Sends: <b>{{fromAmount}} {{fromCurrency}}</b>
+Receives: <b>{{toAmount}} {{toCurrency}}</b>
+Rate: <b>{{rate}}</b>
+Payer name: <b>{{declaredName}}</b>
+Description: {{description}}
+Error: {{error}}`,
+    textTh: `<b>สถานะการชำระเงินภายนอก: {{status}}</b>
+
+บริการ: <b>{{serviceTitle}}</b>
+พาร์ทเนอร์: <b>{{partnerTitle}}</b>
+รหัสภายนอก: <code>{{externalId}}</code>
+รหัสชำระเงิน EX88: <code>{{paymentId}}</code>
+รหัสชำระเงินผู้ให้บริการ: <code>{{providerPaymentId}}</code>
+ผู้ให้บริการ: <b>{{provider}}</b>
+ชำระเงิน: <b>{{paymentAmount}} {{paymentCurrency}}</b>
+จ่าย: <b>{{fromAmount}} {{fromCurrency}}</b>
+ได้รับ: <b>{{toAmount}} {{toCurrency}}</b>
+อัตรา: <b>{{rate}}</b>
+ชื่อผู้ชำระ: <b>{{declaredName}}</b>
+คำอธิบาย: {{description}}
+ข้อผิดพลาด: {{error}}`,
+    textZh: `<b>外部支付状态：{{status}}</b>
+
+服务：<b>{{serviceTitle}}</b>
+合作伙伴：<b>{{partnerTitle}}</b>
+外部 ID：<code>{{externalId}}</code>
+EX88 支付 ID：<code>{{paymentId}}</code>
+支付服务商 ID：<code>{{providerPaymentId}}</code>
+服务商：<b>{{provider}}</b>
+支付金额：<b>{{paymentAmount}} {{paymentCurrency}}</b>
+支付：<b>{{fromAmount}} {{fromCurrency}}</b>
+收款：<b>{{toAmount}} {{toCurrency}}</b>
+汇率：<b>{{rate}}</b>
+付款人姓名：<b>{{declaredName}}</b>
+说明：{{description}}
+错误：{{error}}`,
+  },
   OFFLINE_CASH_ADMIN_WELCOME: {
     label: "Офлайн-касса: приветствие администратора",
     text: "<b>Управление офлайн-кассами</b>\nВыберите действие в меню.",
