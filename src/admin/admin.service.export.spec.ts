@@ -37,12 +37,10 @@ describe("AdminService.exportUsers", () => {
       undefined as never,
     );
 
-    const result = await service.getAllUsers(
-      1,
-      1,
-      undefined,
-      { field: "balanceUSDT", order: "DESC" },
-    );
+    const result = await service.getAllUsers(1, 1, undefined, {
+      field: "balanceUSDT",
+      order: "DESC",
+    });
 
     expect(result.total).toBe(2);
     expect(result.data).toEqual([
@@ -93,7 +91,10 @@ describe("AdminService.exportUsers", () => {
       }),
     );
     expect(rows).toEqual([
-      expect.objectContaining({ id: "exchange-1", statusExchange: "OK" }),
+      expect.objectContaining({
+        id: "exchange-1",
+        statusExchange: "Завершено",
+      }),
     ]);
   });
 

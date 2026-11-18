@@ -1,4 +1,4 @@
-import { STATUS_EXCHANGE } from "@prisma/client";
+import { EXTERNAL_PAYMENT_STATUS, STATUS_EXCHANGE } from "@prisma/client";
 
 type StatusLanguage = "ru" | "en" | "th" | "zh";
 
@@ -86,5 +86,52 @@ const STATUS_LABELS: Record<STATUS_EXCHANGE, Record<StatusLanguage, string>> = {
 export function getStatusLabel(status: unknown, language: StatusLanguage) {
   return typeof status === "string" && status in STATUS_LABELS
     ? STATUS_LABELS[status as STATUS_EXCHANGE][language]
+    : status;
+}
+
+const EXTERNAL_PAYMENT_STATUS_LABELS: Record<
+  EXTERNAL_PAYMENT_STATUS,
+  Record<StatusLanguage, string>
+> = {
+  [EXTERNAL_PAYMENT_STATUS.WAIT]: {
+    ru: "Ожидает обработки",
+    en: "Waiting for processing",
+    th: "รอดำเนินการ",
+    zh: "等待处理",
+  },
+  [EXTERNAL_PAYMENT_STATUS.PAID]: {
+    ru: "Оплачен",
+    en: "Paid",
+    th: "ชำระแล้ว",
+    zh: "已支付",
+  },
+  [EXTERNAL_PAYMENT_STATUS.CANCELED]: {
+    ru: "Отменён",
+    en: "Canceled",
+    th: "ยกเลิกแล้ว",
+    zh: "已取消",
+  },
+  [EXTERNAL_PAYMENT_STATUS.REFUNDED]: {
+    ru: "Возвращён",
+    en: "Refunded",
+    th: "คืนเงินแล้ว",
+    zh: "已退款",
+  },
+  [EXTERNAL_PAYMENT_STATUS.ERROR]: {
+    ru: "Ошибка",
+    en: "Error",
+    th: "ข้อผิดพลาด",
+    zh: "错误",
+  },
+};
+
+export function getExternalPaymentStatusLabel(
+  status: unknown,
+  language: StatusLanguage,
+) {
+  return typeof status === "string" && status in EXTERNAL_PAYMENT_STATUS_LABELS
+    ? EXTERNAL_PAYMENT_STATUS_LABELS[status as EXTERNAL_PAYMENT_STATUS][
+        language
+      ]
     : status;
 }

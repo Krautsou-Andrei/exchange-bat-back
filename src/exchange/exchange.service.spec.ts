@@ -89,7 +89,10 @@ describe("ExchangeService external payment status reconciliation", () => {
     const duplicate = { ...payment };
     const prisma = {
       payment: {
-        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        updateMany: jest
+          .fn()
+          .mockResolvedValueOnce({ count: 0 })
+          .mockResolvedValueOnce({ count: 0 }),
         update: jest.fn().mockResolvedValue(duplicate),
         findMany: jest.fn().mockResolvedValue([]),
       },
@@ -120,6 +123,131 @@ describe("ExchangeService external payment status reconciliation", () => {
     expect(notification.updatePaymentManualReviewMessages).toHaveBeenCalledWith(
       expect.objectContaining({ id: payment.id }),
       "review",
+    );
+  });
+
+  it("promotes a no-payer payment when a later callback includes payer data", async () => {
+    const payment = {
+      id: "payment-id",
+      externalId: "order-id",
+      paymentId: "provider-id",
+      providerPaymentId: "provider-id",
+      provider: "arbipay",
+      userId: "user-id",
+      exchangeId: "exchange-id",
+      statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+      callbackPayload: { payer: { declared_name: null } },
+      exchange: { id: "exchange-id" },
+    };
+    const duplicate = {
+      ...payment,
+      statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+      callbackPayload: {
+        ...payment.callbackPayload,
+        latestCallback: { payer: { declared_name: "Ivan Petrov" } },
+      },
+    };
+    const prisma = {
+      payment: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        update: jest.fn().mockResolvedValue(duplicate),
+      },
+      exchange: { update: jest.fn().mockResolvedValue(duplicate.exchange) },
+      externalPaymentInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const notification = {
+      updatePaymentManualReviewMessages: jest.fn().mockResolvedValue(undefined),
+      externalPaymentChannelStatus: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new ExchangeService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      notification as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.moveProviderPaymentToManualReview(payment, {
+        payer: { declared_name: "Ivan Petrov" },
+      }),
+    ).resolves.toMatchObject({
+      duplicate: true,
+      status: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+    });
+
+    expect(prisma.payment.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+        }),
+      }),
+    );
+    expect(prisma.exchange.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          statusExchange: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+        },
+      }),
+    );
+  });
+
+  it("does not lose payer data when an older callback arrives later", async () => {
+    const payment = {
+      id: "payment-id",
+      externalId: "order-id",
+      paymentId: "provider-id",
+      providerPaymentId: "provider-id",
+      provider: "arbipay",
+      userId: "user-id",
+      exchangeId: "exchange-id",
+      statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+      callbackPayload: {
+        latestCallback: { payer: { declared_name: "Ivan Petrov" } },
+      },
+      exchange: { id: "exchange-id" },
+    };
+    const duplicate = { ...payment };
+    const prisma = {
+      payment: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        update: jest.fn().mockResolvedValue(duplicate),
+      },
+      externalPaymentInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const notification = {
+      updatePaymentManualReviewMessages: jest.fn().mockResolvedValue(undefined),
+      externalPaymentChannelStatus: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new ExchangeService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      notification as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.moveProviderPaymentToManualReview(payment, {
+        payer: { declared_name: null },
+      }),
+    ).resolves.toMatchObject({
+      duplicate: true,
+      status: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+    });
+
+    expect(prisma.payment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          callbackPayload: expect.objectContaining({
+            previousCallback: { payer: { declared_name: "Ivan Petrov" } },
+          }),
+        }),
+      }),
     );
   });
 

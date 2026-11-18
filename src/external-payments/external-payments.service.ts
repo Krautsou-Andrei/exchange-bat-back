@@ -16,6 +16,7 @@ import {
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { Request, Response } from "express";
 import * as XLSX from "xlsx";
+import { getExternalPaymentStatusLabel } from "src/shared/constants/status-labels";
 import { Markup, Telegraf } from "telegraf";
 
 import { ExchangeService } from "src/exchange/exchange.service";
@@ -2320,7 +2321,7 @@ export class ExternalPaymentsService {
       providerStatus: invoice.providerStatus || "",
       amount: this.formatAmount(invoice.amount),
       currency: invoice.currency,
-      status: invoice.status,
+      status: getExternalPaymentStatusLabel(invoice.status, "ru"),
       description: invoice.description || "",
       paymentUrl: invoice.paymentUrl || "",
       qrUrl: invoice.qrUrl || "",

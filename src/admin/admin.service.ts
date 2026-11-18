@@ -48,6 +48,7 @@ import { DEFAULT_TELEGRAM_MESSAGE_TEMPLATES } from "src/shared/constants/telegra
 import { NotificationService } from "src/notification/notification.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { CURRENCIES } from "src/shared/constants/currencies";
+import { getStatusLabel } from "src/shared/constants/status-labels";
 import * as XLSX from "xlsx";
 
 type ReferralDefaultTarget = "refLevel1" | "refLevel2" | "refTransaction";
@@ -717,10 +718,12 @@ export class AdminService {
       toCurrency: exchange.toCurrency,
       toAmount: exchange.toAmount,
       rate: exchange.rate,
-      statusExchange: exchange.statusExchange,
-      statusPayment: exchange.payment?.statusPayment ?? null,
+      statusExchange: getStatusLabel(exchange.statusExchange, "ru"),
+      statusPayment: exchange.payment?.statusPayment
+        ? getStatusLabel(exchange.payment.statusPayment, "ru")
+        : null,
       statusPayout: exchange.payouts
-        .map((payout) => payout.statusPayout)
+        .map((payout) => getStatusLabel(payout.statusPayout, "ru"))
         .join(", "),
       referralAccrual: earnedByExchange.get(exchange.id)?.amount ?? 0,
       referralCurrency:
@@ -874,10 +877,12 @@ export class AdminService {
       toCurrency: exchange.toCurrency,
       toAmount: exchange.toAmount,
       rate: exchange.rate,
-      statusExchange: exchange.statusExchange,
-      statusPayment: exchange.payment?.statusPayment ?? null,
+      statusExchange: getStatusLabel(exchange.statusExchange, "ru"),
+      statusPayment: exchange.payment?.statusPayment
+        ? getStatusLabel(exchange.payment.statusPayment, "ru")
+        : null,
       statusPayout: exchange.payouts
-        .map((payout) => payout.statusPayout)
+        .map((payout) => getStatusLabel(payout.statusPayout, "ru"))
         .join(", "),
       paymentMethod: exchange.payment?.paymentMethod ?? null,
       phone: exchange.phone,

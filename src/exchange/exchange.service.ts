@@ -748,18 +748,24 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
     callbackPayload: unknown,
   ) {
     const payload = this.getObjectFromUnknown(callbackPayload);
-    const callback =
-      this.getObjectFromUnknown(payload?.latestCallback) ||
-      this.getObjectFromUnknown(payload?.callback) ||
-      payload;
+    const callbacks = [
+      this.getObjectFromUnknown(payload?.latestCallback),
+      this.getObjectFromUnknown(payload?.previousCallback),
+      this.getObjectFromUnknown(payload?.callback),
+      payload,
+    ].filter((value): value is Record<string, unknown> => Boolean(value));
     if (provider === PAYMENT_PROVIDERS.RUB_ARBIPAY) {
-      return Boolean(
-        this.firstString(this.getObject(callback || {}, "payer") || {}, [
-          "declared_name",
-        ]),
+      return callbacks.some((callback) =>
+        Boolean(
+          this.firstString(this.getObject(callback, "payer") || {}, [
+            "declared_name",
+          ]),
+        ),
       );
     }
-    return Boolean(this.firstString(callback || {}, ["payer_name"]));
+    return callbacks.some((callback) =>
+      Boolean(this.firstString(callback, ["payer_name"])),
+    );
   }
 
   private getObjectFromUnknown(value: unknown) {
@@ -777,27 +783,46 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       providerPaymentId: string | null;
       statusPayment: STATUS_EXCHANGE;
       exchange: any;
+      provider?: string | null;
+      callbackPayload?: unknown;
     },
     callbackPayload: PaymentCallbackBody | Record<string, unknown>,
     providerPaymentId?: string,
   ) {
+    // Providers can first confirm the payment and deliver the payer name in a
+    // later callback. Preserve all received payloads so an older retry cannot
+    // move the payment back to the "no payer data" state.
+    const mergedCallbackPayload = this.mergeManualCallbackPayload(
+      payment.callbackPayload,
+      callbackPayload,
+    );
+    const nextStatus = this.getProviderManualReviewStatus(
+      payment.provider,
+      mergedCallbackPayload,
+    );
+    const allowedCurrentStatuses =
+      nextStatus === STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA
+        ? [
+            STATUS_EXCHANGE.IN_PROGRESS,
+            STATUS_EXCHANGE.WAIT_BANK,
+            STATUS_EXCHANGE.HOLD,
+            STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+          ]
+        : [
+            STATUS_EXCHANGE.IN_PROGRESS,
+            STATUS_EXCHANGE.WAIT_BANK,
+            STATUS_EXCHANGE.HOLD,
+          ];
     const update = await this.prisma.payment.updateMany({
       where: {
         id: payment.id,
         statusPayment: {
-          in: [
-            STATUS_EXCHANGE.IN_PROGRESS,
-            STATUS_EXCHANGE.WAIT_BANK,
-            STATUS_EXCHANGE.HOLD,
-          ],
+          in: allowedCurrentStatuses,
         },
       },
       data: {
-        statusPayment: this.getProviderManualReviewStatus(
-          (payment as { provider?: string | null }).provider,
-          callbackPayload,
-        ),
-        callbackPayload: this.toJsonInput(callbackPayload),
+        statusPayment: nextStatus,
+        callbackPayload: this.toJsonInput(mergedCallbackPayload),
         ...(providerPaymentId
           ? { paymentId: providerPaymentId, providerPaymentId }
           : {}),
@@ -805,20 +830,59 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (update.count === 0) {
-      const duplicate = await this.prisma.payment.update({
-        where: { id: payment.id },
-        data: {
-          callbackPayload: this.toJsonInput(
-            this.mergeManualCallbackPayload(
-              (payment as { callbackPayload?: unknown }).callbackPayload,
-              callbackPayload,
-            ),
-          ),
-          ...(providerPaymentId
-            ? { paymentId: providerPaymentId, providerPaymentId }
-            : {}),
-        },
-      });
+      const duplicateStatus =
+        payment.statusPayment ===
+          STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA &&
+        nextStatus === STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA
+          ? nextStatus
+          : payment.statusPayment;
+      const duplicateData = {
+        callbackPayload: this.toJsonInput(mergedCallbackPayload),
+        ...(providerPaymentId
+          ? { paymentId: providerPaymentId, providerPaymentId }
+          : {}),
+      };
+      let duplicate;
+      if (
+        duplicateStatus === STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA &&
+        payment.statusPayment === STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA
+      ) {
+        const promotion = await this.prisma.payment.updateMany({
+          where: {
+            id: payment.id,
+            statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+          },
+          data: {
+            ...duplicateData,
+            statusPayment: duplicateStatus,
+          },
+        });
+        duplicate = promotion.count
+          ? await this.prisma.payment.findUniqueOrThrow({
+              where: { id: payment.id },
+            })
+          : await this.prisma.payment.update({
+              where: { id: payment.id },
+              data: duplicateData,
+            });
+      } else {
+        duplicate = await this.prisma.payment.update({
+          where: { id: payment.id },
+          data: duplicateData,
+        });
+      }
+      if (
+        duplicate.statusPayment ===
+          STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA &&
+        payment.statusPayment ===
+          STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA &&
+        payment.exchange
+      ) {
+        await this.prisma.exchange.update({
+          where: { id: payment.exchange.id },
+          data: { statusExchange: duplicateStatus },
+        });
+      }
       await this.notification.updatePaymentManualReviewMessages(
         { ...duplicate, exchange: payment.exchange },
         "review",
@@ -858,19 +922,31 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       },
     );
     if (!externalInvoice?.partnerId) {
-      await this.notification
-        .paymentManualReviewRequired({
-          ...updatedPayment,
-          exchange: updatedExchange || updatedPayment.exchange,
-        })
-        .catch((error) => {
-          // A provider callback must be acknowledged even when Telegram is
-          // temporarily unavailable; the payment remains visible for review.
-          console.error("[payment-manual-review] notification failed", {
-            paymentId: updatedPayment.id,
-            message: error instanceof Error ? error.message : String(error),
+      const paymentForNotification = {
+        ...updatedPayment,
+        exchange: updatedExchange || updatedPayment.exchange,
+      };
+      if (
+        payment.statusPayment === STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA
+      ) {
+        await this.notification.updatePaymentManualReviewMessages(
+          paymentForNotification,
+          "review",
+        );
+      } else {
+        await this.notification
+          .paymentManualReviewRequired({
+            ...paymentForNotification,
+          })
+          .catch((error) => {
+            // A provider callback must be acknowledged even when Telegram is
+            // temporarily unavailable; the payment remains visible for review.
+            console.error("[payment-manual-review] notification failed", {
+              paymentId: updatedPayment.id,
+              message: error instanceof Error ? error.message : String(error),
+            });
           });
-        });
+      }
     }
 
     await this.syncExternalPaymentStatus(
@@ -897,9 +973,14 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       previous && typeof previous === "object" && !Array.isArray(previous)
         ? (previous as Record<string, unknown>)
         : {};
+    const previousCallback = this.getObjectFromUnknown(
+      previousObject.latestCallback,
+    );
+    const incomingCallback = this.getObjectFromUnknown(callback);
     return {
       ...previousObject,
       latestCallback: callback,
+      ...(previousCallback && incomingCallback ? { previousCallback } : {}),
     };
   }
 

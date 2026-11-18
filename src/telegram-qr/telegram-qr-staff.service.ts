@@ -4,6 +4,7 @@ import { Telegraf, Context } from "telegraf";
 import * as XLSX from "xlsx";
 import { PrismaService } from "src/prisma/prisma.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
+import { getStatusLabel } from "src/shared/constants/status-labels";
 import {
   QrStaffAccess,
   QrStaffPayload,
@@ -286,7 +287,7 @@ export class TelegramQrStaffService {
       Валюта: exchange.toCurrency,
       Продавец:
         exchange.qrBotStaff?.username || exchange.qrBotStaff?.telegramId || "",
-      Статус: exchange.statusExchange,
+      Статус: getStatusLabel(exchange.statusExchange, "ru"),
     };
   }
 
