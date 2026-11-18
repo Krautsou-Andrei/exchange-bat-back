@@ -1006,6 +1006,9 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
         "Payment awaiting manual review was not found",
       );
     }
+    if (payment.statusPayment === STATUS_EXCHANGE.OK) {
+      return payment;
+    }
     const allowedStatuses: STATUS_EXCHANGE[] = [
       STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
       ...(options.allowMissingPayerIdentity
@@ -1100,6 +1103,7 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       payment.provider,
       callbackPayload,
     );
+    const statusChanged = nextStatus !== payment.statusPayment;
     const updatedPayment = await this.prisma.payment.update({
       where: { id: payment.id },
       data: {
@@ -1120,18 +1124,20 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       },
       include: { exchange: true },
     });
-    if (updatedPayment.exchange) {
+    if (statusChanged && updatedPayment.exchange) {
       await this.prisma.exchange.update({
         where: { id: updatedPayment.exchange.id },
         data: { statusExchange: nextStatus },
       });
       updatedPayment.exchange.statusExchange = nextStatus;
     }
-    await this.notification.updatePaymentManualReviewMessages(
-      updatedPayment,
-      "review",
-    );
-    await this.syncExternalPaymentStatus(updatedPayment.id, nextStatus);
+    if (statusChanged) {
+      await this.notification.updatePaymentManualReviewMessages(
+        updatedPayment,
+        "review",
+      );
+      await this.syncExternalPaymentStatus(updatedPayment.id, nextStatus);
+    }
     return updatedPayment;
   }
 

@@ -384,6 +384,31 @@ describe("ExchangeService external payment status reconciliation", () => {
     );
   });
 
+  it("treats repeated manual confirmation as an already completed payment", async () => {
+    const payment = {
+      id: "payment-id",
+      provider: "arbipay",
+      statusPayment: STATUS_EXCHANGE.OK,
+      exchange: { id: "exchange-id" },
+    };
+    const prisma = {
+      payment: { findUnique: jest.fn().mockResolvedValue(payment) },
+    };
+    const service = new ExchangeService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.confirmManualProviderPayment(payment.id),
+    ).resolves.toBe(payment);
+  });
+
   it("moves an ArbiPay payment to payer-data-received after bank data arrives", async () => {
     const payment = {
       id: "payment-id",

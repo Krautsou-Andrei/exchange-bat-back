@@ -470,6 +470,12 @@ export class NotificationService {
             },
           )
           .catch((error) => {
+            if (
+              error instanceof Error &&
+              error.message.includes("message is not modified")
+            ) {
+              return;
+            }
             console.error("[payment-manual-review] message update failed", {
               paymentId: payment.id,
               chatId: target.chatId,
