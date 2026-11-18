@@ -5,7 +5,7 @@ jest.mock("uuid", () => ({ v4: () => "test-uuid" }));
 import { ExchangeService } from "./exchange.service";
 
 describe("ExchangeService external payment status reconciliation", () => {
-  it("holds an ArbiPay PAID callback until payer identity is confirmed", async () => {
+  it("recognizes ArbiPay provider_name as received payer identity", async () => {
     const payment = {
       id: "payment-id",
       externalId: "order-id",
@@ -19,7 +19,7 @@ describe("ExchangeService external payment status reconciliation", () => {
     };
     const updatedPayment = {
       ...payment,
-      statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+      statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
       callbackPayload: { payment_status: "SUCCESS" },
       exchange: payment.exchange,
     };
@@ -33,7 +33,7 @@ describe("ExchangeService external payment status reconciliation", () => {
       exchange: {
         update: jest.fn().mockResolvedValue({
           ...payment.exchange,
-          statusExchange: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+          statusExchange: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
         }),
       },
       externalPaymentInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -60,17 +60,89 @@ describe("ExchangeService external payment status reconciliation", () => {
       }),
     ).resolves.toMatchObject({
       manualReview: true,
-      status: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+      status: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
     });
 
     expect(prisma.payment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+          statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
         }),
       }),
     );
     expect(notification.paymentManualReviewRequired).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks payer data immediately after payment receipt and then every 30 seconds", async () => {
+    jest.useFakeTimers();
+    const payment = {
+      id: "payment-id",
+      externalId: "order-id",
+      paymentId: "provider-id",
+      providerPaymentId: "provider-id",
+      provider: "arbipay",
+      userId: "user-id",
+      exchangeId: "exchange-id",
+      statusPayment: STATUS_EXCHANGE.WAIT_BANK,
+      exchange: { id: "exchange-id" },
+    };
+    const updatedPayment = {
+      ...payment,
+      statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+      callbackPayload: { payment_status: "SUCCESS" },
+      exchange: payment.exchange,
+    };
+    const prisma = {
+      payment: {
+        findFirst: jest.fn().mockResolvedValue(payment),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: payment.id,
+            provider: payment.provider,
+            callbackPayload: updatedPayment.callbackPayload,
+          },
+        ]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(updatedPayment),
+      },
+      exchange: {
+        update: jest.fn().mockResolvedValue({
+          ...payment.exchange,
+          statusExchange: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+        }),
+      },
+      externalPaymentInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const service = new ExchangeService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {
+        paymentManualReviewRequired: jest.fn().mockResolvedValue(undefined),
+        externalPaymentChannelStatus: jest.fn().mockResolvedValue(undefined),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const refresh = jest
+      .spyOn(service, "refreshManualProviderPaymentDetails")
+      .mockResolvedValue(updatedPayment as never);
+
+    try {
+      await service.handlePaymentCallback({
+        metadata: { order_id: "order-id" },
+        payment_status: "SUCCESS",
+      });
+      await jest.advanceTimersByTimeAsync(1);
+      expect(refresh).toHaveBeenCalledWith(payment.id);
+
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(refresh).toHaveBeenCalledTimes(2);
+    } finally {
+      (service as any).stopHeldPayerPolling();
+      jest.useRealTimers();
+    }
   });
 
   it("updates the existing manual-review message for a duplicate provider callback", async () => {

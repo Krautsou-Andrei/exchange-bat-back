@@ -1493,10 +1493,18 @@ export class TelegramUpdate implements OnModuleInit {
   ) {
     if (provider === "arbipay") {
       return Boolean(
-        this.firstString(this.asObject(callback?.payer), ["declared_name"]),
+        this.firstString(callback, ["payer_name", "declared_name"]) ||
+          this.firstString(this.asObject(callback?.payer), [
+            "declared_name",
+            "provider_name",
+            "name",
+          ]),
       );
     }
-    return Boolean(this.firstString(callback, ["payer_name"]));
+    return Boolean(
+      this.firstString(callback, ["payer_name"]) ||
+        this.firstString(this.asObject(callback?.payer), ["name"]),
+    );
   }
 
   private firstString(value: Record<string, unknown> | null, keys: string[]) {

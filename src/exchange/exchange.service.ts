@@ -94,7 +94,10 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   async onModuleInit() {
-    await this.ensureHeldPayerPolling().catch((error) => {
+    await (async () => {
+      await this.ensureHeldPayerPolling();
+      await this.pollHeldPayerDetails();
+    })().catch((error) => {
       console.error("[payment-manual-review] initial bank check failed", {
         message: error instanceof Error ? error.message : String(error),
       });
@@ -757,14 +760,20 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
     if (provider === PAYMENT_PROVIDERS.RUB_ARBIPAY) {
       return callbacks.some((callback) =>
         Boolean(
-          this.firstString(this.getObject(callback, "payer") || {}, [
-            "declared_name",
-          ]),
+          this.firstString(callback, ["payer_name", "declared_name"]) ||
+            this.firstString(this.getObject(callback, "payer") || {}, [
+              "declared_name",
+              "provider_name",
+              "name",
+            ]),
         ),
       );
     }
     return callbacks.some((callback) =>
-      Boolean(this.firstString(callback, ["payer_name"])),
+      Boolean(
+        this.firstString(callback, ["payer_name"]) ||
+          this.firstString(this.getObject(callback, "payer") || {}, ["name"]),
+      ),
     );
   }
 
@@ -1138,7 +1147,10 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
   }
 
   private startHeldPayerPolling() {
-    void this.ensureHeldPayerPolling().catch((error) => {
+    void (async () => {
+      await this.ensureHeldPayerPolling();
+      await this.pollHeldPayerDetails();
+    })().catch((error) => {
       console.error("[payment-manual-review] bank check start failed", {
         message: error instanceof Error ? error.message : String(error),
       });
@@ -1168,19 +1180,12 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
         select: { id: true, provider: true, callbackPayload: true },
         orderBy: { updatedAt: "asc" },
       });
-      const pending = payments.filter(
-        (payment) =>
-          !this.hasManualProviderPayerIdentity(
-            payment.provider,
-            payment.callbackPayload,
-          ),
-      );
-      if (!pending.length) {
+      if (!payments.length) {
         this.stopHeldPayerPolling();
         return;
       }
 
-      for (const payment of pending) {
+      for (const payment of payments) {
         await this.refreshManualProviderPaymentDetails(payment.id).catch(
           (error) => {
             console.error(
@@ -1212,13 +1217,7 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       },
       select: { provider: true, callbackPayload: true },
     });
-    return payments.some(
-      (payment) =>
-        !this.hasManualProviderPayerIdentity(
-          payment.provider,
-          payment.callbackPayload,
-        ),
-    );
+    return payments.length > 0;
   }
 
   async requestDoverkaPayRefund(paymentId: string) {

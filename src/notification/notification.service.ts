@@ -291,10 +291,11 @@ export class NotificationService {
     });
     const callback = this.getManualPaymentReviewCallback(
       payment.callbackPayload,
+      payment.provider,
     );
     const hasBankIdentity = this.hasManualPaymentReviewBankIdentity(
       payment.provider,
-      callback,
+      payment.callbackPayload,
     );
     const expectedPayerName =
       [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
@@ -334,12 +335,9 @@ export class NotificationService {
     payment: Pick<Payment, "id" | "provider" | "callbackPayload">,
     target: "creator" | "admin" = "creator",
   ) {
-    const callback = this.getManualPaymentReviewCallback(
-      payment.callbackPayload,
-    );
     const hasBankIdentity = this.hasManualPaymentReviewBankIdentity(
       payment.provider,
-      callback,
+      payment.callbackPayload,
     );
     if (!hasBankIdentity) {
       return [];
@@ -536,12 +534,29 @@ export class NotificationService {
       : null;
   }
 
-  private getManualPaymentReviewCallback(value: unknown) {
+  private getManualPaymentReviewCallbacks(value: unknown) {
     const payload = this.asObject(value);
+    return [
+      this.asObject(payload?.latestCallback),
+      this.asObject(payload?.previousCallback),
+      this.asObject(payload?.callback),
+      payload,
+    ].filter((callback): callback is Record<string, unknown> =>
+      Boolean(callback),
+    );
+  }
+
+  private getManualPaymentReviewCallback(
+    value: unknown,
+    provider?: string | null,
+  ) {
+    const callbacks = this.getManualPaymentReviewCallbacks(value);
     return (
-      this.asObject(payload?.latestCallback) ||
-      this.asObject(payload?.callback) ||
-      payload
+      callbacks.find((callback) =>
+        this.hasManualPaymentReviewBankIdentity(provider || null, callback),
+      ) ||
+      callbacks[0] ||
+      null
     );
   }
 
@@ -559,14 +574,24 @@ export class NotificationService {
 
   private hasManualPaymentReviewBankIdentity(
     provider: string | null,
-    callback: Record<string, unknown> | null,
+    payload: unknown,
   ) {
-    if (provider === "arbipay") {
+    return this.getManualPaymentReviewCallbacks(payload).some((callback) => {
+      if (provider === "arbipay") {
+        return Boolean(
+          this.firstString(callback, ["payer_name", "declared_name"]) ||
+            this.firstString(this.asObject(callback.payer), [
+              "declared_name",
+              "provider_name",
+              "name",
+            ]),
+        );
+      }
       return Boolean(
-        this.firstString(this.asObject(callback?.payer), ["declared_name"]),
+        this.firstString(callback, ["payer_name"]) ||
+          this.firstString(this.asObject(callback.payer), ["name"]),
       );
-    }
-    return Boolean(this.firstString(callback, ["payer_name"]));
+    });
   }
 
   private firstString(object: Record<string, unknown> | null, paths: string[]) {
