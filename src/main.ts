@@ -8,7 +8,7 @@ import { JwtService } from "@nestjs/jwt";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 import cors = require("cors");
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import { session, Telegraf } from "telegraf";
 import { AppModule } from "./app.module";
 import { AuthGuard } from "./auth/guards/auth.guard";
@@ -40,6 +40,9 @@ function getAllowedCorsOrigins() {
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { rawBody: true });
   app.setGlobalPrefix("api");
+  app.getHttpAdapter().get("/", (_request: Request, response: Response) => {
+    response.status(200).json({ status: "ok" });
+  });
   const allowedCorsOrigins = getAllowedCorsOrigins();
   app.use(
     cors((request, callback) => {
