@@ -172,6 +172,19 @@ export class PartnerPaymentDataDto {
   @ApiPropertyOptional({ example: "Иван Петров" })
   declared_name!: string | null;
 
+  @ApiPropertyOptional({
+    example: "100.00",
+    description:
+      "Сумма, которую вернул платёжный провайдер после оплаты; необязательна.",
+  })
+  response_amount!: number | null;
+
+  @ApiPropertyOptional({
+    example: "USDT",
+    description: "Валюта суммы из ответа платёжного провайдера; необязательна.",
+  })
+  response_currency!: string | null;
+
   @ApiProperty({ example: "provider-payment-id" })
   providerPaymentId!: string;
 

@@ -468,11 +468,104 @@ describe("ExchangeService external payment status reconciliation", () => {
     expect(prisma.payment.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
+          payerName: "Updated payer name",
           callbackPayload: expect.objectContaining({
             latestCallback: { payer: { declared_name: "Updated payer name" } },
           }),
         }),
       }),
+    );
+  });
+
+  it("reads ArbiPay declared_name from the provider response", async () => {
+    const service = new ExchangeService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    expect(
+      service.hasManualProviderPayerIdentity("arbipay", {
+        payment_status: "SUCCESS",
+        payer: { declared_name: "Иван Петров", provider_name: null },
+      }),
+    ).toBe(true);
+  });
+
+  it("stores DoverkaPay payer and response amount/currency after polling", async () => {
+    const payment = {
+      id: "payment-id",
+      externalId: "order-id",
+      provider: "doverkapay",
+      userId: "user-id",
+      exchangeId: "exchange-id",
+      statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_NO_PAYER_DATA,
+      callbackPayload: { payer_name: null },
+      exchange: { id: "exchange-id" },
+    };
+    const updatedPayment = {
+      ...payment,
+      statusPayment: STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA,
+      payerName: "Иван Петров",
+      responseAmount: 125.5,
+      responseCurrency: "USDT",
+      callbackPayload: {
+        latestCallback: {
+          payer_name: "Иван Петров",
+          amount_to: "125.50",
+          currency_symbol: "USDT",
+        },
+      },
+    };
+    const provider = {
+      getDoverkaPayPaymentStatus: jest.fn().mockResolvedValue({
+        raw: {
+          payer_name: "Иван Петров",
+          amount_to: "125.50",
+          currency_symbol: "USDT",
+        },
+      }),
+    };
+    const prisma = {
+      payment: {
+        findUnique: jest.fn().mockResolvedValue(payment),
+        update: jest.fn().mockResolvedValue(updatedPayment),
+      },
+      exchange: { update: jest.fn().mockResolvedValue(payment.exchange) },
+      externalPaymentInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const notification = {
+      updatePaymentManualReviewMessages: jest.fn().mockResolvedValue(undefined),
+      externalPaymentChannelStatus: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new ExchangeService(
+      prisma as never,
+      {} as never,
+      provider as never,
+      notification as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await service.refreshManualProviderPaymentDetails(payment.id);
+
+    expect(prisma.payment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          payerName: "Иван Петров",
+          responseAmount: 125.5,
+          responseCurrency: "USDT",
+        }),
+      }),
+    );
+    expect(notification.updatePaymentManualReviewMessages).toHaveBeenCalledWith(
+      updatedPayment,
+      "review",
     );
   });
 

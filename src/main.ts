@@ -16,6 +16,7 @@ import { RolesGuard } from "./auth/guards/roles.guard";
 import { AllExceptionsFilter } from "./shared/filters/allExceptionFilter";
 import { UserService } from "./user/user.service";
 import { AdminService } from "./admin/admin.service";
+import { TelegramErrorLogService } from "./telegram/telegram-error-log.service";
 
 function getAllowedCorsOrigins() {
   const configuredOrigins = [
@@ -83,7 +84,19 @@ async function bootstrap() {
 
     next();
   });
-  app.useGlobalFilters(new AllExceptionsFilter());
+  const errorLog = app.get(TelegramErrorLogService);
+  app.useGlobalFilters(new AllExceptionsFilter(errorLog));
+  const originalConsoleError = console.error.bind(console);
+  console.error = (...args: unknown[]) => {
+    originalConsoleError(...args);
+    void errorLog.reportBackground(args);
+  };
+  process.on("unhandledRejection", (reason) => {
+    void errorLog.reportBackground(reason);
+  });
+  process.on("uncaughtException", (error) => {
+    void errorLog.reportBackground(error);
+  });
   app.useGlobalPipes(
     new ValidationPipe({
       transform: true,

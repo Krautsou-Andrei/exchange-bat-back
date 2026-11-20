@@ -415,6 +415,9 @@ export class ExternalPaymentsService {
           Сумма: row.amount,
           Валюта: row.currency,
           Статус: row.status,
+          "ФИО плательщика": row.payerName,
+          "Сумма ответа провайдера": row.responseAmount,
+          "Валюта ответа провайдера": row.responseCurrency,
           Описание: row.description,
           "Payment URL": row.paymentUrl,
           "QR URL": row.qrUrl,
@@ -2283,6 +2286,9 @@ export class ExternalPaymentsService {
     paymentUrl?: string | null;
     qrUrl?: string | null;
     providerStatus?: string | null;
+    payerName?: string | null;
+    responseAmount?: number | null;
+    responseCurrency?: string | null;
     status: EXTERNAL_PAYMENT_STATUS;
     lastStatusSendError?: string | null;
     createdAt: Date;
@@ -2319,6 +2325,12 @@ export class ExternalPaymentsService {
       partnerExternalId: invoice.standaloneExternalId || "",
       providerPaymentId: invoice.providerPaymentId || "",
       providerStatus: invoice.providerStatus || "",
+      payerName: invoice.payerName || "",
+      responseAmount:
+        invoice.responseAmount === null || invoice.responseAmount === undefined
+          ? ""
+          : this.formatAmount(invoice.responseAmount),
+      responseCurrency: invoice.responseCurrency || "",
       amount: this.formatAmount(invoice.amount),
       currency: invoice.currency,
       status: getExternalPaymentStatusLabel(invoice.status, "ru"),
@@ -2632,7 +2644,9 @@ export class ExternalPaymentsService {
             `${payment.fromAmount} ${payment.fromCurrency}`,
           ),
           payerName: this.escapeHtml(
-            this.getDeclaredPayerName(payment.callbackPayload) || "не передано",
+            payment.payerName ||
+              this.getDeclaredPayerName(payment.callbackPayload) ||
+              "не передано",
           ),
         },
       ),
@@ -2783,6 +2797,9 @@ export class ExternalPaymentsService {
     paymentUrl?: string | null;
     qrUrl?: string | null;
     returnUrl?: string | null;
+    payerName?: string | null;
+    responseAmount?: number | null;
+    responseCurrency?: string | null;
     lastStatusSendError?: string | null;
     createdAt?: Date;
     updatedAt?: Date;
@@ -2817,9 +2834,14 @@ export class ExternalPaymentsService {
         : payment
           ? this.formatAmount(payment.toAmount)
           : null,
-      declared_name: payment
-        ? this.getDeclaredPayerName(payment.callbackPayload)
-        : null,
+      declared_name:
+        payment?.payerName ||
+        invoice.payerName ||
+        (payment ? this.getDeclaredPayerName(payment.callbackPayload) : null),
+      response_amount:
+        payment?.responseAmount ?? invoice.responseAmount ?? null,
+      response_currency:
+        payment?.responseCurrency || invoice.responseCurrency || null,
       description: invoice.description || "",
       providerPaymentId: invoice.providerPaymentId || "",
       paymentUrl: invoice.paymentUrl || "",

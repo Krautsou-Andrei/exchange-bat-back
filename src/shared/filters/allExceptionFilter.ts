@@ -7,9 +7,12 @@ import {
   HttpStatus,
 } from "@nestjs/common";
 import { Request, Response } from "express";
+import { TelegramErrorLogService } from "src/telegram/telegram-error-log.service";
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
+  constructor(private readonly errorLog: TelegramErrorLogService) {}
+
   catch(exception: unknown, host: ArgumentsHost) {
     const type = host.getType();
 
@@ -43,6 +46,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
         error,
         timestamp: new Date().toISOString(),
         path: request.url,
+      });
+      void this.errorLog.reportHttp({
+        statusCode: status,
+        method: request.method,
+        path: request.originalUrl || request.url,
+        message: String(message),
+        ...(exception instanceof Error ? { stack: exception.stack } : {}),
       });
     } else {
       // для тг

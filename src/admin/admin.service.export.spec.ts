@@ -66,7 +66,11 @@ describe("AdminService.exportUsers", () => {
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
       updatedAt: new Date("2026-01-02T00:00:00.000Z"),
       user: { telegramId: "123", username: "test-user" },
-      payment: { statusPayment: "OK", paymentMethod: "SBP" },
+      payment: {
+        statusPayment: "OK",
+        paymentMethod: "SBP",
+        payerName: "Иван Иванов",
+      },
       payouts: [],
     };
     const findMany = jest.fn().mockResolvedValue([exchange]);
@@ -94,6 +98,7 @@ describe("AdminService.exportUsers", () => {
       expect.objectContaining({
         id: "exchange-1",
         statusExchange: "Завершено",
+        payerName: "Иван Иванов",
       }),
     ]);
   });

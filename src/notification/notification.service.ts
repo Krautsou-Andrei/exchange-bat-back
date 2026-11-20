@@ -242,7 +242,8 @@ export class NotificationService {
           exchange?.rate || payment.rate || "не указан",
         ),
         declaredName: this.escapeTelegramHtml(
-          this.getExternalPaymentPayerName(payment.callbackPayload) ||
+          payment.payerName ||
+            this.getExternalPaymentPayerName(payment.callbackPayload) ||
             "не передано",
         ),
         description: this.escapeTelegramHtml(
@@ -301,12 +302,14 @@ export class NotificationService {
       [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
       "не указано";
     const payerName =
+      payment.payerName ||
       this.firstString(
         callback,
         payment.provider === "arbipay"
           ? ["payer.declared_name", "payer.provider_name", "payer_name"]
           : ["payer_name", "payer.name"],
-      ) || "не передано";
+      ) ||
+      "не передано";
     const payerPhone =
       this.firstString(callback, [
         "payer_phone",

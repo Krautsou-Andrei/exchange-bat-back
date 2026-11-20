@@ -213,6 +213,9 @@ model ExternalPaymentInvoice {
   paymentUrl           String?
   qrUrl                String?
   providerStatus       String?
+  payerName            String?
+  responseAmount       Float?
+  responseCurrency     String?
   providerPayload      Json?
   callbackPayload      Json?
   status               EXTERNAL_PAYMENT_STATUS @default(WAIT)
@@ -360,6 +363,7 @@ model DiditConfig {
   telegramMiniAppUrl                   String?
   whatsappUrl                          String?
   diditExportTelegramChatId            String?
+  errorLogTelegramChatId               String?
   referralSecondLevelEnabled           Boolean  @default(true)
   defaultReferralExchangeLevel1Percent Float    @default(0.4)
   defaultReferralExchangeLevel2Percent Float    @default(0.1)
@@ -406,6 +410,18 @@ model DiditConfig {
   lastVexoUsdtVndRate                  Float?
   createdAt                            DateTime @default(now())
   updatedAt                            DateTime @updatedAt
+}
+
+model TelegramErrorLogTopic {
+  id        String   @id @default(cuid())
+  chatId    String
+  key       String
+  threadId  Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([chatId, key])
+  @@index([chatId])
 }
 
 model Office {
@@ -615,6 +631,9 @@ model Payment {
   callbackUrl          String?
   providerPayload      Json?
   callbackPayload      Json?
+  payerName            String?
+  responseAmount       Float?
+  responseCurrency     String?
   manualReviewMessages Json?
 
   statusPayment STATUS_EXCHANGE @default(IN_PROGRESS)

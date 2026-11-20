@@ -1136,6 +1136,7 @@ export class AdminController {
       telegramMiniAppUrl?: string | null;
       whatsappUrl?: string | null;
       diditExportTelegramChatId?: string | null;
+      errorLogTelegramChatId?: string | null;
       referralSecondLevelEnabled?: boolean | string | null;
       defaultReferralExchangeLevel1Percent?: number | string | null;
       defaultReferralExchangeLevel2Percent?: number | string | null;

@@ -669,7 +669,15 @@ export class AdminService {
             user: {
               select: { id: true, telegramId: true, username: true },
             },
-            payment: { select: { statusPayment: true, paymentMethod: true } },
+            payment: {
+              select: {
+                statusPayment: true,
+                paymentMethod: true,
+                payerName: true,
+                responseAmount: true,
+                responseCurrency: true,
+              },
+            },
             payouts: { select: { statusPayout: true } },
           },
           orderBy: { createdAt: "asc" },
@@ -725,6 +733,9 @@ export class AdminService {
       statusPayout: exchange.payouts
         .map((payout) => getStatusLabel(payout.statusPayout, "ru"))
         .join(", "),
+      payerName: exchange.payment?.payerName ?? null,
+      responseAmount: exchange.payment?.responseAmount ?? null,
+      responseCurrency: exchange.payment?.responseCurrency ?? null,
       referralAccrual: earnedByExchange.get(exchange.id)?.amount ?? 0,
       referralCurrency:
         earnedByExchange.get(exchange.id)?.currency ?? CURRENCIES.USDT,
@@ -884,6 +895,9 @@ export class AdminService {
       statusPayout: exchange.payouts
         .map((payout) => getStatusLabel(payout.statusPayout, "ru"))
         .join(", "),
+      payerName: exchange.payment?.payerName ?? null,
+      responseAmount: exchange.payment?.responseAmount ?? null,
+      responseCurrency: exchange.payment?.responseCurrency ?? null,
       paymentMethod: exchange.payment?.paymentMethod ?? null,
       phone: exchange.phone,
       wallet: exchange.wallet,
@@ -1340,6 +1354,7 @@ export class AdminService {
         whatsappUrl: this.getDefaultWhatsappUrl(),
         diditExportTelegramChatId:
           process.env.DIDIT_EXPORT_TELEGRAM_CHAT_ID || null,
+        errorLogTelegramChatId: null,
         referralSecondLevelEnabled: true,
         defaultReferralExchangeLevel1Percent: 0.4,
         defaultReferralExchangeLevel2Percent: 0.1,
@@ -1406,6 +1421,7 @@ export class AdminService {
     telegramMiniAppUrl?: string | null;
     whatsappUrl?: string | null;
     diditExportTelegramChatId?: string | null;
+    errorLogTelegramChatId?: string | null;
     referralSecondLevelEnabled?: boolean | string | null;
     defaultReferralExchangeLevel1Percent?: number | string | null;
     defaultReferralExchangeLevel2Percent?: number | string | null;
@@ -1453,6 +1469,7 @@ export class AdminService {
     const hasWhatsappUrl = dto.whatsappUrl !== undefined;
     const hasDiditExportTelegramChatId =
       dto.diditExportTelegramChatId !== undefined;
+    const hasErrorLogTelegramChatId = dto.errorLogTelegramChatId !== undefined;
     const hasReferralSecondLevelEnabled =
       dto.referralSecondLevelEnabled !== undefined;
     const referralSecondLevelEnabled = hasReferralSecondLevelEnabled
@@ -1652,6 +1669,9 @@ export class AdminService {
         telegramMiniAppUrl: this.normalizePublicUrl(dto.telegramMiniAppUrl),
         whatsappUrl: this.normalizePublicUrl(dto.whatsappUrl),
         diditExportTelegramChatId: dto.diditExportTelegramChatId || null,
+        errorLogTelegramChatId: this.normalizeErrorLogTelegramChatId(
+          dto.errorLogTelegramChatId,
+        ),
         referralSecondLevelEnabled,
         defaultReferralExchangeLevel1Percent,
         defaultReferralExchangeLevel2Percent,
@@ -1723,6 +1743,13 @@ export class AdminService {
         ...(hasDiditExportTelegramChatId
           ? {
               diditExportTelegramChatId: dto.diditExportTelegramChatId || null,
+            }
+          : {}),
+        ...(hasErrorLogTelegramChatId
+          ? {
+              errorLogTelegramChatId: this.normalizeErrorLogTelegramChatId(
+                dto.errorLogTelegramChatId,
+              ),
             }
           : {}),
         ...(hasReferralSecondLevelEnabled
@@ -1857,6 +1884,17 @@ export class AdminService {
 
   private encryptSecret(value?: string | null) {
     return value ? this.secretCrypto?.encrypt(value) || value : value || null;
+  }
+
+  private normalizeErrorLogTelegramChatId(value?: string | null) {
+    const chatId = String(value || "").trim();
+    if (!chatId) return null;
+    if (!/^-100\d+$/.test(chatId)) {
+      throw new BadRequestException(
+        "ID супергруппы логов должен иметь формат -100...",
+      );
+    }
+    return chatId;
   }
 
   private maskDiditConfig<

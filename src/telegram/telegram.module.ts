@@ -30,6 +30,7 @@ import { ExchangeApiAccountsModule } from "src/exchange-api-accounts/exchange-ap
 import { ExchangeApiAccountsService } from "src/exchange-api-accounts/exchange-api-accounts.service";
 import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { TelegramOfflineCashModule } from "src/telegram-offline-cash/telegram-offline-cash.module";
+import { TelegramErrorLogService } from "./telegram-error-log.service";
 
 @Module({
   imports: [
@@ -73,9 +74,15 @@ import { TelegramOfflineCashModule } from "src/telegram-offline-cash/telegram-of
     TelegramMessageService,
     TelegramButtonService,
     TelegramBotRegistryService,
+    TelegramErrorLogService,
     ExchangeApiAccountsService,
     SecretCryptoService,
   ],
-  exports: [TelegramService, TelegramBotRegistryService, TelegramPostModule],
+  exports: [
+    TelegramService,
+    TelegramBotRegistryService,
+    TelegramErrorLogService,
+    TelegramPostModule,
+  ],
 })
 export class TelegramModule {}

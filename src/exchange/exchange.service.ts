@@ -78,6 +78,12 @@ type CalculationRateRange = {
   receiveMethodId?: string | null;
 };
 
+type ProviderPaymentResponseValues = {
+  payerName: string | null;
+  responseAmount: number | null;
+  responseCurrency: string | null;
+};
+
 @Injectable()
 export class ExchangeService implements OnModuleInit, OnModuleDestroy {
   private readonly qrSendOperations = new Map<string, Promise<unknown>>();
@@ -535,22 +541,24 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       this.requiresPayerIdentityReview(payment.provider) &&
       status === STATUS_EXCHANGE.WAIT_BANK
     ) {
-      await this.prisma.payment.update({
-        where: { id: payment.id },
-        data: {
-          callbackPayload: this.toJsonInput(
-            this.mergeManualCallbackPayload(payment.callbackPayload, body),
-          ),
-        },
-      });
-      return {
-        success: true,
-        duplicate: true,
-        manualReview: true,
-        status: payment.statusPayment,
-        paymentId: payment.id,
-        exchangeId: payment.exchangeId,
-      };
+      return this.moveProviderPaymentToManualReview(
+        payment,
+        body,
+        this.firstStringFromSources(
+          [order, payload],
+          [
+            "order_transaction_id",
+            "id_order_glob",
+            "providerPaymentId",
+            "payment_id",
+            "paymentId",
+            "transaction_id",
+            "transactionId",
+            "uid",
+            "id",
+          ],
+        ),
+      );
     }
 
     const isMultiflow = payment.provider === PAYMENT_PROVIDERS.RUB_MULTIFLOW;
@@ -750,13 +758,7 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
     provider: string | null | undefined,
     callbackPayload: unknown,
   ) {
-    const payload = this.getObjectFromUnknown(callbackPayload);
-    const callbacks = [
-      this.getObjectFromUnknown(payload?.latestCallback),
-      this.getObjectFromUnknown(payload?.previousCallback),
-      this.getObjectFromUnknown(payload?.callback),
-      payload,
-    ].filter((value): value is Record<string, unknown> => Boolean(value));
+    const callbacks = this.getManualProviderCallbacks(callbackPayload);
     if (provider === PAYMENT_PROVIDERS.RUB_ARBIPAY) {
       return callbacks.some((callback) =>
         Boolean(
@@ -775,6 +777,93 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
           this.firstString(this.getObject(callback, "payer") || {}, ["name"]),
       ),
     );
+  }
+
+  private getManualProviderPayerName(
+    provider: string | null | undefined,
+    callbackPayload: unknown,
+  ) {
+    const callbacks = this.getManualProviderCallbacks(callbackPayload);
+    for (const callback of callbacks) {
+      const payer = this.getObject(callback, "payer") || {};
+      const name =
+        provider === PAYMENT_PROVIDERS.RUB_ARBIPAY
+          ? this.firstString(callback, ["payer_name", "declared_name"]) ||
+            this.firstString(payer, ["declared_name", "provider_name", "name"])
+          : this.firstString(callback, ["payer_name"]) ||
+            this.firstString(payer, ["name"]);
+      if (name) return name;
+    }
+    return null;
+  }
+
+  private getProviderPaymentResponseValues(
+    provider: string | null | undefined,
+    callbackPayload: unknown,
+  ): ProviderPaymentResponseValues {
+    const callbacks = this.getManualProviderCallbacks(callbackPayload);
+    const payerName = this.getManualProviderPayerName(
+      provider,
+      callbackPayload,
+    );
+
+    for (const callback of callbacks) {
+      const amount = this.firstFiniteNumber(
+        callback,
+        provider === PAYMENT_PROVIDERS.RUB_DOVERKAPAY ? ["amount_to"] : [],
+      );
+      const currency = this.firstString(
+        callback,
+        provider === PAYMENT_PROVIDERS.RUB_DOVERKAPAY
+          ? ["currency_symbol"]
+          : [],
+      );
+      if (amount !== null || currency) {
+        return {
+          payerName,
+          responseAmount: amount,
+          responseCurrency: currency || null,
+        };
+      }
+    }
+
+    return { payerName, responseAmount: null, responseCurrency: null };
+  }
+
+  private firstFiniteNumber(source: PaymentCallbackBody, keys: string[]) {
+    for (const key of keys) {
+      const value = source[key];
+      const parsed =
+        typeof value === "number"
+          ? value
+          : typeof value === "string"
+            ? Number(value.replace(",", "."))
+            : Number.NaN;
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return null;
+  }
+
+  private getManualProviderCallbacks(callbackPayload: unknown) {
+    const payload = this.getObjectFromUnknown(callbackPayload);
+    if (!payload) return [];
+    const data = this.getObjectFromUnknown(payload.data);
+
+    const candidates = [
+      payload.latestCallback,
+      payload.previousCallback,
+      payload.callback,
+      payload.data,
+      payload.response,
+      payload.payment,
+      payload.order,
+      data?.payment,
+      data?.order,
+      payload,
+    ];
+    return candidates
+      .map((value) => this.getObjectFromUnknown(value))
+      .filter((value): value is Record<string, unknown> => Boolean(value));
   }
 
   private getObjectFromUnknown(value: unknown) {
@@ -809,6 +898,10 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       payment.provider,
       mergedCallbackPayload,
     );
+    const responseValues = this.getProviderPaymentResponseValues(
+      payment.provider,
+      mergedCallbackPayload,
+    );
     const allowedCurrentStatuses =
       nextStatus === STATUS_EXCHANGE.PAYMENT_RECEIVED_WITH_PAYER_DATA
         ? [
@@ -832,6 +925,15 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       data: {
         statusPayment: nextStatus,
         callbackPayload: this.toJsonInput(mergedCallbackPayload),
+        ...(responseValues.payerName
+          ? { payerName: responseValues.payerName }
+          : {}),
+        ...(responseValues.responseAmount !== null
+          ? { responseAmount: responseValues.responseAmount }
+          : {}),
+        ...(responseValues.responseCurrency
+          ? { responseCurrency: responseValues.responseCurrency }
+          : {}),
         ...(providerPaymentId
           ? { paymentId: providerPaymentId, providerPaymentId }
           : {}),
@@ -847,6 +949,15 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
           : payment.statusPayment;
       const duplicateData = {
         callbackPayload: this.toJsonInput(mergedCallbackPayload),
+        ...(responseValues.payerName
+          ? { payerName: responseValues.payerName }
+          : {}),
+        ...(responseValues.responseAmount !== null
+          ? { responseAmount: responseValues.responseAmount }
+          : {}),
+        ...(responseValues.responseCurrency
+          ? { responseCurrency: responseValues.responseCurrency }
+          : {}),
         ...(providerPaymentId
           ? { paymentId: providerPaymentId, providerPaymentId }
           : {}),
@@ -944,9 +1055,7 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
         );
       } else {
         await this.notification
-          .paymentManualReviewRequired({
-            ...paymentForNotification,
-          })
+          .paymentManualReviewRequired(paymentForNotification)
           .catch((error) => {
             // A provider callback must be acknowledged even when Telegram is
             // temporarily unavailable; the payment remains visible for review.
@@ -1089,7 +1198,9 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
             payment.providerPaymentId || payment.paymentId || "",
           )
         : await this.rubPaymentProvider.getDoverkaPayPaymentStatus(
-            payment.externalId,
+            payment.providerPaymentId ||
+              payment.paymentId ||
+              payment.externalId,
           );
     if (!providerStatus) {
       throw new BadRequestException("Provider payment details were not found");
@@ -1103,12 +1214,25 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       payment.provider,
       callbackPayload,
     );
+    const responseValues = this.getProviderPaymentResponseValues(
+      payment.provider,
+      callbackPayload,
+    );
     const statusChanged = nextStatus !== payment.statusPayment;
     const updatedPayment = await this.prisma.payment.update({
       where: { id: payment.id },
       data: {
         statusPayment: nextStatus,
         callbackPayload: this.toJsonInput(callbackPayload),
+        ...(responseValues.payerName
+          ? { payerName: responseValues.payerName }
+          : {}),
+        ...(responseValues.responseAmount !== null
+          ? { responseAmount: responseValues.responseAmount }
+          : {}),
+        ...(responseValues.responseCurrency
+          ? { responseCurrency: responseValues.responseCurrency }
+          : {}),
         ...(providerStatus.id || providerStatus.providerPaymentId
           ? {
               paymentId:
@@ -1136,8 +1260,10 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
         updatedPayment,
         "review",
       );
-      await this.syncExternalPaymentStatus(updatedPayment.id, nextStatus);
     }
+    // The payer name may arrive while the provider status remains the same;
+    // the linked partner invoice must receive it in either case.
+    await this.syncExternalPaymentStatus(updatedPayment.id, nextStatus);
     return updatedPayment;
   }
 
@@ -2570,10 +2696,29 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
     }
 
     const externalStatus = this.toExternalPaymentStatus(status);
-
+    const payment = this.prisma.payment.findUnique
+      ? await this.prisma.payment.findUnique({
+          where: { id: paymentId },
+          select: {
+            payerName: true,
+            responseAmount: true,
+            responseCurrency: true,
+          },
+        })
+      : null;
     await this.prisma.externalPaymentInvoice.update({
       where: { id: invoice.id },
-      data: { status: externalStatus },
+      data: {
+        status: externalStatus,
+        ...(payment?.payerName ? { payerName: payment.payerName } : {}),
+        ...(payment?.responseAmount !== null &&
+        payment?.responseAmount !== undefined
+          ? { responseAmount: payment.responseAmount }
+          : {}),
+        ...(payment?.responseCurrency
+          ? { responseCurrency: payment.responseCurrency }
+          : {}),
+      },
     });
 
     await this.notification

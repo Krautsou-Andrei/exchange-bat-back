@@ -276,6 +276,8 @@ POST /api/partner/payments
     "from_amount": "1500.00",
     "to_amount": "1500.00",
     "declared_name": null,
+    "response_amount": null,
+    "response_currency": null,
     "providerPaymentId": "<provider-payment-id>",
     "description": "Оплата заказа 1042",
     "paymentUrl": "https://...",
@@ -319,6 +321,9 @@ GET /api/partner/payments/{external_id}
 `declared_name` — нормализованное имя плательщика от банка: EX88 берёт
 `payer.declared_name`, затем запасное `payer.provider_name` у ArbiPay, а у
 DoverkaPay — `payer_name`. Пока провайдер не передал данные, поле равно `null`.
+`response_amount` и `response_currency` — необязательные значения из ответа
+провайдера. Для DoverkaPay EX88 сохраняет `amount_to` и `currency_symbol`
+(обычно сумму в USDT и `USDT`); для других провайдеров они могут быть `null`.
 
 Партнёр должен читать статус polling-запросом, пока не получит конечный статус:
 `ok`, `canceled`, `refunded`, `error_bank` или `error_init`. После каждого запроса EX88 сверяет
