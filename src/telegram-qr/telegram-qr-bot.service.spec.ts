@@ -26,6 +26,44 @@ const createService = (overrides: Record<string, unknown> = {}) => {
 };
 
 describe("TelegramQrBotService USDT pair selection", () => {
+  it("adds the exchange owner's FIO after their database id", async () => {
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          firstName: "Иван",
+          lastName: "Петров",
+        }),
+      },
+      exchange: { update: jest.fn().mockResolvedValue(undefined) },
+      exchangeMethod: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const service = createService({ prisma });
+    const sendMessage = jest.fn().mockResolvedValue({ message_id: 1 });
+
+    await service.createExchangeTopic(
+      { id: "bot-id" } as never,
+      { telegram: { sendMessage } } as never,
+      "exchange-id",
+      {
+        userId: "user-id",
+        userTelegramId: "telegram-id",
+        fromAmount: 1500,
+        fromCurrency: "RUB",
+        toCurrency: "THB",
+      } as never,
+      5700,
+      "-100123",
+    );
+
+    expect(sendMessage).toHaveBeenCalledWith(
+      "-100123",
+      expect.stringContaining(
+        "ID пользователя в БД: <code>user-id</code>\nФИО: Иван Петров",
+      ),
+      expect.anything(),
+    );
+  });
+
   it("requests the payer phone before showing QR pairs for 2can", async () => {
     const provider = {
       resolveQrPaymentProvider: jest.fn().mockResolvedValue("TWO_CAN"),

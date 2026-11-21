@@ -173,4 +173,115 @@ describe("NotificationService", () => {
       data: { telegramStatusValue: "WAIT_BANK" },
     });
   });
+
+  it("shows review actions when the payer name has already been saved", async () => {
+    const service = new NotificationService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {
+        callbackButton: jest.fn((text, callbackData) =>
+          Promise.resolve({ text, callback_data: callbackData }),
+        ),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.paymentManualReviewKeyboard({
+        id: "payment-id",
+        provider: "arbipay",
+        payerName: "Иван Петров",
+        callbackPayload: { response: { payer: { declared_name: null } } },
+      } as never),
+    ).resolves.toEqual([
+      [
+        expect.objectContaining({
+          callback_data: "payrev:confirm:payment-id",
+        }),
+      ],
+      [
+        expect.objectContaining({
+          callback_data: "payrev:admin:payment-id",
+        }),
+      ],
+    ]);
+  });
+
+  it("keeps and updates the manual-review message in the mini-app support topic", async () => {
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          firstName: "Expected",
+          lastName: "Payer",
+        }),
+      },
+      payment: { update: jest.fn().mockResolvedValue(undefined) },
+    };
+    const telegram = { editMessage: jest.fn().mockResolvedValue(undefined) };
+    const supportChat = {
+      sendAdminTopicNotice: jest.fn().mockResolvedValue({
+        sentMessage: { message_id: 77 },
+        topic: { adminChatId: "-100123", messageThreadId: 41 },
+      }),
+    };
+    const service = new NotificationService(
+      prisma as never,
+      telegram as never,
+      { renderTemplate: jest.fn().mockResolvedValue("Review message") } as never,
+      {
+        callbackButton: jest.fn((text, callbackData) =>
+          Promise.resolve({ text, callback_data: callbackData }),
+        ),
+      } as never,
+      {} as never,
+      supportChat as never,
+      {} as never,
+      {} as never,
+    );
+    const pendingPayment = {
+      id: "payment-id",
+      userId: "user-id",
+      provider: "doverkapay",
+      externalId: "order-id",
+      fromAmount: 1500,
+      fromCurrency: "RUB",
+      callbackPayload: { payer_name: null },
+      payerName: null,
+      exchange: null,
+    };
+
+    await service.paymentManualReviewRequired(pendingPayment as never);
+
+    expect(prisma.payment.update).toHaveBeenCalledWith({
+      where: { id: "payment-id" },
+      data: {
+        manualReviewMessages: [
+          { chatId: "-100123", messageId: 77, threadId: 41 },
+        ],
+      },
+    });
+
+    await service.updatePaymentManualReviewMessages(
+      {
+        ...pendingPayment,
+        payerName: "Иван Петров",
+        callbackPayload: { payer_name: "Иван Петров" },
+        manualReviewMessages: [
+          { chatId: "-100123", messageId: 77, threadId: 41 },
+        ],
+      } as never,
+      "review",
+    );
+
+    expect(telegram.editMessage).toHaveBeenCalledWith(
+      "-100123",
+      77,
+      "Review message",
+      expect.any(Array),
+    );
+  });
 });

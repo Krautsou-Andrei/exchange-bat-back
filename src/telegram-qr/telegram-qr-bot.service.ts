@@ -2713,6 +2713,23 @@ export class TelegramQrBotService {
       keyboard?: ReturnType<typeof Markup.inlineKeyboard>;
     },
   ) {
+    const exchangeUser = await this.prisma.user.findUnique({
+      where: { id: state.userId },
+      select: { firstName: true, lastName: true },
+    });
+    const exchangeUserName = [
+      exchangeUser?.firstName,
+      exchangeUser?.lastName,
+    ]
+      .filter((value): value is string => Boolean(value?.trim()))
+      .join(" ");
+    const exchangeUserInfo = [
+      `ID пользователя в БД: <code>${state.userId}</code>`,
+      ...(exchangeUserName
+        ? [`ФИО: ${this.escapeTelegramHtml(exchangeUserName)}`]
+        : []),
+      `Telegram ID: <code>${state.userTelegramId}</code>`,
+    ];
     if (managerNotificationChatId) {
       const chatId = this.normalizeGroupChatId(managerNotificationChatId);
       await this.prisma.exchange.update({
@@ -2730,8 +2747,7 @@ export class TelegramQrBotService {
         options?.text ||
           [
             `<b>Создан обмен #${shortId(exchangeId)}</b>`,
-            `ID пользователя в БД: <code>${state.userId}</code>`,
-            `Telegram ID: <code>${state.userTelegramId}</code>`,
+            ...exchangeUserInfo,
             `${state.fromAmount} ${state.fromCurrency} → ${toAmount} ${state.toCurrency}`,
             `Метод выплаты: ${payoutMethod || "не указан"}`,
           ].join("\n"),
@@ -2765,8 +2781,7 @@ export class TelegramQrBotService {
       options?.text ||
         [
           `<b>Создан обмен #${shortId(exchangeId)}</b>`,
-          `ID пользователя в БД: <code>${state.userId}</code>`,
-          `Telegram ID: <code>${state.userTelegramId}</code>`,
+          ...exchangeUserInfo,
           `${state.fromAmount} ${state.fromCurrency} → ${toAmount} ${state.toCurrency}`,
           `Метод выплаты: ${payoutMethod || "не указан"}`,
         ].join("\n"),
@@ -2790,6 +2805,13 @@ export class TelegramQrBotService {
     });
 
     return method?.title || methodId;
+  }
+
+  private escapeTelegramHtml(value: string) {
+    return value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
   }
 
   normalizeGroupChatId(chatId: string) {

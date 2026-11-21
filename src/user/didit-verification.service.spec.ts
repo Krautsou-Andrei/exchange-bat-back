@@ -21,6 +21,13 @@ type DiditVerificationServicePrivate = {
   retrieveUserSessionForExport(user: {
     diditSessionId?: string | null;
   }): Promise<Record<string, unknown>>;
+  updateUserStatus(
+    user: Record<string, unknown>,
+    status: { startVerify: string; verify: string },
+    payload: Record<string, unknown>,
+    webhookPayload?: Record<string, unknown>,
+    options?: { skipAutoExport?: boolean },
+  ): Promise<unknown>;
 };
 
 describe("DiditVerificationService export session lookup", () => {
@@ -121,6 +128,51 @@ describe("DiditVerificationService export session lookup", () => {
     expect(retrieveSession).toHaveBeenCalledWith(
       "session-id",
       "environment-api-key",
+    );
+  });
+
+  it("saves the verified person's first and last name from a Didit decision", async () => {
+    const update = jest.fn().mockResolvedValue({ id: "user-id" });
+    const service = new DiditVerificationService(
+      { user: { update } } as never,
+      { verifyStatus: jest.fn() } as never,
+      {} as never,
+    );
+    const privateService =
+      service as unknown as DiditVerificationServicePrivate;
+
+    await privateService.updateUserStatus(
+      {
+        id: "user-id",
+        startVerify: "PROCESSING",
+        diditSessionUrl: null,
+        diditVerifiedAt: null,
+      },
+      { startVerify: "SUCCESS", verify: "FULL" },
+      {
+        status: "Approved",
+        id_verifications: [
+          {
+            document: {
+              first_name: "Ксения",
+              last_name: "Игоревна",
+            },
+          },
+        ],
+      },
+      undefined,
+      { skipAutoExport: true },
+    );
+
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "user-id" },
+        data: expect.objectContaining({
+          startVerify: "SUCCESS",
+          firstName: "Ксения",
+          lastName: "Игоревна",
+        }),
+      }),
     );
   });
 

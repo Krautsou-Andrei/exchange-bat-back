@@ -294,10 +294,12 @@ export class NotificationService {
       payment.callbackPayload,
       payment.provider,
     );
-    const hasBankIdentity = this.hasManualPaymentReviewBankIdentity(
-      payment.provider,
-      payment.callbackPayload,
-    );
+    const hasBankIdentity =
+      Boolean(payment.payerName?.trim()) ||
+      this.hasManualPaymentReviewBankIdentity(
+        payment.provider,
+        payment.callbackPayload,
+      );
     const expectedPayerName =
       [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
       "не указано";
@@ -335,13 +337,18 @@ export class NotificationService {
   }
 
   async paymentManualReviewKeyboard(
-    payment: Pick<Payment, "id" | "provider" | "callbackPayload">,
+    payment: Pick<
+      Payment,
+      "id" | "provider" | "callbackPayload" | "payerName"
+    >,
     target: "creator" | "admin" = "creator",
   ) {
-    const hasBankIdentity = this.hasManualPaymentReviewBankIdentity(
-      payment.provider,
-      payment.callbackPayload,
-    );
+    const hasBankIdentity =
+      Boolean(payment.payerName?.trim()) ||
+      this.hasManualPaymentReviewBankIdentity(
+        payment.provider,
+        payment.callbackPayload,
+      );
     if (!hasBankIdentity) {
       return [];
     }
@@ -375,13 +382,14 @@ export class NotificationService {
       exchange: Exchange | null;
     },
   ) {
-    const [message, keyboard] = await Promise.all([
-      this.renderPaymentManualReviewMessage(payment),
-      this.paymentManualReviewKeyboard(payment),
-    ]);
+    const message = await this.renderPaymentManualReviewMessage(payment);
     const exchangeRoute = payment.exchange
       ? await this.getBotExchangeRoute(payment.exchange)
       : null;
+    const keyboard = await this.paymentManualReviewKeyboard(
+      payment,
+      exchangeRoute ? "creator" : "admin",
+    );
 
     if (exchangeRoute) {
       const messages: ManualReviewMessage[] = [];
@@ -435,11 +443,24 @@ export class NotificationService {
       return;
     }
 
-    await this.supportChatService.sendAdminTopicNotice(
-      payment.userId,
-      message,
-      keyboard,
-    );
+    const { sentMessage, topic } =
+      await this.supportChatService.sendAdminTopicNotice(
+        payment.userId,
+        message,
+        keyboard,
+      );
+    await this.prisma.payment.update({
+      where: { id: payment.id },
+      data: {
+        manualReviewMessages: [
+          {
+            chatId: String(topic.adminChatId),
+            messageId: sentMessage.message_id,
+            threadId: topic.messageThreadId,
+          },
+        ],
+      },
+    });
   }
 
   async updatePaymentManualReviewMessages(
@@ -447,31 +468,41 @@ export class NotificationService {
     outcome: "review" | "confirmed" | "refund-requested",
   ) {
     const messages = this.getManualReviewMessages(payment.manualReviewMessages);
-    if (!messages.length || !payment.exchange) return;
+    if (!messages.length) return;
 
-    const route = await this.getBotExchangeRoute(payment.exchange);
-    if (!route) return;
+    const route = payment.exchange
+      ? await this.getBotExchangeRoute(payment.exchange)
+      : null;
     const [message, keyboard] = await Promise.all([
       this.renderPaymentManualReviewOutcomeMessage(payment, outcome),
       outcome === "review"
-        ? this.paymentManualReviewKeyboard(payment, "creator")
+        ? this.paymentManualReviewKeyboard(
+            payment,
+            route ? "creator" : "admin",
+          )
         : Promise.resolve(undefined),
     ]);
     await Promise.all(
       messages.map((target) =>
-        route.bot.telegram
-          .editMessageText(
-            target.chatId,
-            target.messageId,
-            undefined,
-            message,
-            {
-              parse_mode: "HTML",
-              ...(keyboard
-                ? { reply_markup: Markup.inlineKeyboard(keyboard).reply_markup }
-                : { reply_markup: { inline_keyboard: [] } }),
-            },
-          )
+        (route
+          ? route.bot.telegram.editMessageText(
+              target.chatId,
+              target.messageId,
+              undefined,
+              message,
+              {
+                parse_mode: "HTML",
+                ...(keyboard
+                  ? { reply_markup: Markup.inlineKeyboard(keyboard).reply_markup }
+                  : { reply_markup: { inline_keyboard: [] } }),
+              },
+            )
+          : this.telegram.editMessage(
+              target.chatId,
+              target.messageId,
+              message,
+              keyboard,
+            ))
           .catch((error) => {
             if (
               error instanceof Error &&
@@ -545,10 +576,17 @@ export class NotificationService {
 
   private getManualPaymentReviewCallbacks(value: unknown) {
     const payload = this.asObject(value);
+    const data = this.asObject(payload?.data);
     return [
       this.asObject(payload?.latestCallback),
       this.asObject(payload?.previousCallback),
       this.asObject(payload?.callback),
+      this.asObject(payload?.data),
+      this.asObject(payload?.response),
+      this.asObject(payload?.payment),
+      this.asObject(payload?.order),
+      this.asObject(data?.payment),
+      this.asObject(data?.order),
       payload,
     ].filter((callback): callback is Record<string, unknown> =>
       Boolean(callback),

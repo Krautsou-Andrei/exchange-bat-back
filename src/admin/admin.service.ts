@@ -882,6 +882,9 @@ export class AdminService {
       userId: exchange.userId,
       telegramId: exchange.user.telegramId,
       username: exchange.user.username,
+      userFullName: [exchange.user.firstName, exchange.user.lastName]
+        .filter(Boolean)
+        .join(" ") || null,
       type: exchange.type,
       fromCurrency: exchange.fromCurrency,
       fromAmount: exchange.fromAmount,

@@ -5,6 +5,72 @@ jest.mock("uuid", () => ({ v4: () => "test-uuid" }));
 import { ExchangeService } from "./exchange.service";
 
 describe("ExchangeService external payment status reconciliation", () => {
+  it("refreshes a missing name from Didit before creating an exchange", async () => {
+    const user = {
+      id: "user-id",
+      firstName: null,
+      lastName: null,
+      diditSessionId: "didit-session-id",
+      startVerify: "SUCCESS",
+      telegramLanguage: "ru",
+    };
+    const refreshedUser = {
+      ...user,
+      firstName: "Ксения",
+      lastName: "Игоревна",
+    };
+    const exchange = { id: "exchange-id" };
+    const payment = { id: "payment-id" };
+    const transaction = {
+      exchange: {
+        create: jest.fn().mockResolvedValue(exchange),
+        update: jest.fn().mockResolvedValue(exchange),
+      },
+      payment: { create: jest.fn().mockResolvedValue(payment) },
+    };
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue(user) },
+      $transaction: jest.fn((callback) => callback(transaction)),
+    };
+    const notification = {
+      getWorkingHoursStatus: jest
+        .fn()
+        .mockResolvedValue({ isOffHours: false }),
+      exchangeCreated: jest.fn().mockResolvedValue(undefined),
+    };
+    const diditVerification = {
+      syncUser: jest.fn().mockResolvedValue({ data: refreshedUser }),
+    };
+    const service = new ExchangeService(
+      prisma as never,
+      { getRates: jest.fn().mockResolvedValue([{ minAmount: 0 }]) } as never,
+      {} as never,
+      notification as never,
+      {} as never,
+      {} as never,
+      diditVerification as never,
+    );
+
+    await service.create(
+      "user-id",
+      {
+        fromCurrency: "RUB",
+        toCurrency: "THB",
+        fromAmount: 1500,
+        toAmount: 5700,
+        rate: "2.62/1",
+      } as never,
+    );
+
+    expect(diditVerification.syncUser).toHaveBeenCalledWith(user);
+    expect(notification.exchangeCreated).toHaveBeenCalledWith(
+      exchange,
+      payment,
+      refreshedUser,
+      expect.anything(),
+    );
+  });
+
   it("recognizes ArbiPay provider_name as received payer identity", async () => {
     const payment = {
       id: "payment-id",

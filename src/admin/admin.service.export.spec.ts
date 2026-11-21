@@ -65,7 +65,12 @@ describe("AdminService.exportUsers", () => {
       card: null,
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
       updatedAt: new Date("2026-01-02T00:00:00.000Z"),
-      user: { telegramId: "123", username: "test-user" },
+      user: {
+        telegramId: "123",
+        username: "test-user",
+        firstName: "Ксения",
+        lastName: "Игоревна",
+      },
       payment: {
         statusPayment: "OK",
         paymentMethod: "SBP",
@@ -99,6 +104,7 @@ describe("AdminService.exportUsers", () => {
         id: "exchange-1",
         statusExchange: "Завершено",
         payerName: "Иван Иванов",
+        userFullName: "Ксения Игоревна",
       }),
     ]);
   });

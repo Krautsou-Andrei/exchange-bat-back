@@ -69,6 +69,28 @@ export class TelegramService {
     );
   }
 
+  async editMessage(
+    chatId: string,
+    messageId: number,
+    message: string,
+    keyboard?: InlineKeyboardButton[][],
+  ) {
+    return this.withTelegramRetry(() =>
+      this.bot.telegram.editMessageText(
+        this.normalizeTelegramGroupChatId(chatId),
+        messageId,
+        undefined,
+        message,
+        {
+          parse_mode: "HTML",
+          ...(keyboard
+            ? { reply_markup: Markup.inlineKeyboard(keyboard).reply_markup }
+            : { reply_markup: { inline_keyboard: [] } }),
+        },
+      ),
+    );
+  }
+
   async sendDocumentUser(
     userId: string,
     file: { buffer: Buffer; filename: string },

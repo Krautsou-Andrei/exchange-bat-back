@@ -13,6 +13,7 @@ import {
   START_VERIFY,
   STATUS_EXCHANGE,
   TYPE_EXCHANGE,
+  User,
 } from "@prisma/client";
 import axios from "axios";
 import { randomUUID } from "crypto";
@@ -290,11 +291,13 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException("User not found");
     }
 
+    const exchangeUser = await this.refreshMissingUserNameFromDidit(user);
+
     if (
       !deliveryOptions?.skipUserVerificationCheck &&
       this.isUserMiniAppExchange(deliveryOptions) &&
       this.normalizeCurrency(dto.fromCurrency) === CURRENCIES.RUB &&
-      user.startVerify !== START_VERIFY.SUCCESS
+      exchangeUser.startVerify !== START_VERIFY.SUCCESS
     ) {
       throw new BadRequestException(
         "Для обмена из RUB нужно пройти верификацию",
@@ -356,11 +359,11 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
     });
 
     const workingHoursStatus = await this.notification.getWorkingHoursStatus(
-      user.telegramLanguage,
+      exchangeUser.telegramLanguage,
     );
 
     if (!deliveryOptions?.suppressNotifications) {
-      await this.notification.exchangeCreated(exchange, payment, user, {
+      await this.notification.exchangeCreated(exchange, payment, exchangeUser, {
         paymentCurrency: dto.fromCurrency,
         receiveMethodId: dto.receiveMethodId,
       });
@@ -372,6 +375,28 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
         ? workingHoursStatus.message
         : null,
     };
+  }
+
+  private async refreshMissingUserNameFromDidit(user: User) {
+    if (
+      (user.firstName?.trim() && user.lastName?.trim()) ||
+      !user.diditSessionId
+    ) {
+      return user;
+    }
+
+    try {
+      const synced = await this.diditVerification.syncUser(user);
+      return synced.data;
+    } catch (error) {
+      // The exchange flow must preserve its previous KYC rules. A temporary
+      // Didit lookup failure must not turn a valid session into a local error.
+      console.warn("[exchange] Didit name refresh failed", {
+        userId: user.id,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return user;
+    }
   }
 
   async createExternalRubQrPayment(
@@ -392,6 +417,7 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
     if (!user) {
       throw new BadRequestException("User not found");
     }
+    await this.refreshMissingUserNameFromDidit(user);
 
     const { exchange, payment } = await this.prisma.$transaction(async (tx) => {
       const createdExchange = await tx.exchange.create({
@@ -1129,6 +1155,7 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
     }
     if (
       !options.allowMissingPayerIdentity &&
+      !payment.payerName?.trim() &&
       !this.hasManualProviderPayerIdentity(
         payment.provider,
         payment.callbackPayload,
@@ -1742,7 +1769,9 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
               )
             : payment.provider === PAYMENT_PROVIDERS.RUB_DOVERKAPAY
               ? await this.rubPaymentProvider.getDoverkaPayPaymentStatus(
-                  payment.externalId,
+                  payment.providerPaymentId ||
+                    payment.paymentId ||
+                    payment.externalId,
                 )
               : await this.rubPaymentProvider.getNspkPaymentStatus(
                   payment.externalId,
