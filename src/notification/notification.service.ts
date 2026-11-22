@@ -32,6 +32,7 @@ type ManualReviewMessage = {
 @Injectable()
 export class NotificationService {
   private superAdminTelegramID = process.env.SUPER_ADMIN_TELEGRAM_ID;
+  private readonly manualReviewUpdateLocks = new Map<string, Promise<void>>();
   constructor(
     private readonly prisma: PrismaService,
     private readonly telegram: TelegramService,
@@ -432,7 +433,36 @@ export class NotificationService {
     payment: Payment & { exchange: Exchange | null },
     outcome: "review" | "confirmed" | "refund-requested",
   ) {
-    const messages = this.getManualReviewMessages(payment.manualReviewMessages);
+    const activeUpdate = this.manualReviewUpdateLocks.get(payment.id);
+    if (activeUpdate) {
+      return activeUpdate;
+    }
+
+    const update = this.updatePaymentManualReviewMessagesUnlocked(
+      payment,
+      outcome,
+    );
+    this.manualReviewUpdateLocks.set(payment.id, update);
+    try {
+      await update;
+    } finally {
+      if (this.manualReviewUpdateLocks.get(payment.id) === update) {
+        this.manualReviewUpdateLocks.delete(payment.id);
+      }
+    }
+  }
+
+  private async updatePaymentManualReviewMessagesUnlocked(
+    payment: Payment & { exchange: Exchange | null },
+    outcome: "review" | "confirmed" | "refund-requested",
+  ) {
+    const currentPayment = await this.prisma.payment.findUnique({
+      where: { id: payment.id },
+      select: { manualReviewMessages: true },
+    });
+    const messages = this.getManualReviewMessages(
+      currentPayment?.manualReviewMessages ?? payment.manualReviewMessages,
+    );
     if (!messages.length) return;
 
     const route = payment.exchange
@@ -444,10 +474,11 @@ export class NotificationService {
         ? this.paymentManualReviewKeyboard(payment, route ? "creator" : "admin")
         : Promise.resolve(undefined),
     ]);
-    await Promise.all(
-      messages.map((target) =>
-        (route
-          ? route.bot.telegram.editMessageText(
+    const updatedMessages = await Promise.all(
+      messages.map(async (target) => {
+        try {
+          if (route) {
+            await route.bot.telegram.editMessageText(
               target.chatId,
               target.messageId,
               undefined,
@@ -461,29 +492,73 @@ export class NotificationService {
                     }
                   : { reply_markup: { inline_keyboard: [] } }),
               },
-            )
-          : this.telegram.editMessage(
+            );
+          } else {
+            await this.telegram.editMessage(
               target.chatId,
               target.messageId,
               message,
               keyboard,
-            )
-        ).catch((error) => {
-          if (
-            error instanceof Error &&
-            error.message.includes("message is not modified")
-          ) {
-            return;
+            );
           }
+          return target;
+        } catch (error) {
+          const errorMessage =
+            error instanceof Error ? error.message : String(error);
+          if (errorMessage.includes("message is not modified")) {
+            return target;
+          }
+
+          if (route && errorMessage.includes("message can't be edited")) {
+            try {
+              const replacement = await this.sendBotExchangeTopic(
+                route,
+                message,
+                keyboard,
+              );
+              return {
+                chatId: String(route.chatId),
+                messageId: replacement.message_id,
+                ...(route.threadId ? { threadId: route.threadId } : {}),
+              };
+            } catch (replacementError) {
+              console.error(
+                "[payment-manual-review] replacement message failed",
+                {
+                  paymentId: payment.id,
+                  chatId: target.chatId,
+                  messageId: target.messageId,
+                  message:
+                    replacementError instanceof Error
+                      ? replacementError.message
+                      : String(replacementError),
+                },
+              );
+              return target;
+            }
+          }
+
           console.error("[payment-manual-review] message update failed", {
             paymentId: payment.id,
             chatId: target.chatId,
             messageId: target.messageId,
-            message: error instanceof Error ? error.message : String(error),
+            message: errorMessage,
           });
-        }),
-      ),
+          return target;
+        }
+      }),
     );
+
+    if (
+      updatedMessages.some(
+        (target, index) => target.messageId !== messages[index].messageId,
+      )
+    ) {
+      await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: { manualReviewMessages: updatedMessages },
+      });
+    }
   }
 
   async renderPaymentManualReviewOutcomeMessage(

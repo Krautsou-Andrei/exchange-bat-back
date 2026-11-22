@@ -219,7 +219,10 @@ describe("NotificationService", () => {
           lastName: "Payer",
         }),
       },
-      payment: { update: jest.fn().mockResolvedValue(undefined) },
+      payment: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        update: jest.fn().mockResolvedValue(undefined),
+      },
     };
     const telegram = { editMessage: jest.fn().mockResolvedValue(undefined) };
     const supportChat = {
@@ -231,7 +234,9 @@ describe("NotificationService", () => {
     const service = new NotificationService(
       prisma as never,
       telegram as never,
-      { renderTemplate: jest.fn().mockResolvedValue("Review message") } as never,
+      {
+        renderTemplate: jest.fn().mockResolvedValue("Review message"),
+      } as never,
       {
         callbackButton: jest.fn((text, callbackData) =>
           Promise.resolve({ text, callback_data: callbackData }),
@@ -283,5 +288,94 @@ describe("NotificationService", () => {
       "Review message",
       expect.any(Array),
     );
+  });
+
+  it("replaces an uneditable QR group review message only once", async () => {
+    const previousMessage = {
+      chatId: "-5125953053",
+      messageId: 7777,
+    };
+    const replacementMessage = {
+      chatId: "-5125953053",
+      messageId: 8888,
+    };
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          firstName: "Expected",
+          lastName: "Payer",
+        }),
+      },
+      payment: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce({ manualReviewMessages: [previousMessage] })
+          .mockResolvedValueOnce({
+            manualReviewMessages: [replacementMessage],
+          }),
+        update: jest.fn().mockResolvedValue(undefined),
+      },
+    };
+    const service = new NotificationService(
+      prisma as never,
+      {} as never,
+      {
+        renderTemplate: jest.fn().mockResolvedValue("Review message"),
+      } as never,
+      {
+        callbackButton: jest.fn((text, callbackData) =>
+          Promise.resolve({ text, callback_data: callbackData }),
+        ),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const editMessageText = jest
+      .fn()
+      .mockRejectedValueOnce(
+        new Error("400: Bad Request: message can't be edited"),
+      )
+      .mockResolvedValue(undefined);
+    const sendReplacement = jest.fn().mockResolvedValue({ message_id: 8888 });
+    const payment = {
+      id: "payment-id",
+      userId: "user-id",
+      provider: "doverkapay",
+      externalId: "order-id",
+      fromAmount: 1500,
+      fromCurrency: "RUB",
+      callbackPayload: { payer_name: "Ashat Sabirovich I." },
+      payerName: "Ashat Sabirovich I.",
+      manualReviewMessages: [previousMessage],
+      exchange: {
+        id: "exchange-id",
+        telegramBotId: "bot-id",
+        notificationChatId: "-5125953053",
+      },
+    };
+    const route = {
+      chatId: "-5125953053",
+      bot: { telegram: { editMessageText } },
+    };
+    (service as any).getBotExchangeRoute = jest.fn().mockResolvedValue(route);
+    (service as any).sendBotExchangeTopic = sendReplacement;
+
+    await Promise.all([
+      service.updatePaymentManualReviewMessages(payment as never, "review"),
+      service.updatePaymentManualReviewMessages(payment as never, "review"),
+    ]);
+
+    expect(sendReplacement).toHaveBeenCalledTimes(1);
+    expect(prisma.payment.update).toHaveBeenCalledWith({
+      where: { id: "payment-id" },
+      data: { manualReviewMessages: [replacementMessage] },
+    });
+
+    await service.updatePaymentManualReviewMessages(payment as never, "review");
+
+    expect(sendReplacement).toHaveBeenCalledTimes(1);
+    expect(editMessageText).toHaveBeenCalledTimes(2);
   });
 });
