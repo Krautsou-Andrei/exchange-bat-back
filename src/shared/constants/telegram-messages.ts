@@ -1540,6 +1540,7 @@ export const TEXT_STATUS_VEIFICTION = {
 
 export const TEXT_STATUS_PAYOUT = {
   [STATUS_EXCHANGE.OK]: "выплачены",
+  [STATUS_EXCHANGE.COMPLETED]: "сделка завершена",
   [STATUS_EXCHANGE.IN_PROGRESS]: "ожидают выплаты",
   [STATUS_EXCHANGE.WAIT_BANK]: "ожидают выплаты",
   [STATUS_EXCHANGE.HOLD]: "ожидают выплаты",
@@ -1556,6 +1557,7 @@ export const TEXT_STATUS_PAYOUT = {
 
 export const TEXT_STATUS_PAYMENT = {
   [STATUS_EXCHANGE.OK]: "деньги получены",
+  [STATUS_EXCHANGE.COMPLETED]: "сделка завершена",
   [STATUS_EXCHANGE.IN_PROGRESS]: "обмен создан",
   [STATUS_EXCHANGE.WAIT_BANK]: "ожидаем платеж",
   [STATUS_EXCHANGE.HOLD]: "ожидаем квитанцию",

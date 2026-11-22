@@ -102,26 +102,26 @@ describe("AdminService.exportUsers", () => {
     expect(rows).toEqual([
       expect.objectContaining({
         id: "exchange-1",
-        statusExchange: "Завершено",
+        statusExchange: "Деньги получены",
         payerName: "Иван Иванов",
         userFullName: "Ксения Игоревна",
       }),
     ]);
   });
 
-  it("completes an exchange without sending the client a message", async () => {
+  it("marks a paid exchange as completed without changing its payment", async () => {
     const exchange = {
       id: "exchange-1",
-      statusExchange: "IN_PROGRESS",
+      statusExchange: "OK",
       fromCurrency: "RUB",
-      payment: { id: "payment-1" },
+      payment: { id: "payment-1", statusPayment: "OK" },
     };
     const prisma = {
       exchange: {
         findUnique: jest.fn().mockResolvedValue(exchange),
         update: jest.fn().mockResolvedValue({
           ...exchange,
-          statusExchange: "OK",
+          statusExchange: "COMPLETED",
         }),
       },
       payment: { update: jest.fn().mockResolvedValue(exchange.payment) },
@@ -142,12 +142,10 @@ describe("AdminService.exportUsers", () => {
 
     expect(prisma.exchange.update).toHaveBeenCalledWith({
       where: { id: "exchange-1" },
-      data: { statusExchange: "OK" },
+      data: { statusExchange: "COMPLETED" },
     });
-    expect(prisma.payment.update).toHaveBeenCalledWith({
-      where: { id: "payment-1" },
-      data: { statusPayment: "OK" },
-    });
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+    expect(referralService.processReferralPayment).not.toHaveBeenCalled();
     expect(supportChatService.sendAdminQuickReply).not.toHaveBeenCalled();
   });
 

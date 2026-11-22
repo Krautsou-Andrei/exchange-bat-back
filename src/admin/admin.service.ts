@@ -941,13 +941,21 @@ export class AdminService {
       throw new BadRequestException("Not exchange");
     }
 
+    const requestedExchangeStatus = dto.statusExchange ?? dto.statusPayment;
+
     if (
-      exchangeExists.statusExchange === STATUS_EXCHANGE.OK &&
-      dto.statusExchange &&
-      dto.statusExchange !== STATUS_EXCHANGE.OK
+      exchangeExists.statusExchange === STATUS_EXCHANGE.COMPLETED &&
+      requestedExchangeStatus &&
+      requestedExchangeStatus !== STATUS_EXCHANGE.COMPLETED
     ) {
       throw new BadRequestException(
         "Completed exchange status cannot be changed",
+      );
+    }
+
+    if (requestedExchangeStatus === STATUS_EXCHANGE.COMPLETED) {
+      throw new BadRequestException(
+        "Completed exchange status can only be set by the completion action",
       );
     }
 
@@ -1074,7 +1082,7 @@ export class AdminService {
       throw new NotFoundException(`Exchange with id ${exchangeId} not found`);
     }
 
-    if (exchange.statusExchange !== STATUS_EXCHANGE.OK) {
+    if (exchange.statusExchange !== STATUS_EXCHANGE.COMPLETED) {
       throw new BadRequestException("Only completed exchange can be copied");
     }
 
@@ -1178,25 +1186,12 @@ export class AdminService {
       await this.exchangeService.cancelExchange(exchangeId);
     }
 
-    if (
-      action === "THANKS" ||
-      action === "FAREWELL_1" ||
-      action === "FAREWELL_2" ||
-      action === "FAREWELL_3"
-    ) {
-      await this.editExchange(exchangeId, {
-        statusExchange: STATUS_EXCHANGE.OK,
-        statusPayment: STATUS_EXCHANGE.OK,
-      });
-    }
-
     return { success: true };
   }
 
   private async completeExchangeSilently(exchangeId: string) {
     const exchange = await this.prisma.exchange.findUnique({
       where: { id: exchangeId },
-      include: { payment: true },
     });
 
     if (!exchange) {
@@ -1207,23 +1202,14 @@ export class AdminService {
       throw new BadRequestException("Canceled exchange cannot be completed");
     }
 
-    if (exchange.statusExchange === STATUS_EXCHANGE.OK) {
+    if (exchange.statusExchange === STATUS_EXCHANGE.COMPLETED) {
       return { success: true };
     }
 
-    const updatedExchange = await this.prisma.exchange.update({
+    await this.prisma.exchange.update({
       where: { id: exchangeId },
-      data: { statusExchange: STATUS_EXCHANGE.OK },
+      data: { statusExchange: STATUS_EXCHANGE.COMPLETED },
     });
-
-    if (exchange.payment) {
-      await this.prisma.payment.update({
-        where: { id: exchange.payment.id },
-        data: { statusPayment: STATUS_EXCHANGE.OK },
-      });
-    }
-
-    await this.referralService.processReferralPayment(updatedExchange);
 
     return { success: true };
   }

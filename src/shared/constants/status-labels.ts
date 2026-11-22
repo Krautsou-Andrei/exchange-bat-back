@@ -16,10 +16,16 @@ const STATUS_LABELS: Record<STATUS_EXCHANGE, Record<StatusLanguage, string>> = {
     zh: "等待银行",
   },
   [STATUS_EXCHANGE.OK]: {
-    ru: "Завершено",
-    en: "Completed",
-    th: "เสร็จสิ้น",
-    zh: "已完成",
+    ru: "Деньги получены",
+    en: "Funds received",
+    th: "ได้รับเงินแล้ว",
+    zh: "已收到款项",
+  },
+  [STATUS_EXCHANGE.COMPLETED]: {
+    ru: "Сделка завершена",
+    en: "Deal completed",
+    th: "ธุรกรรมเสร็จสมบูรณ์",
+    zh: "交易已完成",
   },
   [STATUS_EXCHANGE.HOLD]: {
     ru: "На удержании",

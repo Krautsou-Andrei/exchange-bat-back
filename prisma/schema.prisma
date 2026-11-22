@@ -795,7 +795,8 @@ enum STATE_WITHDRAW {
 enum STATUS_EXCHANGE {
   IN_PROGRESS // (в обработке)
   WAIT_BANK // (ожидание банка)
-  OK // (успешно, финальный)
+  OK // (деньги получены)
+  COMPLETED // (сделка завершена, финальный)
   HOLD // (холд)
   PAYMENT_RECEIVED_NO_PAYER_DATA // (платеж получен, данные плательщика ожидаются)
   PAYMENT_RECEIVED_WITH_PAYER_DATA // (платеж получен, данные плательщика получены)

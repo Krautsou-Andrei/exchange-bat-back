@@ -1521,7 +1521,11 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
       where: {
         userId,
         statusExchange: {
-          notIn: [STATUS_EXCHANGE.OK, STATUS_EXCHANGE.CANCELED],
+          notIn: [
+            STATUS_EXCHANGE.OK,
+            STATUS_EXCHANGE.COMPLETED,
+            STATUS_EXCHANGE.CANCELED,
+          ],
         },
       },
       orderBy: { createdAt: "desc" },
@@ -1541,7 +1545,11 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
         userId,
         fromCurrency: { equals: CURRENCIES.RUB, mode: "insensitive" },
         statusExchange: {
-          notIn: [STATUS_EXCHANGE.OK, STATUS_EXCHANGE.CANCELED],
+          notIn: [
+            STATUS_EXCHANGE.OK,
+            STATUS_EXCHANGE.COMPLETED,
+            STATUS_EXCHANGE.CANCELED,
+          ],
         },
       },
       orderBy: { createdAt: "desc" },

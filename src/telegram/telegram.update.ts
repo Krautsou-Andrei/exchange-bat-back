@@ -1177,9 +1177,9 @@ export class TelegramUpdate implements OnModuleInit {
     }
 
     if (quickReplyAction === "COMPLETE_SILENTLY") {
-      await this.markLatestExchangeOk(topic.userId);
+      await this.markLatestExchangeCompleted(topic.userId);
       await this.removeQrButton(ctx);
-      await this.answerCallbackQuerySafe(ctx, "Обмен завершён");
+      await this.answerCallbackQuerySafe(ctx, "Сделка завершена");
       return;
     }
 
@@ -1228,15 +1228,6 @@ export class TelegramUpdate implements OnModuleInit {
 
     if (quickReplyAction === "WAIT_RECEIPT") {
       await this.markLatestExchangeWaitReceipt(topic.userId);
-    }
-    if (
-      quickReplyAction === "THANKS" ||
-      quickReplyAction === "FAREWELL_1" ||
-      quickReplyAction === "FAREWELL_2" ||
-      quickReplyAction === "FAREWELL_3"
-    ) {
-      await this.markLatestExchangeOk(topic.userId);
-      await this.removeQrButton(ctx);
     }
     if (quickReplyAction === "HELLO" || quickReplyAction === "KYC") {
       await this.markLatestExchangeInProgress(topic.userId);
@@ -1581,6 +1572,7 @@ export class TelegramUpdate implements OnModuleInit {
         statusExchange: {
           notIn: [
             STATUS_EXCHANGE.OK,
+            STATUS_EXCHANGE.COMPLETED,
             STATUS_EXCHANGE.CANCELED,
             STATUS_EXCHANGE.HOLD,
           ],
@@ -1615,7 +1607,11 @@ export class TelegramUpdate implements OnModuleInit {
       where: {
         userId,
         statusExchange: {
-          notIn: [STATUS_EXCHANGE.OK, STATUS_EXCHANGE.CANCELED],
+          notIn: [
+            STATUS_EXCHANGE.OK,
+            STATUS_EXCHANGE.COMPLETED,
+            STATUS_EXCHANGE.CANCELED,
+          ],
         },
       },
       include: { payment: true },
@@ -1639,12 +1635,12 @@ export class TelegramUpdate implements OnModuleInit {
     }
   }
 
-  private async markLatestExchangeOk(userId: string) {
+  private async markLatestExchangeCompleted(userId: string) {
     const exchange = await this.prisma.exchange.findFirst({
       where: {
         userId,
         statusExchange: {
-          notIn: [STATUS_EXCHANGE.OK, STATUS_EXCHANGE.CANCELED],
+          notIn: [STATUS_EXCHANGE.COMPLETED, STATUS_EXCHANGE.CANCELED],
         },
       },
       include: { payment: true },
@@ -1657,15 +1653,8 @@ export class TelegramUpdate implements OnModuleInit {
 
     await this.prisma.exchange.update({
       where: { id: exchange.id },
-      data: { statusExchange: STATUS_EXCHANGE.OK },
+      data: { statusExchange: STATUS_EXCHANGE.COMPLETED },
     });
-
-    if (exchange.payment) {
-      await this.prisma.payment.update({
-        where: { id: exchange.payment.id },
-        data: { statusPayment: STATUS_EXCHANGE.OK },
-      });
-    }
   }
 
   private getMiniAppDeepLink(payload: string, fallbackRoute: string) {
@@ -1863,7 +1852,7 @@ export class TelegramUpdate implements OnModuleInit {
     group: "success" | "failed" | "canceled" | "pending",
   ) {
     const statuses: Record<typeof group, STATUS_EXCHANGE[]> = {
-      success: [STATUS_EXCHANGE.OK],
+      success: [STATUS_EXCHANGE.OK, STATUS_EXCHANGE.COMPLETED],
       failed: [
         STATUS_EXCHANGE.ERROR_ANTIFRAUD,
         STATUS_EXCHANGE.ERROR_BANK,
