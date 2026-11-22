@@ -1701,6 +1701,7 @@ export class TelegramQrBotService {
           suppressNotifications: true,
           telegramBotId: config.id,
           qrBotStaffId: state.creatorStaffId,
+          qrBotCreatorTelegramId: String(ctx.from.id),
           qrPaymentProviderScope: state.creatorStaffId ? "staff" : "admin",
           notificationChatId: staffChatId || config.adminChatId || undefined,
           qrSystemRate: state.systemRate,
@@ -1827,6 +1828,7 @@ export class TelegramQrBotService {
         suppressNotifications: true,
         telegramBotId: config.id,
         qrBotStaffId: state.creatorStaffId,
+        qrBotCreatorTelegramId: String(ctx.from.id),
         qrPaymentProviderScope: state.creatorStaffId ? "staff" : "admin",
         qrSystemRate:
           Number.isFinite(systemRate) && Number(systemRate) > 0

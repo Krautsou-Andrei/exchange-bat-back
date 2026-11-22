@@ -1375,10 +1375,13 @@ export class TelegramUpdate implements OnModuleInit {
   private async renderManualPaymentReviewMessage(payment: {
     id: string;
     externalId: string;
+    exchangeId: string;
     userId: string;
     provider: string | null;
     fromAmount: number;
     fromCurrency: string;
+    toAmount: number;
+    toCurrency: string;
     callbackPayload: unknown;
     exchange: any;
   }) {
@@ -1416,6 +1419,15 @@ export class TelegramUpdate implements OnModuleInit {
         paymentId: this.escapeTelegramHtml(payment.externalId),
         amount: this.escapeTelegramHtml(
           `${payment.fromAmount} ${payment.fromCurrency}`,
+        ),
+        exchangeId: this.escapeTelegramHtml(
+          payment.exchange?.id || payment.exchangeId,
+        ),
+        toAmount: this.escapeTelegramHtml(
+          String(payment.exchange?.toAmount || payment.toAmount),
+        ),
+        toCurrency: this.escapeTelegramHtml(
+          payment.exchange?.toCurrency || payment.toCurrency,
         ),
         expectedPayerName: this.escapeTelegramHtml(expectedPayerName),
         payerName: this.escapeTelegramHtml(payerName),

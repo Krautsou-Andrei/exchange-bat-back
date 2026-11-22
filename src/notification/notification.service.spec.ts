@@ -211,6 +211,134 @@ describe("NotificationService", () => {
     ]);
   });
 
+  it("renders pending bank data instructions with payment and exchange details", async () => {
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          firstName: "Verified",
+          lastName: "Client",
+        }),
+      },
+    };
+    const renderTemplate = jest.fn().mockResolvedValue("Review message");
+    const service = new NotificationService(
+      prisma as never,
+      {} as never,
+      { renderTemplate } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await service.renderPaymentManualReviewMessage({
+      id: "payment-id",
+      exchangeId: "exchange-id",
+      userId: "user-id",
+      provider: "doverkapay",
+      externalId: "provider-order-id",
+      fromAmount: 1500,
+      fromCurrency: "RUB",
+      toAmount: 20,
+      toCurrency: "USDT",
+      payerName: null,
+      callbackPayload: { payer_name: null },
+      exchange: {
+        id: "exchange-id",
+        fromAmount: 1500,
+        fromCurrency: "RUB",
+        toAmount: 20,
+        toCurrency: "USDT",
+      },
+    } as never);
+
+    expect(renderTemplate).toHaveBeenCalledWith(
+      "PAYMENT_MANUAL_REVIEW_BANK_DATA_PENDING",
+      expect.objectContaining({
+        paymentId: "provider-order-id",
+        exchangeId: "exchange-id",
+        amount: "1500 RUB",
+        toAmount: "20",
+        toCurrency: "USDT",
+      }),
+    );
+  });
+
+  it("delivers a QR bank-review card to its group and QR creator", async () => {
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          firstName: "Verified",
+          lastName: "Client",
+        }),
+      },
+      payment: { update: jest.fn().mockResolvedValue(undefined) },
+    };
+    const service = new NotificationService(
+      prisma as never,
+      {} as never,
+      {
+        renderTemplate: jest.fn().mockResolvedValue("Review message"),
+      } as never,
+      {
+        callbackButton: jest.fn((text, callbackData) =>
+          Promise.resolve({ text, callback_data: callbackData }),
+        ),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const route = {
+      chatId: "-100123",
+      creatorTelegramId: "creator-telegram-id",
+      bot: { telegram: {} },
+    };
+    const sendToGroup = jest.fn().mockResolvedValue({ message_id: 71 });
+    const sendToCreator = jest.fn().mockResolvedValue({ message_id: 72 });
+    (service as any).getBotExchangeRoute = jest.fn().mockResolvedValue(route);
+    (service as any).sendBotExchangeTopic = sendToGroup;
+    (service as any).sendBotExchangeCreator = sendToCreator;
+
+    await service.paymentManualReviewRequired({
+      id: "payment-id",
+      exchangeId: "exchange-id",
+      userId: "user-id",
+      provider: "doverkapay",
+      externalId: "provider-order-id",
+      fromAmount: 1500,
+      fromCurrency: "RUB",
+      toAmount: 20,
+      toCurrency: "USDT",
+      payerName: null,
+      callbackPayload: { payer_name: null },
+      exchange: {
+        id: "exchange-id",
+        telegramBotId: "bot-id",
+        notificationChatId: "-100123",
+        qrBotCreatorTelegramId: "creator-telegram-id",
+      },
+    } as never);
+
+    expect(sendToGroup).toHaveBeenCalledWith(route, "Review message", []);
+    expect(sendToCreator).toHaveBeenCalledWith(route, "Review message", []);
+    expect(prisma.payment.update).toHaveBeenCalledWith({
+      where: { id: "payment-id" },
+      data: {
+        manualReviewMessages: [
+          { chatId: "-100123", messageId: 71 },
+          {
+            chatId: "creator-telegram-id",
+            messageId: 72,
+            isCreatorDirect: true,
+          },
+        ],
+      },
+    });
+  });
+
   it("keeps and updates the manual-review message in the mini-app support topic", async () => {
     const prisma = {
       user: {

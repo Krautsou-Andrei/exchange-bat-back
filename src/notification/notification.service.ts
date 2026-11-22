@@ -27,6 +27,7 @@ type ManualReviewMessage = {
   chatId: string;
   messageId: number;
   threadId?: number;
+  isCreatorDirect?: boolean;
 };
 
 @Injectable()
@@ -168,6 +169,15 @@ export class NotificationService {
       if (!options?.suppressBotExchangeStatusMessage) {
         // QR channel messages contain only the payment status.
         await this.sendBotExchangeTopic(exchangeRoute, messageAdmin);
+        await this.sendBotExchangeCreator(exchangeRoute, messageAdmin).catch(
+          (error) => {
+            console.error("[notification] QR creator status delivery failed", {
+              exchangeId: payment.exchange?.id,
+              creatorTelegramId: exchangeRoute.creatorTelegramId,
+              message: error instanceof Error ? error.message : String(error),
+            });
+          },
+        );
       }
     } else if (statusUser) {
       const keyboard =
@@ -321,7 +331,11 @@ export class NotificationService {
         "payer.declared_phone",
       ]) || "не передан";
     const provider = payment.provider === "arbipay" ? "ArbiPay" : "DoverkaPay";
-    const amount = `${payment.fromAmount} ${payment.fromCurrency}`;
+    const fromAmount = payment.exchange?.fromAmount || payment.fromAmount;
+    const fromCurrency = payment.exchange?.fromCurrency || payment.fromCurrency;
+    const toAmount = payment.exchange?.toAmount || payment.toAmount;
+    const toCurrency = payment.exchange?.toCurrency || payment.toCurrency;
+    const amount = `${fromAmount} ${fromCurrency}`;
 
     return this.telegramMessageService.renderTemplate(
       hasBankIdentity
@@ -331,6 +345,15 @@ export class NotificationService {
         provider: this.escapeTelegramHtml(provider),
         paymentId: this.escapeTelegramHtml(payment.externalId),
         amount: this.escapeTelegramHtml(amount),
+        exchangeId: this.escapeTelegramHtml(
+          payment.exchange?.id || payment.exchangeId || payment.id,
+        ),
+        toAmount: this.escapeTelegramHtml(
+          toAmount === undefined || toAmount === null
+            ? "не указано"
+            : String(toAmount),
+        ),
+        toCurrency: this.escapeTelegramHtml(toCurrency || "не указана"),
         expectedPayerName: this.escapeTelegramHtml(expectedPayerName),
         payerName: this.escapeTelegramHtml(payerName),
         payerPhone: this.escapeTelegramHtml(payerPhone),
@@ -402,6 +425,25 @@ export class NotificationService {
         messageId: channelMessage.message_id,
         ...(exchangeRoute.threadId ? { threadId: exchangeRoute.threadId } : {}),
       });
+      const creatorMessage = await this.sendBotExchangeCreator(
+        exchangeRoute,
+        message,
+        keyboard,
+      ).catch((error) => {
+        console.error("[payment-manual-review] QR creator delivery failed", {
+          paymentId: payment.id,
+          creatorTelegramId: exchangeRoute.creatorTelegramId,
+          message: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+      });
+      if (creatorMessage && exchangeRoute.creatorTelegramId) {
+        messages.push({
+          chatId: exchangeRoute.creatorTelegramId,
+          messageId: creatorMessage.message_id,
+          isCreatorDirect: true,
+        });
+      }
       await this.prisma.payment.update({
         where: { id: payment.id },
         data: { manualReviewMessages: messages },
@@ -511,15 +553,20 @@ export class NotificationService {
 
           if (route && errorMessage.includes("message can't be edited")) {
             try {
-              const replacement = await this.sendBotExchangeTopic(
-                route,
-                message,
-                keyboard,
-              );
+              const replacement = target.isCreatorDirect
+                ? await this.sendBotExchangeCreator(route, message, keyboard)
+                : await this.sendBotExchangeTopic(route, message, keyboard);
+              if (!replacement) return target;
               return {
-                chatId: String(route.chatId),
+                chatId: target.isCreatorDirect
+                  ? String(route.creatorTelegramId)
+                  : String(route.chatId),
                 messageId: replacement.message_id,
-                ...(route.threadId ? { threadId: route.threadId } : {}),
+                ...(target.isCreatorDirect
+                  ? { isCreatorDirect: true }
+                  : route.threadId
+                    ? { threadId: route.threadId }
+                    : {}),
               };
             } catch (replacementError) {
               console.error(
@@ -710,10 +757,18 @@ export class NotificationService {
     if (!exchange.telegramBotId || !exchange.notificationChatId) {
       return null;
     }
-    const config = await this.prisma.telegramBot.findUnique({
-      where: { id: exchange.telegramBotId },
-      select: { botToken: true, botUsername: true },
-    });
+    const [config, creatorStaff] = await Promise.all([
+      this.prisma.telegramBot.findUnique({
+        where: { id: exchange.telegramBotId },
+        select: { botToken: true, botUsername: true },
+      }),
+      exchange.qrBotCreatorTelegramId || !exchange.qrBotStaffId
+        ? Promise.resolve(null)
+        : this.prisma.qrBotStaff.findUnique({
+            where: { id: exchange.qrBotStaffId },
+            select: { telegramId: true },
+          }),
+    ]);
     if (!config) {
       console.error("[notification] exchange Telegram bot was deleted", {
         exchangeId: exchange.id,
@@ -727,6 +782,10 @@ export class NotificationService {
       chatId: exchange.notificationChatId,
       threadId: exchange.notificationThreadId || undefined,
       exchangeId: exchange.id,
+      creatorTelegramId:
+        exchange.qrBotCreatorTelegramId ||
+        creatorStaff?.telegramId ||
+        undefined,
     };
   }
 
@@ -742,6 +801,20 @@ export class NotificationService {
       ...(route.threadId ? { message_thread_id: route.threadId } : {}),
       parse_mode: "HTML",
       reply_markup: replyMarkup,
+    });
+  }
+
+  private async sendBotExchangeCreator(
+    route: Awaited<ReturnType<NotificationService["getBotExchangeRoute"]>> & {},
+    message: string,
+    keyboard?: InlineKeyboardButton[][],
+  ) {
+    if (!route.creatorTelegramId) return null;
+    return route.bot.telegram.sendMessage(route.creatorTelegramId, message, {
+      parse_mode: "HTML",
+      ...(keyboard?.length
+        ? { reply_markup: Markup.inlineKeyboard(keyboard).reply_markup }
+        : {}),
     });
   }
 

@@ -589,6 +589,7 @@ model Exchange {
   commissionBlockChein   String?
   telegramBotId          String?
   qrBotStaffId           String?
+  qrBotCreatorTelegramId String?
   notificationChatId     String?
   notificationThreadId   Int?
   qrPaymentProviderScope String?
@@ -606,6 +607,7 @@ model Exchange {
   @@index([userId])
   @@index([telegramBotId])
   @@index([qrBotStaffId])
+  @@index([qrBotCreatorTelegramId])
 }
 
 model Payment {

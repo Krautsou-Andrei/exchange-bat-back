@@ -48,6 +48,8 @@ export class TelegramMessageService {
       "__EXCHANGE_CREATED_ADMIN_TEMPLATE_VERSION_20261023_1__";
     const paymentStatusTemplateVersionKey =
       "__PAYMENT_STATUS_TEMPLATE_VERSION_20261122_1__";
+    const manualReviewPendingTemplateVersionKey =
+      "__MANUAL_REVIEW_PENDING_TEMPLATE_VERSION_20261122_1__";
 
     await this.prisma.telegramMessage.createMany({
       data: defaults.map((value) => ({
@@ -208,6 +210,10 @@ export class TelegramMessageService {
       defaults,
       paymentStatusTemplateVersionKey,
     );
+    await this.seedManualReviewPendingTemplateOnce(
+      defaults,
+      manualReviewPendingTemplateVersionKey,
+    );
     await this.updateLegacyExternalPaymentReviewTemplate(defaults);
     await this.seedOfflineCashTemplatesOnce(defaults);
   }
@@ -313,6 +319,49 @@ export class TelegramMessageService {
         data: {
           key: versionKey,
           label: "Payment status template version",
+          text: "2026-11-22.1",
+        },
+      }),
+    ]);
+  }
+
+  private async seedManualReviewPendingTemplateOnce(
+    defaults: typeof TELEGRAM_MESSAGE_CATALOG,
+    versionKey: string,
+  ) {
+    const version = await this.prisma.telegramMessage.findUnique({
+      where: { key: versionKey },
+      select: { key: true },
+    });
+    if (version) return;
+
+    const template = defaults.find(
+      (value) => value.key === "PAYMENT_MANUAL_REVIEW_BANK_DATA_PENDING",
+    );
+    if (!template) return;
+
+    const legacyText =
+      "<b>Платёж получен</b>\n\nПровайдер: <b>{{provider}}</b>\nПлатёж: <code>{{paymentId}}</code>\nСумма: <b>{{amount}}</b>\nФИО, для которого создан QR: <b>{{expectedPayerName}}</b>\nФИО плательщика: <b>{{payerName}}</b>\nТелефон плательщика: <b>{{payerPhone}}</b>\n\nЗавершить платёж можно будет только после проверки данных банком. Это занимает 30-60 секунд, ожидайте обновления.\n\nНесовпадение данных плательщика и верифицированного пользователя ведёт к возврату платежа отправителю и штрафу.";
+    const fields = ["text", "textEn", "textTh", "textZh"] as const;
+
+    await this.prisma.$transaction([
+      ...fields.map((field) =>
+        this.prisma.telegramMessage.updateMany({
+          where: { key: template.key, [field]: legacyText },
+          data: { [field]: template[field] || template.text },
+        }),
+      ),
+      this.prisma.telegramMessage.updateMany({
+        where: {
+          key: template.key,
+          label: "Платёж: получен, ожидается проверка данных банка",
+        },
+        data: { label: template.label },
+      }),
+      this.prisma.telegramMessage.create({
+        data: {
+          key: versionKey,
+          label: "Manual review pending template version",
           text: "2026-11-22.1",
         },
       }),

@@ -46,6 +46,7 @@ type ExchangeDeliveryOptions = {
   suppressNotifications?: boolean;
   telegramBotId?: string;
   qrBotStaffId?: string;
+  qrBotCreatorTelegramId?: string;
   qrPaymentProviderScope?: QrPaymentProviderScope;
   qrSystemRate?: number;
   qrSoldRate?: number;
@@ -327,6 +328,7 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
           commissionBlockChein: dto.commissionBlockChein,
           telegramBotId: deliveryOptions?.telegramBotId,
           qrBotStaffId: deliveryOptions?.qrBotStaffId,
+          qrBotCreatorTelegramId: deliveryOptions?.qrBotCreatorTelegramId,
           qrPaymentProviderScope:
             deliveryOptions?.qrPaymentProviderScope || "staff",
           qrSystemRate: deliveryOptions?.qrSystemRate,
