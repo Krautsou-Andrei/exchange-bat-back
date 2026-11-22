@@ -165,9 +165,7 @@ export class ExchangePaymentAutoCancelService
             )
           : isDoverkaPay
             ? await this.rubPaymentProvider.getDoverkaPayPaymentStatus(
-                currentPayment.providerPaymentId ||
-                  currentPayment.paymentId ||
-                  currentPayment.externalId,
+                currentPayment.externalId,
               )
             : await this.rubPaymentProvider.getNspkPaymentStatus(
                 currentPayment.externalId,

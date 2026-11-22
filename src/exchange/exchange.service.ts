@@ -480,14 +480,14 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
         "externalId",
         "order_id",
         "orderId",
+        "order_transaction_id",
+        "orderTransactionId",
         "payment_id",
         "paymentId",
         "externalPaymentId",
         "external_payment_id",
         "transaction_id",
         "transactionId",
-        "order_transaction_id",
-        "orderTransactionId",
         "uid",
         "tracking_id",
         "trackingId",
@@ -548,6 +548,8 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
         this.firstStringFromSources(
           [order, payload],
           [
+            "order_transaction_id",
+            "orderTransactionId",
             "id_order_glob",
             "providerPaymentId",
             "payment_id",
@@ -641,6 +643,8 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
     const providerPaymentId = this.firstStringFromSources(
       [order, payload],
       [
+        "order_transaction_id",
+        "orderTransactionId",
         "id_order_glob",
         "providerPaymentId",
         "payment_id",
@@ -1225,9 +1229,7 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
             payment.providerPaymentId || payment.paymentId || "",
           )
         : await this.rubPaymentProvider.getDoverkaPayPaymentStatus(
-            payment.providerPaymentId ||
-              payment.paymentId ||
-              payment.externalId,
+            payment.externalId,
           );
     if (!providerStatus) {
       throw new BadRequestException("Provider payment details were not found");
@@ -1769,9 +1771,7 @@ export class ExchangeService implements OnModuleInit, OnModuleDestroy {
               )
             : payment.provider === PAYMENT_PROVIDERS.RUB_DOVERKAPAY
               ? await this.rubPaymentProvider.getDoverkaPayPaymentStatus(
-                  payment.providerPaymentId ||
-                    payment.paymentId ||
-                    payment.externalId,
+                  payment.externalId,
                 )
               : await this.rubPaymentProvider.getNspkPaymentStatus(
                   payment.externalId,

@@ -566,6 +566,8 @@ describe("ExchangeService external payment status reconciliation", () => {
     const payment = {
       id: "payment-id",
       externalId: "order-id",
+      paymentId: "492626",
+      providerPaymentId: "492626",
       provider: "doverkapay",
       userId: "user-id",
       exchangeId: "exchange-id",
@@ -619,6 +621,10 @@ describe("ExchangeService external payment status reconciliation", () => {
     );
 
     await service.refreshManualProviderPaymentDetails(payment.id);
+
+    expect(provider.getDoverkaPayPaymentStatus).toHaveBeenCalledWith(
+      "order-id",
+    );
 
     expect(prisma.payment.update).toHaveBeenCalledWith(
       expect.objectContaining({

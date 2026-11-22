@@ -1002,7 +1002,12 @@ export class RubPaymentProviderService {
             2,
           ),
       );
-      return this.normalizeDoverkaPayResponse(response.data);
+      return {
+        ...this.normalizeDoverkaPayResponse(response.data),
+        // DoverkaPay uses this value, not its numeric `id`, in the status
+        // endpoint. We supplied it ourselves in the creation request.
+        providerPaymentId: params.externalId,
+      };
     } catch (error) {
       if (error instanceof HttpException) throw error;
       const details = this.getProviderErrorDetails(error);
@@ -1843,8 +1848,8 @@ export class RubPaymentProviderService {
 
   private normalizeDoverkaPayResponse(response: Record<string, unknown>) {
     const providerPaymentId = this.firstString(response, [
-      "id",
       "order_transaction_id",
+      "id",
     ]);
     // `link` is the actual bank/SBP payment link. `public_link` is only a
     // DoverkaPay hosted page and must not be returned to QR consumers.
@@ -1876,8 +1881,12 @@ export class RubPaymentProviderService {
 
   private normalizeDoverkaPayStatus(response: Record<string, unknown>) {
     const paymentUrl = this.firstString(response, ["link"]);
+    const providerPaymentId = this.firstString(response, [
+      "order_transaction_id",
+    ]);
     return {
       provider: PAYMENT_PROVIDERS.RUB_DOVERKAPAY,
+      providerPaymentId,
       status: this.firstString(response, ["status"]),
       paymentUrl,
       qrUrl: paymentUrl,

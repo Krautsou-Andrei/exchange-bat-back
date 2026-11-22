@@ -349,7 +349,7 @@ describe("RubPaymentProviderService DoverkaPay", () => {
 
     expect(result).toMatchObject({
       provider: "doverkapay",
-      providerPaymentId: "42",
+      providerPaymentId: "order-doverka",
       paymentUrl: "https://qr.nspk.ru/doverka",
       qrUrl: "https://qr.nspk.ru/doverka",
     });
@@ -370,6 +370,34 @@ describe("RubPaymentProviderService DoverkaPay", () => {
     );
     const request = post.mock.calls[0][1] as Record<string, unknown>;
     expect(request).not.toHaveProperty("amount");
+  });
+
+  it("checks payment status by order transaction id, not DoverkaPay numeric id", async () => {
+    process.env.DOVERKAPAY_API_URL = "https://api.doverkapay.test";
+    process.env.DOVERKAPAY_API_KEY = "dpk_test_key";
+    const get = jest.spyOn(axios, "get").mockResolvedValue({
+      status: 200,
+      data: {
+        id: 492626,
+        order_transaction_id: "order-doverka",
+        status: "PAID",
+      },
+    } as never);
+    const service = new RubPaymentProviderService({} as never);
+
+    await expect(
+      service.getDoverkaPayPaymentStatus("order-doverka"),
+    ).resolves.toMatchObject({
+      providerPaymentId: "order-doverka",
+      status: "PAID",
+    });
+
+    expect(get).toHaveBeenCalledWith(
+      "https://api.doverkapay.test/v1/payments/order-doverka",
+      expect.objectContaining({
+        headers: { Authorization: "Bearer dpk_test_key" },
+      }),
+    );
   });
 
   it("rejects a provider response that requires DoverkaPay KYC", async () => {
