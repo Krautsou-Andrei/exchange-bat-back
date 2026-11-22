@@ -49,7 +49,7 @@ export class TelegramMessageService {
     const paymentStatusTemplateVersionKey =
       "__PAYMENT_STATUS_TEMPLATE_VERSION_20261122_1__";
     const manualReviewPendingTemplateVersionKey =
-      "__MANUAL_REVIEW_PENDING_TEMPLATE_VERSION_20261122_1__";
+      "__MANUAL_REVIEW_PENDING_TEMPLATE_VERSION_20261122_2__";
 
     await this.prisma.telegramMessage.createMany({
       data: defaults.map((value) => ({
@@ -343,18 +343,69 @@ export class TelegramMessageService {
     const legacyText =
       "<b>Платёж получен</b>\n\nПровайдер: <b>{{provider}}</b>\nПлатёж: <code>{{paymentId}}</code>\nСумма: <b>{{amount}}</b>\nФИО, для которого создан QR: <b>{{expectedPayerName}}</b>\nФИО плательщика: <b>{{payerName}}</b>\nТелефон плательщика: <b>{{payerPhone}}</b>\n\nЗавершить платёж можно будет только после проверки данных банком. Это занимает 30-60 секунд, ожидайте обновления.\n\nНесовпадение данных плательщика и верифицированного пользователя ведёт к возврату платежа отправителю и штрафу.";
     const fields = ["text", "textEn", "textTh", "textZh"] as const;
+    const addMissingPaymentDetails = (value: string) => {
+      let result = value;
+      if (!result.includes("{{exchangeId}}")) {
+        result = result.replace(
+          "Платёж: <code>{{paymentId}}</code>",
+          "Платёж: <code>{{paymentId}}</code>\nID сделки: <code>{{exchangeId}}</code>",
+        );
+      }
+      if (!result.includes("{{toAmount}}")) {
+        result = result.replace(
+          "Сумма: <b>{{amount}}</b>",
+          "Сумма: <b>{{amount}}</b>\nПолучает: <b>{{toAmount}} {{toCurrency}}</b>",
+        );
+      }
+      if (!result.includes("Оплата находится в стадии обработки")) {
+        result = result.replace(
+          "\n\nНе завершайте сделку сейчас",
+          "\n\nОплата находится в стадии обработки на стороне банка.\n\nНе завершайте сделку сейчас",
+        );
+      }
+      return result;
+    };
+    const updateText = (
+      current: string | null | undefined,
+      fallback: string | undefined,
+    ) => {
+      const value = current || fallback || template.text;
+      return value === legacyText
+        ? fallback || template.text
+        : addMissingPaymentDetails(value);
+    };
+
+    const current = await this.prisma.telegramMessage.findUnique({
+      where: { key: template.key },
+      select: {
+        text: true,
+        textEn: true,
+        textTh: true,
+        textZh: true,
+      },
+    });
 
     await this.prisma.$transaction([
       ...fields.map((field) =>
         this.prisma.telegramMessage.updateMany({
-          where: { key: template.key, [field]: legacyText },
-          data: { [field]: template[field] || template.text },
+          where: { key: template.key, [field]: current?.[field] || null },
+          data: {
+            [field]: updateText(
+              current?.[field],
+              template[field] || template.text,
+            ),
+          },
         }),
       ),
       this.prisma.telegramMessage.updateMany({
         where: {
           key: template.key,
-          label: "Платёж: получен, ожидается проверка данных банка",
+          label: {
+            in: [
+              "Платёж: получен, ожидается проверка данных банка",
+              "Платёж: данные плательщика ещё не получены от банка",
+            ],
+          },
         },
         data: { label: template.label },
       }),
@@ -362,7 +413,7 @@ export class TelegramMessageService {
         data: {
           key: versionKey,
           label: "Manual review pending template version",
-          text: "2026-11-22.1",
+          text: "2026-11-22.2",
         },
       }),
     ]);
