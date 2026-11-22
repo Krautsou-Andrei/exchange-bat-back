@@ -113,6 +113,7 @@ export class NotificationService {
         undefined,
         toAmount,
         toCurrency,
+        payment.exchange?.id || payment.exchangeId,
       );
 
     if (status === STATUS_EXCHANGE.OK && payment.exchange && statusUser) {
@@ -337,10 +338,7 @@ export class NotificationService {
   }
 
   async paymentManualReviewKeyboard(
-    payment: Pick<
-      Payment,
-      "id" | "provider" | "callbackPayload" | "payerName"
-    >,
+    payment: Pick<Payment, "id" | "provider" | "callbackPayload" | "payerName">,
     target: "creator" | "admin" = "creator",
   ) {
     const hasBankIdentity =
@@ -403,39 +401,6 @@ export class NotificationService {
         messageId: channelMessage.message_id,
         ...(exchangeRoute.threadId ? { threadId: exchangeRoute.threadId } : {}),
       });
-
-      const creatorTelegramId = payment.exchange?.qrBotStaffId
-        ? await this.prisma.qrBotStaff
-            .findUnique({
-              where: { id: payment.exchange.qrBotStaffId },
-              select: { telegramId: true },
-            })
-            .then((staff) => staff?.telegramId)
-        : undefined;
-      if (creatorTelegramId) {
-        try {
-          const creatorMessage = await exchangeRoute.bot.telegram.sendMessage(
-            creatorTelegramId,
-            message,
-            {
-              parse_mode: "HTML",
-              ...(keyboard
-                ? { reply_markup: Markup.inlineKeyboard(keyboard).reply_markup }
-                : {}),
-            },
-          );
-          messages.push({
-            chatId: creatorTelegramId,
-            messageId: creatorMessage.message_id,
-          });
-        } catch (error) {
-          console.error("[payment-manual-review] creator bot delivery failed", {
-            paymentId: payment.id,
-            creatorTelegramId,
-            message: error instanceof Error ? error.message : String(error),
-          });
-        }
-      }
       await this.prisma.payment.update({
         where: { id: payment.id },
         data: { manualReviewMessages: messages },
@@ -476,10 +441,7 @@ export class NotificationService {
     const [message, keyboard] = await Promise.all([
       this.renderPaymentManualReviewOutcomeMessage(payment, outcome),
       outcome === "review"
-        ? this.paymentManualReviewKeyboard(
-            payment,
-            route ? "creator" : "admin",
-          )
+        ? this.paymentManualReviewKeyboard(payment, route ? "creator" : "admin")
         : Promise.resolve(undefined),
     ]);
     await Promise.all(
@@ -493,7 +455,10 @@ export class NotificationService {
               {
                 parse_mode: "HTML",
                 ...(keyboard
-                  ? { reply_markup: Markup.inlineKeyboard(keyboard).reply_markup }
+                  ? {
+                      reply_markup:
+                        Markup.inlineKeyboard(keyboard).reply_markup,
+                    }
                   : { reply_markup: { inline_keyboard: [] } }),
               },
             )
@@ -502,21 +467,21 @@ export class NotificationService {
               target.messageId,
               message,
               keyboard,
-            ))
-          .catch((error) => {
-            if (
-              error instanceof Error &&
-              error.message.includes("message is not modified")
-            ) {
-              return;
-            }
-            console.error("[payment-manual-review] message update failed", {
-              paymentId: payment.id,
-              chatId: target.chatId,
-              messageId: target.messageId,
-              message: error instanceof Error ? error.message : String(error),
-            });
-          }),
+            )
+        ).catch((error) => {
+          if (
+            error instanceof Error &&
+            error.message.includes("message is not modified")
+          ) {
+            return;
+          }
+          console.error("[payment-manual-review] message update failed", {
+            paymentId: payment.id,
+            chatId: target.chatId,
+            messageId: target.messageId,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }),
       ),
     );
   }
@@ -695,12 +660,13 @@ export class NotificationService {
     message: string,
     keyboard?: InlineKeyboardButton[][],
   ) {
+    const replyMarkup = keyboard?.length
+      ? Markup.inlineKeyboard(keyboard).reply_markup
+      : Markup.removeKeyboard().reply_markup;
     return route.bot.telegram.sendMessage(route.chatId, message, {
       ...(route.threadId ? { message_thread_id: route.threadId } : {}),
       parse_mode: "HTML",
-      ...(keyboard
-        ? { reply_markup: Markup.inlineKeyboard(keyboard).reply_markup }
-        : {}),
+      reply_markup: replyMarkup,
     });
   }
 

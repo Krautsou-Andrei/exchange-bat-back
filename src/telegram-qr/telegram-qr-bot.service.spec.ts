@@ -53,6 +53,13 @@ describe("TelegramQrBotService USDT pair selection", () => {
       } as never,
       5700,
       "-100123",
+      {
+        keyboard: {
+          reply_markup: {
+            inline_keyboard: [[{ text: "Не отправлять в группу" }]],
+          },
+        } as never,
+      },
     );
 
     expect(sendMessage).toHaveBeenCalledWith(
@@ -60,7 +67,10 @@ describe("TelegramQrBotService USDT pair selection", () => {
       expect.stringContaining(
         "ID пользователя в БД: <code>user-id</code>\nФИО: Иван Петров",
       ),
-      expect.anything(),
+      expect.objectContaining({
+        parse_mode: "HTML",
+        reply_markup: expect.objectContaining({ remove_keyboard: true }),
+      }),
     );
   });
 

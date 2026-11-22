@@ -799,6 +799,7 @@ Choose the section you need in the menu below.`,
   UPDATE_ADMIN_MESSAGE_PAYMENT: {
     label: "Админу: статус платежа",
     text: `<b>Платеж {{statusText}}</b>
+Сделка: <code>{{exchangeId}}</code>
 Сумма: {{amount}}
 Получает: {{toAmount}} {{toCurrency}}
 Пользователь: {{userName}}
@@ -806,6 +807,7 @@ Choose the section you need in the menu below.`,
 Telegram ID: {{telegramId}}
 ФИО: {{fullName}}`,
     textEn: `<b>Payment {{statusText}}</b>
+Exchange: <code>{{exchangeId}}</code>
 Amount: {{amount}}
 Receives: {{toAmount}} {{toCurrency}}
 User: {{userName}}
@@ -813,6 +815,7 @@ Internal user ID: <code>{{userId}}</code>
 Telegram ID: {{telegramId}}
 Full name: {{fullName}}`,
     textTh: `<b>การชำระเงิน {{statusText}}</b>
+รายการแลกเปลี่ยน: <code>{{exchangeId}}</code>
 จำนวน: {{amount}}
 ได้รับ: {{toAmount}} {{toCurrency}}
 ผู้ใช้: {{userName}}
@@ -820,6 +823,7 @@ Full name: {{fullName}}`,
 Telegram ID: {{telegramId}}
 ชื่อเต็ม: {{fullName}}`,
     textZh: `<b>付款{{statusText}}</b>
+交易: <code>{{exchangeId}}</code>
 金额: {{amount}}
 获得: {{toAmount}} {{toCurrency}}
 用户: {{userName}}

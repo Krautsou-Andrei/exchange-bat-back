@@ -47,7 +47,7 @@ export class TelegramMessageService {
     const exchangeCreatedAdminTemplateVersionKey =
       "__EXCHANGE_CREATED_ADMIN_TEMPLATE_VERSION_20261023_1__";
     const paymentStatusTemplateVersionKey =
-      "__PAYMENT_STATUS_TEMPLATE_VERSION_20261115_1__";
+      "__PAYMENT_STATUS_TEMPLATE_VERSION_20261122_1__";
 
     await this.prisma.telegramMessage.createMany({
       data: defaults.map((value) => ({
@@ -259,18 +259,23 @@ export class TelegramMessageService {
     const current = await this.prisma.telegramMessage.findUnique({
       where: { key: template.key },
     });
-    const addReceiveLine = (
+    const addPaymentStatusLines = (
       text: string | null | undefined,
       fallback: string | undefined,
-      line: string,
+      receiveLine: string,
+      exchangeLine: string,
     ) => {
       const value = text || fallback || "";
-      if (value.includes("{{toAmount}}")) return value;
-
       const userLine = "Пользователь: {{userName}}";
-      return value.includes(userLine)
-        ? value.replace(userLine, `${line}\n${userLine}`)
-        : `${value.trimEnd()}\n${line}`;
+      const withReceive = value.includes("{{toAmount}}")
+        ? value
+        : value.includes(userLine)
+          ? value.replace(userLine, `${receiveLine}\n${userLine}`)
+          : `${value.trimEnd()}\n${receiveLine}`;
+
+      return withReceive.includes("{{exchangeId}}")
+        ? withReceive
+        : `${withReceive.trimEnd()}\n${exchangeLine}`;
     };
 
     await this.prisma.$transaction([
@@ -278,25 +283,29 @@ export class TelegramMessageService {
         where: { key: template.key },
         data: {
           label: current?.label || template.label,
-          text: addReceiveLine(
+          text: addPaymentStatusLines(
             current?.text,
             template.text,
             "Получает: {{toAmount}} {{toCurrency}}",
+            "Сделка: <code>{{exchangeId}}</code>",
           ),
-          textEn: addReceiveLine(
+          textEn: addPaymentStatusLines(
             current?.textEn,
             template.textEn,
             "Receives: {{toAmount}} {{toCurrency}}",
+            "Exchange: <code>{{exchangeId}}</code>",
           ),
-          textTh: addReceiveLine(
+          textTh: addPaymentStatusLines(
             current?.textTh,
             template.textTh,
             "ได้รับ: {{toAmount}} {{toCurrency}}",
+            "รายการแลกเปลี่ยน: <code>{{exchangeId}}</code>",
           ),
-          textZh: addReceiveLine(
+          textZh: addPaymentStatusLines(
             current?.textZh,
             template.textZh,
             "获得: {{toAmount}} {{toCurrency}}",
+            "交易: <code>{{exchangeId}}</code>",
           ),
         },
       }),
@@ -304,7 +313,7 @@ export class TelegramMessageService {
         data: {
           key: versionKey,
           label: "Payment status template version",
-          text: "2026-11-15.1",
+          text: "2026-11-22.1",
         },
       }),
     ]);
@@ -832,11 +841,13 @@ export class TelegramMessageService {
     language?: string,
     toAmount?: string,
     toCurrency?: string,
+    exchangeId?: string | null,
   ) {
     return this.render(
       "UPDATE_ADMIN_MESSAGE_PAYMENT",
       {
         amount,
+        exchangeId: exchangeId || "не указан",
         toAmount: toAmount || "не указано",
         toCurrency: toCurrency || "",
         statusText: await this.getPaymentStatusText(status, language),

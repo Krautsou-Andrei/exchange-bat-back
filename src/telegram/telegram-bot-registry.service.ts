@@ -178,6 +178,25 @@ export class TelegramBotRegistryService
     const bot = new Telegraf<Context>(
       this.secretCrypto.decrypt(config.botToken)!,
     );
+    bot.use(async (ctx, next) => {
+      if (
+        config.functionality === TELEGRAM_BOT_FUNCTIONALITY.EXCHANGE_QR &&
+        this.isGroupChat(ctx)
+      ) {
+        const callbackData = (
+          ctx.callbackQuery as { data?: string } | undefined
+        )?.data;
+        // Groups configured for QR notifications must stay operationally
+        // quiet: only payment-review actions belong to a status message.
+        if (
+          !callbackData ||
+          !/^(payrev|ext(?:kyc|review)):/.test(callbackData)
+        ) {
+          return;
+        }
+      }
+      return next();
+    });
     bot.start(async (ctx) => {
       await this.users.findOrCreateUser(String(ctx.from.id), ctx.from.username);
       if (config.functionality === TELEGRAM_BOT_FUNCTIONALITY.OFFLINE_CASH) {
@@ -791,6 +810,10 @@ export class TelegramBotRegistryService
       this.bots.delete(config.id);
       console.error(`Failed to launch @${config.botUsername}`, error);
     });
+  }
+
+  private isGroupChat(ctx: Context) {
+    return ctx.chat?.type === "group" || ctx.chat?.type === "supergroup";
   }
 
   private postRuntime() {

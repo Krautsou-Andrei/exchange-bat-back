@@ -2717,10 +2717,7 @@ export class TelegramQrBotService {
       where: { id: state.userId },
       select: { firstName: true, lastName: true },
     });
-    const exchangeUserName = [
-      exchangeUser?.firstName,
-      exchangeUser?.lastName,
-    ]
+    const exchangeUserName = [exchangeUser?.firstName, exchangeUser?.lastName]
       .filter((value): value is string => Boolean(value?.trim()))
       .join(" ");
     const exchangeUserInfo = [
@@ -2751,7 +2748,10 @@ export class TelegramQrBotService {
             `${state.fromAmount} ${state.fromCurrency} → ${toAmount} ${state.toCurrency}`,
             `Метод выплаты: ${payoutMethod || "не указан"}`,
           ].join("\n"),
-        { parse_mode: "HTML", ...(options?.keyboard || {}) },
+        {
+          parse_mode: "HTML",
+          reply_markup: Markup.removeKeyboard().reply_markup,
+        },
       );
       return { chatId };
     }
