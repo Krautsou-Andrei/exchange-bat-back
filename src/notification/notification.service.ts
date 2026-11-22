@@ -623,24 +623,42 @@ export class NotificationService {
     }
     const user = await this.prisma.user.findUnique({
       where: { id: payment.userId },
-      select: {
-        id: true,
-        username: true,
-        telegramId: true,
-        firstName: true,
-        lastName: true,
-      },
+      select: { firstName: true, lastName: true },
     });
+    const callback = this.getManualPaymentReviewCallback(
+      payment.callbackPayload,
+      payment.provider,
+    );
+    const expectedPayerName =
+      [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
+      "не указано";
+    const payerName =
+      payment.payerName ||
+      this.firstString(
+        callback,
+        payment.provider === "arbipay"
+          ? ["payer.declared_name", "payer.provider_name", "payer_name"]
+          : ["payer_name", "payer.name"],
+      ) ||
+      "не передано";
+    const payerPhone =
+      this.firstString(callback, [
+        "payer_phone",
+        "payer.provider_contact",
+        "payer.declared_phone",
+      ]) || "не передан";
+    const provider = payment.provider === "arbipay" ? "ArbiPay" : "DoverkaPay";
     const amount = `${payment.exchange?.fromAmount || payment.fromAmount} ${payment.exchange?.fromCurrency || payment.fromCurrency}`;
-    const toAmount = String(payment.exchange?.toAmount || payment.toAmount);
-    const toCurrency = payment.exchange?.toCurrency || payment.toCurrency;
-    return this.telegramMessageService.updateAdminMessagePayment(
-      amount,
-      STATUS_EXCHANGE.OK,
-      user,
-      undefined,
-      toAmount,
-      toCurrency,
+    return this.telegramMessageService.renderTemplate(
+      "PAYMENT_MANUAL_REVIEW_CONFIRMED_IN_CHAT",
+      {
+        provider: this.escapeTelegramHtml(provider),
+        paymentId: this.escapeTelegramHtml(payment.externalId),
+        amount: this.escapeTelegramHtml(amount),
+        expectedPayerName: this.escapeTelegramHtml(expectedPayerName),
+        payerName: this.escapeTelegramHtml(payerName),
+        payerPhone: this.escapeTelegramHtml(payerPhone),
+      },
     );
   }
 

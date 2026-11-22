@@ -265,6 +265,54 @@ describe("NotificationService", () => {
     );
   });
 
+  it("renders the received-payment card after manual confirmation", async () => {
+    const renderTemplate = jest.fn().mockResolvedValue("Payment received");
+    const service = new NotificationService(
+      {
+        user: {
+          findUnique: jest.fn().mockResolvedValue({
+            firstName: "Artur",
+            lastName: "Iamilov",
+          }),
+        },
+      } as never,
+      {} as never,
+      { renderTemplate } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await service.renderPaymentManualReviewOutcomeMessage(
+      {
+        id: "payment-id",
+        userId: "user-id",
+        provider: "doverkapay",
+        externalId: "cba12dab-29d9-4932-8258-66515c0a370b",
+        fromAmount: 100,
+        fromCurrency: "RUB",
+        payerName: "ELIZAVETA VLADIMIROVNA V.",
+        callbackPayload: { payer_phone: "+7******7560" },
+        exchange: null,
+      } as never,
+      "confirmed",
+    );
+
+    expect(renderTemplate).toHaveBeenCalledWith(
+      "PAYMENT_MANUAL_REVIEW_CONFIRMED_IN_CHAT",
+      expect.objectContaining({
+        provider: "DoverkaPay",
+        paymentId: "cba12dab-29d9-4932-8258-66515c0a370b",
+        amount: "100 RUB",
+        expectedPayerName: "Artur Iamilov",
+        payerName: "ELIZAVETA VLADIMIROVNA V.",
+        payerPhone: "+7******7560",
+      }),
+    );
+  });
+
   it("delivers a QR bank-review card to its group and QR creator", async () => {
     const prisma = {
       user: {
@@ -337,6 +385,95 @@ describe("NotificationService", () => {
         ],
       },
     });
+  });
+
+  it("adds review buttons to the QR creator's card after payer data arrives", async () => {
+    const directMessage = {
+      chatId: "creator-telegram-id",
+      messageId: 72,
+      isCreatorDirect: true,
+    };
+    const editMessageText = jest.fn().mockResolvedValue(undefined);
+    const service = new NotificationService(
+      {
+        user: {
+          findUnique: jest.fn().mockResolvedValue({
+            firstName: "Verified",
+            lastName: "Client",
+          }),
+        },
+        payment: {
+          findUnique: jest.fn().mockResolvedValue({
+            manualReviewMessages: [directMessage],
+          }),
+        },
+      } as never,
+      {} as never,
+      {
+        renderTemplate: jest.fn().mockResolvedValue("Review message"),
+      } as never,
+      {
+        callbackButton: jest.fn((text, callbackData) =>
+          Promise.resolve({ text, callback_data: callbackData }),
+        ),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const route = {
+      chatId: "-100123",
+      creatorTelegramId: "creator-telegram-id",
+      bot: { telegram: { editMessageText } },
+    };
+    (service as any).getBotExchangeRoute = jest.fn().mockResolvedValue(route);
+
+    await service.updatePaymentManualReviewMessages(
+      {
+        id: "payment-id",
+        userId: "user-id",
+        provider: "doverkapay",
+        externalId: "provider-order-id",
+        fromAmount: 1500,
+        fromCurrency: "RUB",
+        toAmount: 20,
+        toCurrency: "USDT",
+        payerName: "Ivan Petrov",
+        callbackPayload: { payer_name: "Ivan Petrov" },
+        manualReviewMessages: [directMessage],
+        exchange: {
+          id: "exchange-id",
+          telegramBotId: "bot-id",
+          notificationChatId: "-100123",
+          qrBotCreatorTelegramId: "creator-telegram-id",
+        },
+      } as never,
+      "review",
+    );
+
+    expect(editMessageText).toHaveBeenCalledWith(
+      "creator-telegram-id",
+      72,
+      undefined,
+      "Review message",
+      expect.objectContaining({
+        reply_markup: expect.objectContaining({
+          inline_keyboard: expect.arrayContaining([
+            [
+              expect.objectContaining({
+                callback_data: "payrev:confirm:payment-id",
+              }),
+            ],
+            [
+              expect.objectContaining({
+                callback_data: "payrev:admin:payment-id",
+              }),
+            ],
+          ]),
+        }),
+      }),
+    );
   });
 
   it("keeps and updates the manual-review message in the mini-app support topic", async () => {

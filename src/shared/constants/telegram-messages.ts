@@ -38,6 +38,10 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
     label: "Платёж: подтверждён после ручной проверки",
     text: "Платёж подтверждён.",
   },
+  PAYMENT_MANUAL_REVIEW_CONFIRMED_IN_CHAT: {
+    label: "Платёж: получен после подтверждения, карточка в чате",
+    text: "<b>Платёж получен</b>\n\nПровайдер: <b>{{provider}}</b>\nПлатёж: <code>{{paymentId}}</code>\nСумма: <b>{{amount}}</b>\nФИО, для которого создан QR: <b>{{expectedPayerName}}</b>\nФИО плательщика: <b>{{payerName}}</b>\nТелефон плательщика: <b>{{payerPhone}}</b>",
+  },
   PAYMENT_MANUAL_REVIEW_ADMIN_CONFIRMED_IN_CHAT: {
     label: "Платёж: администратор подтвердил в чате сделки",
     text: "Администратор подтвердил платёж <code>{{paymentId}}</code>.",
