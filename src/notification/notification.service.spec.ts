@@ -265,6 +265,57 @@ describe("NotificationService", () => {
     );
   });
 
+  it("passes receive amount to the payer-data review template", async () => {
+    const renderTemplate = jest.fn().mockResolvedValue("Review message");
+    const service = new NotificationService(
+      {
+        user: {
+          findUnique: jest.fn().mockResolvedValue({
+            firstName: "Verified",
+            lastName: "Client",
+          }),
+        },
+      } as never,
+      {} as never,
+      { renderTemplate } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await service.renderPaymentManualReviewMessage({
+      id: "payment-id",
+      exchangeId: "exchange-id",
+      userId: "user-id",
+      provider: "doverkapay",
+      externalId: "provider-order-id",
+      fromAmount: 50000,
+      fromCurrency: "RUB",
+      toAmount: 500,
+      toCurrency: "USDT",
+      payerName: "ELIZAVETA VLADIMIROVNA V.",
+      callbackPayload: { payer_name: "ELIZAVETA VLADIMIROVNA V." },
+      exchange: {
+        id: "exchange-id",
+        fromAmount: 50000,
+        fromCurrency: "RUB",
+        toAmount: 500,
+        toCurrency: "USDT",
+      },
+    } as never);
+
+    expect(renderTemplate).toHaveBeenCalledWith(
+      "PAYMENT_MANUAL_REVIEW_REQUIRED",
+      expect.objectContaining({
+        amount: "50000 RUB",
+        toAmount: "500",
+        toCurrency: "USDT",
+      }),
+    );
+  });
+
   it("renders the received-payment card after manual confirmation", async () => {
     const renderTemplate = jest.fn().mockResolvedValue("Payment received");
     const service = new NotificationService(
@@ -293,6 +344,8 @@ describe("NotificationService", () => {
         externalId: "cba12dab-29d9-4932-8258-66515c0a370b",
         fromAmount: 100,
         fromCurrency: "RUB",
+        toAmount: 20,
+        toCurrency: "USDT",
         payerName: "ELIZAVETA VLADIMIROVNA V.",
         callbackPayload: { payer_phone: "+7******7560" },
         exchange: null,
@@ -306,6 +359,8 @@ describe("NotificationService", () => {
         provider: "DoverkaPay",
         paymentId: "cba12dab-29d9-4932-8258-66515c0a370b",
         amount: "100 RUB",
+        toAmount: "20",
+        toCurrency: "USDT",
         expectedPayerName: "Artur Iamilov",
         payerName: "ELIZAVETA VLADIMIROVNA V.",
         payerPhone: "+7******7560",

@@ -50,6 +50,10 @@ export class TelegramMessageService {
       "__PAYMENT_STATUS_TEMPLATE_VERSION_20261122_1__";
     const manualReviewPendingTemplateVersionKey =
       "__MANUAL_REVIEW_PENDING_TEMPLATE_VERSION_20261122_2__";
+    const manualReviewRequiredTemplateVersionKey =
+      "__MANUAL_REVIEW_REQUIRED_TEMPLATE_VERSION_20261125_1__";
+    const manualReviewConfirmedTemplateVersionKey =
+      "__MANUAL_REVIEW_CONFIRMED_TEMPLATE_VERSION_20261126_1__";
 
     await this.prisma.telegramMessage.createMany({
       data: defaults.map((value) => ({
@@ -213,6 +217,14 @@ export class TelegramMessageService {
     await this.seedManualReviewPendingTemplateOnce(
       defaults,
       manualReviewPendingTemplateVersionKey,
+    );
+    await this.seedManualReviewRequiredTemplateOnce(
+      defaults,
+      manualReviewRequiredTemplateVersionKey,
+    );
+    await this.seedManualReviewConfirmedTemplateOnce(
+      defaults,
+      manualReviewConfirmedTemplateVersionKey,
     );
     await this.updateLegacyExternalPaymentReviewTemplate(defaults);
     await this.seedOfflineCashTemplatesOnce(defaults);
@@ -414,6 +426,156 @@ export class TelegramMessageService {
           key: versionKey,
           label: "Manual review pending template version",
           text: "2026-11-22.2",
+        },
+      }),
+    ]);
+  }
+
+  private async seedManualReviewRequiredTemplateOnce(
+    defaults: typeof TELEGRAM_MESSAGE_CATALOG,
+    versionKey: string,
+  ) {
+    const version = await this.prisma.telegramMessage.findUnique({
+      where: { key: versionKey },
+      select: { key: true },
+    });
+    if (version) return;
+
+    const template = defaults.find(
+      (value) => value.key === "PAYMENT_MANUAL_REVIEW_REQUIRED",
+    );
+    if (!template) return;
+
+    const current = await this.prisma.telegramMessage.findUnique({
+      where: { key: template.key },
+      select: { text: true, textEn: true, textTh: true, textZh: true },
+    });
+    const addReceiveAmount = (
+      value: string | null | undefined,
+      fallback: string | undefined,
+      receiveLine: string,
+    ) => {
+      const text = value || fallback || template.text;
+      const withFromLabel = text.replace(
+        "Сумма: <b>{{amount}}</b>",
+        "Сумма отдачи: <b>{{amount}}</b>",
+      );
+      if (withFromLabel.includes("{{toAmount}}")) return withFromLabel;
+      if (withFromLabel.includes("{{amount}}")) {
+        return withFromLabel.replace(
+          "{{amount}}</b>",
+          `{{amount}}</b>\\n${receiveLine}`,
+        );
+      }
+      return `${withFromLabel.trimEnd()}\\n${receiveLine}`;
+    };
+
+    await this.prisma.$transaction([
+      this.prisma.telegramMessage.update({
+        where: { key: template.key },
+        data: {
+          text: addReceiveAmount(
+            current?.text,
+            template.text,
+            "Сумма получения: <b>{{toAmount}} {{toCurrency}}</b>",
+          ),
+          textEn: addReceiveAmount(
+            current?.textEn,
+            template.textEn,
+            "Receive amount: <b>{{toAmount}} {{toCurrency}}</b>",
+          ),
+          textTh: addReceiveAmount(
+            current?.textTh,
+            template.textTh,
+            "จำนวนที่ได้รับ: <b>{{toAmount}} {{toCurrency}}</b>",
+          ),
+          textZh: addReceiveAmount(
+            current?.textZh,
+            template.textZh,
+            "收款金额: <b>{{toAmount}} {{toCurrency}}</b>",
+          ),
+        },
+      }),
+      this.prisma.telegramMessage.create({
+        data: {
+          key: versionKey,
+          label: "Manual review required template version",
+          text: "2026-11-25.1",
+        },
+      }),
+    ]);
+  }
+
+  private async seedManualReviewConfirmedTemplateOnce(
+    defaults: typeof TELEGRAM_MESSAGE_CATALOG,
+    versionKey: string,
+  ) {
+    const version = await this.prisma.telegramMessage.findUnique({
+      where: { key: versionKey },
+      select: { key: true },
+    });
+    if (version) return;
+
+    const template = defaults.find(
+      (value) => value.key === "PAYMENT_MANUAL_REVIEW_CONFIRMED_IN_CHAT",
+    );
+    if (!template) return;
+
+    const current = await this.prisma.telegramMessage.findUnique({
+      where: { key: template.key },
+      select: { text: true, textEn: true, textTh: true, textZh: true },
+    });
+    const addAmounts = (
+      value: string | null | undefined,
+      fallback: string | undefined,
+      receiveLine: string,
+    ) => {
+      const text = value || fallback || template.text;
+      const withFromLabel = text.replace(
+        "Сумма: <b>{{amount}}</b>",
+        "Сумма отдачи: <b>{{amount}}</b>",
+      );
+      if (withFromLabel.includes("{{toAmount}}")) return withFromLabel;
+      if (withFromLabel.includes("{{amount}}")) {
+        return withFromLabel.replace(
+          "{{amount}}</b>",
+          `{{amount}}</b>\\n${receiveLine}`,
+        );
+      }
+      return `${withFromLabel.trimEnd()}\\n${receiveLine}`;
+    };
+
+    await this.prisma.$transaction([
+      this.prisma.telegramMessage.update({
+        where: { key: template.key },
+        data: {
+          text: addAmounts(
+            current?.text,
+            template.text,
+            "Сумма получения: <b>{{toAmount}} {{toCurrency}}</b>",
+          ),
+          textEn: addAmounts(
+            current?.textEn,
+            template.textEn,
+            "Receive amount: <b>{{toAmount}} {{toCurrency}}</b>",
+          ),
+          textTh: addAmounts(
+            current?.textTh,
+            template.textTh,
+            "จำนวนที่ได้รับ: <b>{{toAmount}} {{toCurrency}}</b>",
+          ),
+          textZh: addAmounts(
+            current?.textZh,
+            template.textZh,
+            "收款金额: <b>{{toAmount}} {{toCurrency}}</b>",
+          ),
+        },
+      }),
+      this.prisma.telegramMessage.create({
+        data: {
+          key: versionKey,
+          label: "Manual review confirmed template version",
+          text: "2026-11-26.1",
         },
       }),
     ]);

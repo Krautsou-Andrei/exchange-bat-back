@@ -12,7 +12,7 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
 > = {
   PAYMENT_MANUAL_REVIEW_REQUIRED: {
     label: "Платёж: ручная проверка ФИО плательщика",
-    text: "<b>Требуется проверка платежа</b>\n\nПровайдер: <b>{{provider}}</b>\nПлатёж: <code>{{paymentId}}</code>\nСумма: <b>{{amount}}</b>\nФИО, для которого создан QR: <b>{{expectedPayerName}}</b>\nФИО плательщика: <b>{{payerName}}</b>\nТелефон плательщика: <b>{{payerPhone}}</b>\n\nПроверьте, что ФИО, для которого создан QR, совпадает с ФИО плательщика. Самостоятельно подтверждая платёж, вы берёте ответственность на себя.",
+    text: "<b>Требуется проверка платежа</b>\n\nПровайдер: <b>{{provider}}</b>\nПлатёж: <code>{{paymentId}}</code>\nСумма отдачи: <b>{{amount}}</b>\nСумма получения: <b>{{toAmount}} {{toCurrency}}</b>\nФИО, для которого создан QR: <b>{{expectedPayerName}}</b>\nФИО плательщика: <b>{{payerName}}</b>\nТелефон плательщика: <b>{{payerPhone}}</b>\n\nПроверьте, что ФИО, для которого создан QR, совпадает с ФИО плательщика. Самостоятельно подтверждая платёж, вы берёте ответственность на себя.",
   },
   PAYMENT_MANUAL_REVIEW_BANK_DATA_PENDING: {
     label: "Платёж: получен, ожидаются данные плательщика от банка",
@@ -40,7 +40,7 @@ export const DEFAULT_TELEGRAM_MESSAGE_TEMPLATES: Record<
   },
   PAYMENT_MANUAL_REVIEW_CONFIRMED_IN_CHAT: {
     label: "Платёж: получен после подтверждения, карточка в чате",
-    text: "<b>Платёж получен</b>\n\nПровайдер: <b>{{provider}}</b>\nПлатёж: <code>{{paymentId}}</code>\nСумма: <b>{{amount}}</b>\nФИО, для которого создан QR: <b>{{expectedPayerName}}</b>\nФИО плательщика: <b>{{payerName}}</b>\nТелефон плательщика: <b>{{payerPhone}}</b>",
+    text: "<b>Платёж получен</b>\n\nПровайдер: <b>{{provider}}</b>\nПлатёж: <code>{{paymentId}}</code>\nСумма отдачи: <b>{{amount}}</b>\nСумма получения: <b>{{toAmount}} {{toCurrency}}</b>\nФИО, для которого создан QR: <b>{{expectedPayerName}}</b>\nФИО плательщика: <b>{{payerName}}</b>\nТелефон плательщика: <b>{{payerPhone}}</b>",
   },
   PAYMENT_MANUAL_REVIEW_ADMIN_CONFIRMED_IN_CHAT: {
     label: "Платёж: администратор подтвердил в чате сделки",

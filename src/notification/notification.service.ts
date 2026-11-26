@@ -648,13 +648,23 @@ export class NotificationService {
         "payer.declared_phone",
       ]) || "не передан";
     const provider = payment.provider === "arbipay" ? "ArbiPay" : "DoverkaPay";
-    const amount = `${payment.exchange?.fromAmount || payment.fromAmount} ${payment.exchange?.fromCurrency || payment.fromCurrency}`;
+    const fromAmount = payment.exchange?.fromAmount || payment.fromAmount;
+    const fromCurrency = payment.exchange?.fromCurrency || payment.fromCurrency;
+    const toAmount = payment.exchange?.toAmount || payment.toAmount;
+    const toCurrency = payment.exchange?.toCurrency || payment.toCurrency;
+    const amount = `${fromAmount} ${fromCurrency}`;
     return this.telegramMessageService.renderTemplate(
       "PAYMENT_MANUAL_REVIEW_CONFIRMED_IN_CHAT",
       {
         provider: this.escapeTelegramHtml(provider),
         paymentId: this.escapeTelegramHtml(payment.externalId),
         amount: this.escapeTelegramHtml(amount),
+        toAmount: this.escapeTelegramHtml(
+          toAmount === undefined || toAmount === null
+            ? "не указано"
+            : String(toAmount),
+        ),
+        toCurrency: this.escapeTelegramHtml(toCurrency || "не указана"),
         expectedPayerName: this.escapeTelegramHtml(expectedPayerName),
         payerName: this.escapeTelegramHtml(payerName),
         payerPhone: this.escapeTelegramHtml(payerPhone),
