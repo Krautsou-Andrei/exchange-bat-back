@@ -182,34 +182,6 @@ export class OfflineCashService {
     return { data, total: data.length };
   }
 
-  async listAssignableCashierCandidates(botId: string, page = 1) {
-    const limit = 10;
-    const activeCashiers = await this.prisma.offlineCashier.findMany({
-      where: { botId, status: OFFLINE_CASHIER_STATUS.ACTIVE },
-      select: { telegramId: true },
-    });
-    const assignedTelegramIds = activeCashiers.map(
-      (cashier) => cashier.telegramId,
-    );
-    const where = {
-      telegramId:
-        assignedTelegramIds.length > 0
-          ? { notIn: assignedTelegramIds }
-          : { not: null },
-    };
-    const [data, total] = await Promise.all([
-      this.prisma.user.findMany({
-        where,
-        select: { id: true, telegramId: true, username: true, firstName: true },
-        orderBy: { updatedAt: "desc" },
-        skip: Math.max(page - 1, 0) * limit,
-        take: limit,
-      }),
-      this.prisma.user.count({ where }),
-    ]);
-    return { data, total, page, limit };
-  }
-
   async getCashierForTelegram(botId: string, telegramId: string) {
     return this.prisma.offlineCashier.findFirst({
       where: {
@@ -999,13 +971,14 @@ export class OfflineCashService {
 
   async createCashier(dto: CreateOfflineCashierDto, actorId?: string) {
     await this.requireOfflineBot(dto.botId);
+    const user = await this.requireCashierUser(dto.userId);
 
     const cashier = await this.prisma.offlineCashier.create({
       data: {
         botId: dto.botId,
-        telegramId: dto.telegramId.trim(),
-        displayName: dto.displayName.trim(),
-        username: dto.username?.trim() || null,
+        telegramId: user.telegramId,
+        displayName: user.displayName,
+        username: user.username,
       },
     });
     await this.audit(
@@ -1021,26 +994,16 @@ export class OfflineCashService {
   async provisionCashierDesk(input: {
     botId: string;
     title: string;
-    telegramId: string;
+    userId: string;
     actorId?: string;
   }) {
     await this.requireOfflineBot(input.botId);
-    const telegramId = input.telegramId.trim();
     const title = input.title.trim();
-    if (!/^\d+$/.test(telegramId) || !title) {
-      throw new BadRequestException(
-        "Укажите название кассы и корректный Telegram ID",
-      );
+    if (!title) {
+      throw new BadRequestException("Укажите название кассы");
     }
-    const user = await this.prisma.user.findUnique({
-      where: { telegramId },
-      select: { username: true },
-    });
-    if (!user) {
-      throw new BadRequestException(
-        "Пользователь ещё не запускал этого бота. Попросите его нажать /start и повторите ввод Telegram ID",
-      );
-    }
+    const user = await this.requireCashierUser(input.userId);
+    const telegramId = user.telegramId;
     const currencies = this.normalizeCurrencies(
       (await this.rates.getRates())
         .filter((rate) => rate.offlineCashEnabled)
@@ -1062,12 +1025,12 @@ export class OfflineCashService {
         create: {
           botId: input.botId,
           telegramId,
-          username: user.username || null,
-          displayName: title,
+          username: user.username,
+          displayName: user.displayName,
         },
         update: {
-          username: user.username || null,
-          displayName: title,
+          username: user.username,
+          displayName: user.displayName,
           status: OFFLINE_CASHIER_STATUS.ACTIVE,
         },
       });
@@ -1107,26 +1070,16 @@ export class OfflineCashService {
     botId: string;
     deskId: string;
     title: string;
-    telegramId: string;
+    userId: string;
     actorId?: string;
   }) {
     await this.requireOfflineBot(input.botId);
-    const telegramId = input.telegramId.trim();
     const title = input.title.trim();
-    if (!/^\d+$/.test(telegramId) || !title) {
-      throw new BadRequestException(
-        "Укажите название кассы и корректный Telegram ID",
-      );
+    if (!title) {
+      throw new BadRequestException("Укажите название кассы");
     }
-    const user = await this.prisma.user.findUnique({
-      where: { telegramId },
-      select: { username: true },
-    });
-    if (!user) {
-      throw new BadRequestException(
-        "Пользователь ещё не запускал этого бота. Попросите его нажать /start и повторите ввод Telegram ID",
-      );
-    }
+    const user = await this.requireCashierUser(input.userId);
+    const telegramId = user.telegramId;
 
     const result = await this.prisma.$transaction(async (tx) => {
       const desk = await tx.offlineCashDesk.findUnique({
@@ -1169,12 +1122,12 @@ export class OfflineCashService {
         create: {
           botId: input.botId,
           telegramId,
-          username: user.username || null,
-          displayName: title,
+          username: user.username,
+          displayName: user.displayName,
         },
         update: {
-          username: user.username || null,
-          displayName: title,
+          username: user.username,
+          displayName: user.displayName,
           status: OFFLINE_CASHIER_STATUS.ACTIVE,
         },
       });
@@ -2432,6 +2385,32 @@ export class OfflineCashService {
       throw new BadRequestException("Выберите активный бот офлайн-кассы");
     }
     return bot;
+  }
+
+  private async requireCashierUser(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId.trim() },
+      select: {
+        firstName: true,
+        lastName: true,
+        telegramId: true,
+        username: true,
+      },
+    });
+    if (!user?.telegramId) {
+      throw new BadRequestException(
+        "Пользователь не найден или ещё не запускал Telegram-бота",
+      );
+    }
+    const displayName = [user.firstName, user.lastName]
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+    return {
+      telegramId: user.telegramId,
+      username: user.username?.trim() || null,
+      displayName: displayName || user.username || user.telegramId,
+    };
   }
 
   private async assertDocumentChannelAccess(

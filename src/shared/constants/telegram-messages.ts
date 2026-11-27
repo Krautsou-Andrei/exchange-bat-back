@@ -203,25 +203,17 @@ EX88 支付 ID：<code>{{paymentId}}</code>
     label: "Офлайн-касса: ввод названия кассы",
     text: "Введите название новой кассы.",
   },
-  OFFLINE_CASH_ADMIN_CREATE_DESK_ENTER_TELEGRAM_ID: {
-    label: "Офлайн-касса: ввод Telegram ID кассира",
-    text: "Введите Telegram ID кассира для кассы <b>{{title}}</b>. Пользователь должен предварительно нажать /start в этом боте.",
+  OFFLINE_CASH_ADMIN_CREATE_DESK_ENTER_USER_ID: {
+    label: "Офлайн-касса: ввод ID пользователя для кассира",
+    text: "Введите внутренний ID пользователя для кассы <b>{{title}}</b>. Пользователь должен предварительно нажать /start в этом боте.",
   },
-  OFFLINE_CASH_ADMIN_CREATE_DESK_INVALID_TELEGRAM_ID: {
-    label: "Офлайн-касса: неверный Telegram ID кассира",
-    text: "Введите Telegram ID только цифрами, без @ и пробелов.",
+  OFFLINE_CASH_ADMIN_CREATE_DESK_INVALID_USER_ID: {
+    label: "Офлайн-касса: не указан ID пользователя для кассира",
+    text: "Введите ID пользователя.",
   },
   OFFLINE_CASH_ADMIN_CREATE_DESK_CASHIER_UNAVAILABLE: {
-    label: "Офлайн-касса: кассир по Telegram ID недоступен",
-    text: "Пользователь с этим Telegram ID ещё не запускал бота. Попросите его нажать /start и повторите ввод.",
-  },
-  OFFLINE_CASH_ADMIN_CREATE_DESK_SELECT_CASHIER: {
-    label: "Офлайн-касса: выбор кассира при создании кассы",
-    text: "Выберите кассира из списка или введите его Telegram ID.\nСтраница {{page}} из {{pages}}.",
-  },
-  OFFLINE_CASH_ADMIN_CREATE_DESK_NO_CASHIER_CANDIDATES: {
-    label: "Офлайн-касса: нет кассиров в списке при создании кассы",
-    text: "Нет пользователей для выбора. Введите Telegram ID кассира; пользователь должен сначала нажать /start в этом боте.",
+    label: "Офлайн-касса: пользователь для кассира недоступен",
+    text: "Пользователь не найден или ещё не запускал бота. Попросите его нажать /start и повторите ввод ID.",
   },
   OFFLINE_CASH_ADMIN_CREATE_DESK_CONFIRM: {
     label: "Офлайн-касса: подтверждение создания кассы",

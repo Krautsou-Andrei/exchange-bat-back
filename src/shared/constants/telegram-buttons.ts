@@ -66,21 +66,6 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     text: "Создать новую кассу",
     url: "",
   },
-  OFFLINE_CASH_ADMIN_ENTER_CASHIER_TELEGRAM_ID: {
-    label: "Офлайн-касса: ввести Telegram ID кассира вручную",
-    text: "Ввести Telegram ID",
-    url: "",
-  },
-  OFFLINE_CASH_ADMIN_PREVIOUS_CASHIER_PAGE: {
-    label: "Офлайн-касса: предыдущая страница выбора кассира",
-    text: "← Назад",
-    url: "",
-  },
-  OFFLINE_CASH_ADMIN_NEXT_CASHIER_PAGE: {
-    label: "Офлайн-касса: следующая страница выбора кассира",
-    text: "Далее →",
-    url: "",
-  },
   OFFLINE_CASH_ADMIN_DEPOSIT: {
     label: "Офлайн-касса: пополнить кассу",
     text: "Пополнить кассу",

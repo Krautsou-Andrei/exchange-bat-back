@@ -141,64 +141,24 @@ describe("TelegramOfflineCashBotService administrator access", () => {
     expect(callbackData).toEqual(["oc:dcm:existing", "oc:dcm:new"]);
   });
 
-  it("renders cashier candidates in one column and adds manual Telegram ID input", async () => {
+  it("requests an internal user ID without showing a list of users", async () => {
     const { service } = createService();
     const reply = jest.fn();
-    (service as any).offlineCash.listAssignableCashierCandidates = jest
-      .fn()
-      .mockResolvedValue({
-        data: [
-          { id: "first", telegramId: "1", firstName: "Первый" },
-          { id: "second", telegramId: "2", firstName: "Второй" },
-        ],
-        total: 2,
-        page: 1,
-        limit: 10,
-      });
 
-    await (service as any).showCashierCandidates(
+    await (service as any).requestCashierUserId(
       { id: "offline-bot" },
       { from: { id: 42 }, reply },
       "Касса",
     );
 
-    const keyboard = reply.mock.calls[0][1].reply_markup.inline_keyboard;
-    expect(keyboard).toEqual(
-      expect.arrayContaining([
-        [expect.objectContaining({ callback_data: "oc:dc:first" })],
-        [expect.objectContaining({ callback_data: "oc:dc:second" })],
-        [expect.objectContaining({ callback_data: "oc:dc:input" })],
-      ]),
-    );
-  });
-
-  it("edits the cashier selection message when switching pages", async () => {
-    const { service } = createService();
-    const reply = jest.fn();
-    const editMessageText = jest.fn();
-    (service as any).offlineCash.listAssignableCashierCandidates = jest
-      .fn()
-      .mockResolvedValue({
-        data: [{ id: "second-page-user", telegramId: "2", firstName: "Второй" }],
-        total: 11,
-        page: 2,
-        limit: 10,
-      });
-
-    await (service as any).showCashierCandidates(
-      { id: "offline-bot" },
-      { from: { id: 42 }, reply, editMessageText },
-      "Касса",
-      undefined,
-      2,
-      true,
-    );
-
-    expect(editMessageText).toHaveBeenCalledWith(
+    expect(reply).toHaveBeenCalledWith(
       "Админское меню",
-      expect.objectContaining({ reply_markup: expect.any(Object) }),
+      expect.objectContaining({ parse_mode: "HTML" }),
     );
-    expect(reply).not.toHaveBeenCalled();
+    expect((service as any).pendingDeskCreations.get("offline-bot:42")).toMatchObject({
+      step: "cashierUserId",
+      title: "Касса",
+    });
   });
 });
 

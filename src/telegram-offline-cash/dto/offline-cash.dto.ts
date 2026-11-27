@@ -18,17 +18,7 @@ export class CreateOfflineCashierDto {
 
   @IsString()
   @MinLength(1)
-  telegramId!: string;
-
-  @IsString()
-  @MinLength(1)
-  @MaxLength(120)
-  displayName!: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(120)
-  username?: string;
+  userId!: string;
 }
 
 export class CreateOfflineCashDeskDto {
