@@ -1100,139 +1100,147 @@ export class TelegramUpdate implements OnModuleInit {
       return;
     }
 
-    const [, action, userIdFromCallback] =
-      callbackData.match(
-        /^support_quick_reply:(HELLO|CUSTOM_1|CUSTOM_2|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|COMPLETE_SILENTLY|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/,
-      ) || [];
-    const quickReplyAction = action as
-      | "QR"
-      | "KYC"
-      | "HELLO"
-      | "CUSTOM_1"
-      | "CUSTOM_2"
-      | "WAIT_RECEIPT"
-      | "THANKS"
-      | "CANCEL"
-      | "COMPLETE_SILENTLY"
-      | "FAREWELL_1"
-      | "FAREWELL_2"
-      | "FAREWELL_3"
-      | undefined;
-    const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID
-      ? this.telegramService.normalizeTelegramGroupChatId(
-          process.env.TELEGRAM_ADMIN_CHAT_ID,
-        )
-      : undefined;
-    const chatId = message?.chat?.id?.toString();
-    const messageThreadId = message?.message_thread_id;
+    try {
+      const [, action, userIdFromCallback] =
+        callbackData.match(
+          /^support_quick_reply:(HELLO|CUSTOM_1|CUSTOM_2|WAIT_RECEIPT|THANKS|QR|KYC|CANCEL|COMPLETE_SILENTLY|FAREWELL_1|FAREWELL_2|FAREWELL_3)(?::(.+))?$/,
+        ) || [];
+      const quickReplyAction = action as
+        | "QR"
+        | "KYC"
+        | "HELLO"
+        | "CUSTOM_1"
+        | "CUSTOM_2"
+        | "WAIT_RECEIPT"
+        | "THANKS"
+        | "CANCEL"
+        | "COMPLETE_SILENTLY"
+        | "FAREWELL_1"
+        | "FAREWELL_2"
+        | "FAREWELL_3"
+        | undefined;
+      const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID
+        ? this.telegramService.normalizeTelegramGroupChatId(
+            process.env.TELEGRAM_ADMIN_CHAT_ID,
+          )
+        : undefined;
+      const chatId = message?.chat?.id?.toString();
+      const messageThreadId = message?.message_thread_id;
 
-    if (
-      !ctx.from ||
-      !(await this.authService.canAccessAdminByTelegramId(
-        ctx.from.id.toString(),
-      ))
-    ) {
-      await this.answerCallbackQuerySafe(ctx, "Недостаточно прав");
-      return;
-    }
-
-    if (!adminChatId || !quickReplyAction) {
-      await this.answerCallbackQuerySafe(ctx, "Админский чат не настроен");
-      return;
-    }
-
-    if (!(chatId === adminChatId && messageThreadId) && !userIdFromCallback) {
-      await this.answerCallbackQuerySafe(
-        ctx,
-        "Откройте топик пользователя в админском чате",
-      );
-      return;
-    }
-
-    const topic = await this.prisma.userSupportTopic.findFirst({
-      where:
-        chatId === adminChatId && messageThreadId
-          ? { adminChatId, messageThreadId }
-          : { adminChatId, userId: userIdFromCallback },
-      include: {
-        user: {
-          select: {
-            telegramLanguage: true,
-          },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    });
-
-    if (!topic) {
-      await this.answerCallbackQuerySafe(ctx, "Топик пользователя не найден");
-      return;
-    }
-
-    if (quickReplyAction === "CANCEL") {
-      await this.exchangeService.cancelLatestExchangeForUser(topic.userId);
-      await this.removeActionButtons(ctx);
-      await this.answerCallbackQuerySafe(ctx, "Обмен отменён");
-      return;
-    }
-
-    if (quickReplyAction === "COMPLETE_SILENTLY") {
-      await this.markLatestExchangeCompleted(topic.userId);
-      await this.removeQrButton(ctx);
-      await this.answerCallbackQuerySafe(ctx, "Сделка завершена");
-      return;
-    }
-
-    const text = await this.telegramMessageService.supportQuickReply(
-      quickReplyAction,
-      topic.user.telegramLanguage,
-    );
-
-    if (quickReplyAction === "QR") {
-      try {
-        const exchangeId =
-          await this.exchangeService.findLatestRubQrExchangeIdForUser(
-            topic.userId,
-          );
-        await this.exchangeService.sendRubQr(exchangeId);
-        await this.sendQrAdminNotice(topic.userId, true);
-      } catch (error) {
-        await this.sendQrAdminNotice(topic.userId, false, error);
-        await this.answerCallbackQuerySafe(ctx, "Не удалось отправить QR");
+      if (
+        !ctx.from ||
+        !(await this.authService.canAccessAdminByTelegramId(
+          ctx.from.id.toString(),
+        ))
+      ) {
+        await this.answerCallbackQuerySafe(ctx, "Недостаточно прав");
         return;
       }
-    } else {
-      const sentThreadMessage = await this.telegramService.sendMessageToThread(
-        topic.adminChatId,
-        topic.messageThreadId,
-        text,
-      );
 
-      await this.telegramService.sendMessageUser(
-        topic.telegramId,
-        text,
-        quickReplyAction === "KYC"
-          ? await this.telegramButtonService.verificationKeyboard(
-              topic.user.telegramLanguage,
-              this.getMiniAppDeepLink("verification", "/verification"),
-            )
-          : undefined,
-      );
-      await this.supportChatService.saveAdminTopicMessage({
-        adminChatId: topic.adminChatId,
-        messageThreadId: topic.messageThreadId,
-        telegramMessageId: sentThreadMessage.message_id,
-        text,
+      if (!adminChatId || !quickReplyAction) {
+        await this.answerCallbackQuerySafe(ctx, "Админский чат не настроен");
+        return;
+      }
+
+      if (!(chatId === adminChatId && messageThreadId) && !userIdFromCallback) {
+        await this.answerCallbackQuerySafe(
+          ctx,
+          "Откройте топик пользователя в админском чате",
+        );
+        return;
+      }
+
+      const topic = await this.prisma.userSupportTopic.findFirst({
+        where:
+          chatId === adminChatId && messageThreadId
+            ? { adminChatId, messageThreadId }
+            : { adminChatId, userId: userIdFromCallback },
+        include: {
+          user: {
+            select: {
+              telegramLanguage: true,
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
       });
-    }
 
-    if (quickReplyAction === "WAIT_RECEIPT") {
-      await this.markLatestExchangeWaitReceipt(topic.userId);
+      if (!topic) {
+        await this.answerCallbackQuerySafe(ctx, "Топик пользователя не найден");
+        return;
+      }
+
+      if (quickReplyAction === "CANCEL") {
+        await this.exchangeService.cancelLatestExchangeForUser(topic.userId);
+        await this.removeActionButtons(ctx);
+        await this.answerCallbackQuerySafe(ctx, "Обмен отменён");
+        return;
+      }
+
+      if (quickReplyAction === "COMPLETE_SILENTLY") {
+        await this.markLatestExchangeCompleted(topic.userId);
+        await this.removeQrButton(ctx);
+        await this.answerCallbackQuerySafe(ctx, "Сделка завершена");
+        return;
+      }
+
+      const text = await this.telegramMessageService.supportQuickReply(
+        quickReplyAction,
+        topic.user.telegramLanguage,
+      );
+
+      if (quickReplyAction === "QR") {
+        try {
+          const exchangeId =
+            await this.exchangeService.findLatestRubQrExchangeIdForUser(
+              topic.userId,
+            );
+          await this.exchangeService.sendRubQr(exchangeId);
+          await this.sendQrAdminNotice(topic.userId, true);
+        } catch (error) {
+          await this.sendQrAdminNotice(topic.userId, false, error);
+          await this.answerCallbackQuerySafe(ctx, "Не удалось отправить QR");
+          return;
+        }
+      } else {
+        const sentThreadMessage =
+          await this.telegramService.sendMessageToThread(
+            topic.adminChatId,
+            topic.messageThreadId,
+            text,
+          );
+
+        await this.telegramService.sendMessageUser(
+          topic.telegramId,
+          text,
+          quickReplyAction === "KYC"
+            ? await this.telegramButtonService.verificationKeyboard(
+                topic.user.telegramLanguage,
+                this.getMiniAppDeepLink("verification", "/verification"),
+              )
+            : undefined,
+        );
+        await this.supportChatService.saveAdminTopicMessage({
+          adminChatId: topic.adminChatId,
+          messageThreadId: topic.messageThreadId,
+          telegramMessageId: sentThreadMessage.message_id,
+          text,
+        });
+      }
+
+      if (quickReplyAction === "WAIT_RECEIPT") {
+        await this.markLatestExchangeWaitReceipt(topic.userId);
+      }
+      if (quickReplyAction === "HELLO" || quickReplyAction === "KYC") {
+        await this.markLatestExchangeInProgress(topic.userId);
+      }
+      await this.answerCallbackQuerySafe(ctx, "Отправлено");
+    } catch (error) {
+      await this.answerCallbackQuerySafe(ctx, "Не удалось отправить сообщение");
+      throw error;
+    } finally {
+      this.actionLocks.delete(actionLockKey);
     }
-    if (quickReplyAction === "HELLO" || quickReplyAction === "KYC") {
-      await this.markLatestExchangeInProgress(topic.userId);
-    }
-    await this.answerCallbackQuerySafe(ctx, "Отправлено");
   }
 
   @Action(
