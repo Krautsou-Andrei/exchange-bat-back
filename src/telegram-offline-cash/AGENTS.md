@@ -129,10 +129,10 @@ HTML `<code>` element, so the user can copy it and send it to an administrator
 for cashier and desk assignment.
 
 An administrator creates a desk and cashier in the bot as one confirmed flow:
-the desk title, then the internal ID of a user who has already sent `/start`,
-then confirmation. The service resolves and stores the user's Telegram ID
-server-side. The created desk receives zero balances for every currency used by
-an enabled offline direction; the cashier receives an assignment notification.
+the desk title, then the Telegram ID of a user who has already sent `/start`,
+then confirmation. The created desk receives zero balances for every currency
+used by an enabled offline direction; the cashier receives an assignment
+notification.
 
 Cash movements are held in `DRAFT` until the administrator confirms their
 amount. The cashier then confirms receipt for a deposit, which posts it to the

@@ -18,7 +18,7 @@ export class CreateOfflineCashierDto {
 
   @IsString()
   @MinLength(1)
-  userId!: string;
+  telegramId!: string;
 }
 
 export class CreateOfflineCashDeskDto {

@@ -50,9 +50,8 @@ type PendingStopDesk = {
   reason?: string;
 };
 type PendingDeskCreation = {
-  step: "title" | "cashierUserId" | "confirm";
+  step: "title" | "cashierTelegramId" | "confirm";
   title?: string;
-  userId?: string;
   telegramId?: string;
   deskId?: string;
 };
@@ -711,7 +710,7 @@ export class TelegramOfflineCashBotService {
           );
           return;
         }
-        await this.requestCashierUserId(
+        await this.requestCashierTelegramId(
           config,
           ctx,
           title,
@@ -719,18 +718,18 @@ export class TelegramOfflineCashBotService {
         );
         return;
       }
-      if (pendingDeskCreation.step === "cashierUserId") {
-        const userId = ctx.message.text.trim();
-        if (!userId) {
+      if (pendingDeskCreation.step === "cashierTelegramId") {
+        const telegramId = ctx.message.text.trim();
+        if (!/^\d+$/.test(telegramId)) {
           await ctx.reply(
             await this.telegramMessage.renderTemplate(
-              "OFFLINE_CASH_ADMIN_CREATE_DESK_INVALID_USER_ID",
+              "OFFLINE_CASH_ADMIN_CREATE_DESK_INVALID_TELEGRAM_ID",
             ),
           );
           return;
         }
         const candidate = await this.prisma.user.findUnique({
-          where: { id: userId },
+          where: { telegramId },
           select: { telegramId: true },
         });
         if (!candidate?.telegramId) {
@@ -745,7 +744,6 @@ export class TelegramOfflineCashBotService {
           config,
           ctx,
           pendingDeskCreation,
-          userId,
           candidate.telegramId,
         );
         return;
@@ -1733,7 +1731,6 @@ export class TelegramOfflineCashBotService {
     if (
       pending?.step !== "confirm" ||
       !pending.title ||
-      !pending.userId ||
       !pending.telegramId
     ) {
       await ctx.reply("Данные создания кассы устарели. Начните заново.");
@@ -1745,13 +1742,13 @@ export class TelegramOfflineCashBotService {
             botId: config.id,
             deskId: pending.deskId,
             title: pending.title,
-            userId: pending.userId,
+            telegramId: pending.telegramId,
             actorId: await this.getAdminActorId(ctx),
           })
         : await this.offlineCash.provisionCashierDesk({
             botId: config.id,
             title: pending.title,
-            userId: pending.userId,
+            telegramId: pending.telegramId,
             actorId: await this.getAdminActorId(ctx),
           });
       this.pendingDeskCreations.delete(key);
@@ -1912,20 +1909,20 @@ export class TelegramOfflineCashBotService {
     }
   }
 
-  private async requestCashierUserId(
+  private async requestCashierTelegramId(
     config: TelegramBot,
     ctx: Context,
     title: string,
     deskId?: string,
   ) {
     this.pendingDeskCreations.set(this.stateKey(config, ctx), {
-      step: "cashierUserId",
+      step: "cashierTelegramId",
       title,
       deskId,
     });
     await ctx.reply(
       await this.telegramMessage.renderTemplate(
-        "OFFLINE_CASH_ADMIN_CREATE_DESK_ENTER_USER_ID",
+        "OFFLINE_CASH_ADMIN_CREATE_DESK_ENTER_TELEGRAM_ID",
         { title },
       ),
       { parse_mode: "HTML" },
@@ -2005,13 +2002,11 @@ export class TelegramOfflineCashBotService {
     config: TelegramBot,
     ctx: Context,
     pending: PendingDeskCreation,
-    userId: string,
     telegramId: string,
   ) {
     const selected = {
       step: "confirm" as const,
       title: pending.title,
-      userId,
       telegramId,
       deskId: pending.deskId,
     };

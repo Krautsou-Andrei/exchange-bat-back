@@ -971,7 +971,7 @@ export class OfflineCashService {
 
   async createCashier(dto: CreateOfflineCashierDto, actorId?: string) {
     await this.requireOfflineBot(dto.botId);
-    const user = await this.requireCashierUser(dto.userId);
+    const user = await this.requireCashierTelegramUser(dto.telegramId);
 
     const cashier = await this.prisma.offlineCashier.create({
       data: {
@@ -994,7 +994,7 @@ export class OfflineCashService {
   async provisionCashierDesk(input: {
     botId: string;
     title: string;
-    userId: string;
+    telegramId: string;
     actorId?: string;
   }) {
     await this.requireOfflineBot(input.botId);
@@ -1002,7 +1002,7 @@ export class OfflineCashService {
     if (!title) {
       throw new BadRequestException("Укажите название кассы");
     }
-    const user = await this.requireCashierUser(input.userId);
+    const user = await this.requireCashierTelegramUser(input.telegramId);
     const telegramId = user.telegramId;
     const currencies = this.normalizeCurrencies(
       (await this.rates.getRates())
@@ -1070,7 +1070,7 @@ export class OfflineCashService {
     botId: string;
     deskId: string;
     title: string;
-    userId: string;
+    telegramId: string;
     actorId?: string;
   }) {
     await this.requireOfflineBot(input.botId);
@@ -1078,7 +1078,7 @@ export class OfflineCashService {
     if (!title) {
       throw new BadRequestException("Укажите название кассы");
     }
-    const user = await this.requireCashierUser(input.userId);
+    const user = await this.requireCashierTelegramUser(input.telegramId);
     const telegramId = user.telegramId;
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -2387,9 +2387,13 @@ export class OfflineCashService {
     return bot;
   }
 
-  private async requireCashierUser(userId: string) {
+  private async requireCashierTelegramUser(telegramId: string) {
+    const normalizedTelegramId = telegramId.trim();
+    if (!/^\d+$/.test(normalizedTelegramId)) {
+      throw new BadRequestException("Укажите Telegram ID только цифрами");
+    }
     const user = await this.prisma.user.findUnique({
-      where: { id: userId.trim() },
+      where: { telegramId: normalizedTelegramId },
       select: {
         firstName: true,
         lastName: true,
@@ -2399,7 +2403,7 @@ export class OfflineCashService {
     });
     if (!user?.telegramId) {
       throw new BadRequestException(
-        "Пользователь не найден или ещё не запускал Telegram-бота",
+        "Пользователь с этим Telegram ID не найден или ещё не запускал бота",
       );
     }
     const displayName = [user.firstName, user.lastName]

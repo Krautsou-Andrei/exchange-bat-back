@@ -141,11 +141,11 @@ describe("TelegramOfflineCashBotService administrator access", () => {
     expect(callbackData).toEqual(["oc:dcm:existing", "oc:dcm:new"]);
   });
 
-  it("requests an internal user ID without showing a list of users", async () => {
+  it("requests a Telegram ID without showing a list of users", async () => {
     const { service } = createService();
     const reply = jest.fn();
 
-    await (service as any).requestCashierUserId(
+    await (service as any).requestCashierTelegramId(
       { id: "offline-bot" },
       { from: { id: 42 }, reply },
       "Касса",
@@ -156,7 +156,7 @@ describe("TelegramOfflineCashBotService administrator access", () => {
       expect.objectContaining({ parse_mode: "HTML" }),
     );
     expect((service as any).pendingDeskCreations.get("offline-bot:42")).toMatchObject({
-      step: "cashierUserId",
+      step: "cashierTelegramId",
       title: "Касса",
     });
   });
