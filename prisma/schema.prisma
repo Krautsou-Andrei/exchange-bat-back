@@ -479,6 +479,10 @@ model CurrencyRate {
   offlineRoundingFromStep Float                  @default(0)
   offlineRoundingToStep   Float                  @default(0)
   offlineCostRate         Float?
+  // режим обновления пары (AUTO / MANUAL / DAILY), время DAILY по Бангкоку и максимум курса (как видят люди)
+  autoUpdateMode          String                 @default("AUTO")
+  autoUpdateTime          String?
+  maxRate                 Float?
   createdAt               DateTime               @default(now())
   updatedAt               DateTime               @updatedAt
 

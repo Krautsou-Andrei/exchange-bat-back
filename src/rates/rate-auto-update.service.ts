@@ -2,7 +2,8 @@ import { Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import axios from "axios";
 
 import { PrismaService } from "src/prisma/prisma.service";
-import { RatesService } from "./rates.service";
+import { RatesService, type ExternalUpdateOptions } from "./rates.service";
+import { normalizePairUpdateTime, PAIR_DAILY_TIME_ZONE, pairKey } from "./lib/pair-update"; // пары «раз в день»
 // источники RUB/USDT — ЦБ, Rapira, ABCEX
 import { normalizeRubUsdtRateSource, RUB_USDT_RATE_SOURCES, rubSourceKeys, type RubUsdtRateSource } from "./lib/rub-source";
 
@@ -106,6 +107,9 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     if (!config.rateAutoUpdateEnabled) {
       return;
     }
+
+    // пары «раз в день» — в своё время, независимо от расписания источников
+    await this.runTask("DAILY_PAIRS", () => this.updateDuePairs());
 
     const dueSources = [
       this.isSourceDue(
@@ -296,7 +300,7 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  async recalculateFromStoredRates() {
+  async recalculateFromStoredRates(options: ExternalUpdateOptions = {}) {
     const [config, settings] = await Promise.all([
       this.prisma.diditConfig.upsert({
         where: { id: "default" },
@@ -315,7 +319,30 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       binanceRate!,
       vexoRate!,
       settings,
+      options,
     );
+  }
+
+  /**
+   * пары «раз в день» — в своё время (по Бангкоку) пересчитываются от последних курсов источников.
+   * Остальные пары при этом не трогаются.
+   */
+  async updateDuePairs(now = new Date()) {
+    const rows = await this.prisma.currencyRate.findMany({
+      where: { autoUpdateMode: "DAILY" },
+      select: { fromCurrency: true, toCurrency: true, autoUpdateTime: true },
+    });
+    if (!rows.length) return null;
+    const { date, time } = this.getLocalDateParts(PAIR_DAILY_TIME_ZONE, now);
+    const due = new Set<string>();
+    for (const row of rows) {
+      if (normalizePairUpdateTime(row.autoUpdateTime) !== time) continue;
+      const key = pairKey(row.fromCurrency, row.toCurrency);
+      if (!this.executed.has(`DAILY:${key}:${date}:${time}`)) due.add(key);
+    }
+    if (!due.size) return null;
+    for (const key of due) this.executed.add(`DAILY:${key}:${date}:${time}`);
+    return this.recalculateFromStoredRates({ modes: ["DAILY"], onlyPairs: due });
   }
 
   /** сохранённые курсы RUB/USDT по источникам. */
@@ -360,7 +387,13 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     binanceRate: number,
     vexoRate: number,
     settings: RateCalculationSettings,
+    options: ExternalUpdateOptions = {},
   ) {
+    // какие пары трогать — по режиму обновления пары
+    const rate = (from: string, to: string, value: number, delta = 0) =>
+      this.ratesService.applyExternalRateUpdate(from, to, value, delta, options);
+    const amounts = (from: string, to: string, fromAmount: number, toAmount: number, delta = 0) =>
+      this.ratesService.applyExternalRateAmountsUpdate(from, to, fromAmount, toAmount, delta, options);
     const calculated = this.calculateExchangeRates(
       rub,
       binanceRate,
@@ -379,59 +412,59 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       rubVndUpdate,
       vndRubUpdate,
     ] = await Promise.all([
-      this.ratesService.applyExternalRateUpdate(
+      rate(
         "USD ONLINE",
         "RUB",
         calculated.usdOnlineRub,
       ),
-      this.ratesService.applyExternalRateAmountsUpdate(
+      amounts(
         "RUB",
         "USD ONLINE",
         calculated.rubUsdOnline,
         1,
       ),
-      this.ratesService.applyExternalRateUpdate(
+      rate(
         "USD ONLINE",
         "THB",
         calculated.usdOnlineThb,
         settings.usdThbMethodDelta,
       ),
-      this.ratesService.applyExternalRateAmountsUpdate(
+      amounts(
         "THB",
         "USD ONLINE",
         calculated.thbUsdOnline,
         1,
       ),
-      this.ratesService.applyExternalRateAmountsUpdate(
+      amounts(
         "RUB",
         "THB",
         calculated.rubThb,
         1,
         settings.rubThbMethodDelta,
       ),
-      this.ratesService.applyExternalRateUpdate(
+      rate(
         "THB",
         "RUB",
         calculated.thbRub,
       ),
-      this.ratesService.applyExternalRateUpdate(
+      rate(
         "USD ONLINE",
         "VND",
         calculated.usdOnlineVnd,
       ),
-      this.ratesService.applyExternalRateAmountsUpdate(
+      amounts(
         "VND",
         "USD ONLINE",
         calculated.vndUsdOnline,
         1,
       ),
-      this.ratesService.applyExternalRateAmountsUpdate(
+      amounts(
         "RUB",
         "VND",
         1,
         calculated.rubVnd,
       ),
-      this.ratesService.applyExternalRateAmountsUpdate(
+      amounts(
         "VND",
         "RUB",
         calculated.vndRub,
@@ -746,7 +779,8 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
         settings.reverseDiscountPercent,
       ),
     );
-    const rubThb = this.roundRate(formulaRubUsdOnline / usdOnlineThb);
+    // RUB → THB без маржи Binance — рубли (с наценкой источника) делятся на себестоимость бата
+    const rubThb = this.roundRate(formulaRubUsdOnline / binanceCost);
     const thbRub = this.roundRate(
       this.applyDiscount(rubThb, settings.reverseDiscountPercent),
     );
@@ -1028,10 +1062,10 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     return rate;
   }
 
-  private getLocalDateParts(timeZone: string) {
+  private getLocalDateParts(timeZone: string, now = new Date()) {
     const offset = Number(timeZone.replace("UTC", ""));
     const local = new Date(
-      Date.now() + (Number.isFinite(offset) ? offset : 0) * 3600000,
+      now.getTime() + (Number.isFinite(offset) ? offset : 0) * 3600000,
     );
     return {
       date: local.toISOString().slice(0, 10),

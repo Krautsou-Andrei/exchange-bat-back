@@ -54,8 +54,8 @@ describe("ABCEX", () => {
 
     // пара: 100 × (1 + 2%) = 102
     expect(r.rubUsdOnline).toBe(102);
-    // формулы: 100 × (1 + 5%) = 105; USDT→THB = 32 × (1 + 0.25% − 2%) = 31.44
-    expect(r.rubThb).toBe(Math.round((105 / 31.44) * 100) / 100);
+    // формулы: 100 × (1 + 5%) = 105; RUB→THB без маржи Binance: делим на себестоимость бата 32 × (1 + 0.25%) = 32.08
+    expect(r.rubThb).toBe(Math.round((105 / 32.08) * 100) / 100);
     expect(r.costRates.abcexCost).toBe(103);
     expect(r.costRates.cbrCost).toBe(84);
   });

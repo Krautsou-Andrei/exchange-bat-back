@@ -155,6 +155,20 @@ export class UpsertRateDto {
   @IsNumber()
   offlineCostRate?: number | null;
 
+  // режим обновления пары, время DAILY (HH:MM по Бангкоку), максимум курса
+  @IsOptional()
+  @IsIn(["AUTO", "MANUAL", "DAILY"])
+  autoUpdateMode?: "AUTO" | "MANUAL" | "DAILY";
+
+  @IsOptional()
+  @IsString()
+  autoUpdateTime?: string | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  maxRate?: number | null;
+
   @IsOptional()
   @Type(() => Number)
   @IsNumber()

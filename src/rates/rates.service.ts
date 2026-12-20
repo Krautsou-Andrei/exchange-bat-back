@@ -10,6 +10,10 @@ import { UpsertExchangeMethodDto } from "./dto/exchange-method.dto";
 import { RateRangeDto, UpsertRateDto } from "./dto/rate.dto";
 import { DEFAULT_EXCHANGE_METHODS } from "./constants/default-exchange-methods";
 import * as XLSX from "xlsx";
+import { clampToMaxRate, normalizePairUpdateMode, normalizePairUpdateTime, pairKey, type PairUpdateMode } from "./lib/pair-update";
+
+/** какие пары трогает автоматический пересчёт: по режиму и (для DAILY) только наступившие. */
+export type ExternalUpdateOptions = { modes?: PairUpdateMode[]; onlyPairs?: Set<string> };
 
 type RateQuery = {
   fromCurrency?: string;
@@ -62,6 +66,9 @@ type RatePairResponse = {
   offlineRoundingFromStep: number;
   offlineRoundingToStep: number;
   offlineCostRate: number | null;
+  autoUpdateMode: string;
+  autoUpdateTime: string | null;
+  maxRate: number | null;
   rate: string;
 };
 
@@ -249,6 +256,9 @@ export class RatesService {
       offlineRoundingFromStep: rate.offlineRoundingFromStep,
       offlineRoundingToStep: rate.offlineRoundingToStep,
       offlineCostRate: rate.offlineCostRate,
+      autoUpdateMode: rate.autoUpdateMode,
+      autoUpdateTime: rate.autoUpdateTime ?? "",
+      maxRate: rate.maxRate ?? "",
     }));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
@@ -316,6 +326,12 @@ export class RatesService {
             "offlineRoundingToStep",
             0,
           ),
+          // режим обновления, время и максимум курса пары
+          autoUpdateMode: normalizePairUpdateMode(
+            this.optionalStringCell(row, "autoUpdateMode"),
+          ),
+          autoUpdateTime: this.optionalStringCell(row, "autoUpdateTime") || null,
+          maxRate: this.optionalNumberCell(row, "maxRate") ?? null,
           ranges: [],
         } as UpsertRateDto);
       dto.ranges.push({
@@ -362,8 +378,11 @@ export class RatesService {
     toCurrency: string,
     rate: number,
     methodDelta = 0,
+    options: ExternalUpdateOptions = {},
   ) {
     const rates = await this.findPairRows(fromCurrency, toCurrency);
+    const skipped = this.skipByMode(rates, fromCurrency, toCurrency, options);
+    if (skipped) return skipped;
     if (rates.length === 0) {
       console.warn("[rates:auto-update] pair not found", {
         fromCurrency,
@@ -387,8 +406,11 @@ export class RatesService {
     fromAmount: number,
     toAmount: number,
     methodDelta = 0,
+    options: ExternalUpdateOptions = {},
   ) {
     const rates = await this.findPairRows(fromCurrency, toCurrency);
+    const skipped = this.skipByMode(rates, fromCurrency, toCurrency, options);
+    if (skipped) return skipped;
     if (rates.length === 0) {
       console.warn("[rates:auto-update] pair not found", {
         fromCurrency,
@@ -410,7 +432,22 @@ export class RatesService {
     rates: CurrencyRate[],
     rows: Array<{ id: string; fromAmount: string; toAmount: string }>,
   ) {
-    const adjustedRows = this.adjustRangeUpdates(rates, rows);
+    // ни один диапазон пары не выше максимума курса (maxRate у пары)
+    const maxRate = rates[0]?.maxRate ?? null;
+    const adjustedRows = this.adjustRangeUpdates(rates, rows).map((row) => {
+      const next = clampToMaxRate(
+        Number(row.fromAmount),
+        Number(row.toAmount),
+        maxRate,
+      );
+      return next.clamped
+        ? {
+            ...row,
+            fromAmount: this.formatExternalRate(next.fromAmount),
+            toAmount: this.formatExternalRate(next.toAmount),
+          }
+        : row;
+    });
 
     await this.prisma.$transaction(
       adjustedRows.map((row) =>
@@ -807,6 +844,7 @@ export class RatesService {
           dto.offlineRoundingToStep,
         ),
         offlineCostRate: this.normalizeOfflineCostRate(dto.offlineCostRate),
+        ...this.pairUpdateFields(dto),
       };
     });
   }
@@ -917,6 +955,9 @@ export class RatesService {
         offlineRoundingFromStep: first.offlineRoundingFromStep,
         offlineRoundingToStep: first.offlineRoundingToStep,
         offlineCostRate: first.offlineCostRate,
+        autoUpdateMode: normalizePairUpdateMode(first.autoUpdateMode),
+        autoUpdateTime: first.autoUpdateTime,
+        maxRate: first.maxRate,
         paymentMethodIds: first.paymentMethodIds,
         receiveMethodIds: first.receiveMethodIds,
         paymentMethods: this.resolveMethods(
@@ -1060,6 +1101,41 @@ export class RatesService {
     return String(value || "")
       .replace(/[\s_-]+/g, "")
       .toUpperCase();
+  }
+
+  /**
+   * пара не в том режиме (MANUAL всегда, DAILY — кроме своего времени) или не в списке наступивших —
+   * автоматический пересчёт её не трогает.
+   */
+  private skipByMode(
+    rates: CurrencyRate[],
+    fromCurrency: string,
+    toCurrency: string,
+    options: ExternalUpdateOptions,
+  ) {
+    if (rates.length === 0) return null;
+    const mode = normalizePairUpdateMode(rates[0].autoUpdateMode);
+    const modes = options.modes ?? ["AUTO"];
+    const key = pairKey(fromCurrency, toCurrency);
+    if (modes.includes(mode) && (!options.onlyPairs || options.onlyPairs.has(key))) {
+      return null;
+    }
+    return { updated: 0, pair: `${fromCurrency}-${toCurrency}`, skipped: mode };
+  }
+
+  /** режим обновления пары из формы; для DAILY нужно время, максимум — положительное число или пусто. */
+  private pairUpdateFields(dto: UpsertRateDto) {
+    const autoUpdateMode = normalizePairUpdateMode(dto.autoUpdateMode);
+    const autoUpdateTime = normalizePairUpdateTime(dto.autoUpdateTime);
+    if (autoUpdateMode === "DAILY" && !autoUpdateTime) {
+      throw new BadRequestException("Для обновления раз в день укажите время в формате ЧЧ:ММ");
+    }
+    const raw = dto.maxRate;
+    const maxRate = raw === undefined || raw === null || raw === ("" as never) ? null : Number(raw);
+    if (maxRate !== null && (!Number.isFinite(maxRate) || maxRate <= 0)) {
+      throw new BadRequestException("Максимальный курс должен быть положительным числом");
+    }
+    return { autoUpdateMode, autoUpdateTime, maxRate };
   }
 
   private formatExternalRate(value: number) {
