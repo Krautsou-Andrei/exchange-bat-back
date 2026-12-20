@@ -630,6 +630,10 @@ export class TelegramButtonService {
           text: "Формулы: Rapira",
           callback_data: "admin_rates:source:RAPIRA",
         },
+        {
+          text: "Формулы: ABCEX",
+          callback_data: "admin_rates:source:ABCEX",
+        },
       ],
       [
         {
@@ -639,6 +643,10 @@ export class TelegramButtonService {
         {
           text: "Пара RUB/USD: Rapira",
           callback_data: "admin_rates:pair-source:RAPIRA",
+        },
+        {
+          text: "Пара RUB/USD: ABCEX",
+          callback_data: "admin_rates:pair-source:ABCEX",
         },
       ],
       [
@@ -657,6 +665,13 @@ export class TelegramButtonService {
       ],
       [
         await this.getCallbackButton(
+          "ADMIN_RATE_ABCEX_COST",
+          "admin_rates:edit:abcexCostMarkupPercent",
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
           "ADMIN_RATE_CBR_MARGIN",
           "admin_rates:edit:cbrMarginPercent",
           language,
@@ -666,6 +681,13 @@ export class TelegramButtonService {
         await this.getCallbackButton(
           "ADMIN_RATE_RAPIRA_MARGIN",
           "admin_rates:edit:rapiraMarginPercent",
+          language,
+        ),
+      ],
+      [
+        await this.getCallbackButton(
+          "ADMIN_RATE_ABCEX_MARGIN",
+          "admin_rates:edit:abcexMarginPercent",
           language,
         ),
       ],
@@ -683,6 +705,12 @@ export class TelegramButtonService {
       ],
       [
         {
+          text: "Пара RUB/USD: ABCEX себестоимость",
+          callback_data: "admin_rates:edit:abcexPairCostMarkupPercent",
+        },
+      ],
+      [
+        {
           text: "Пара RUB/USD: ЦБ маржа",
           callback_data: "admin_rates:edit:cbrPairMarginPercent",
         },
@@ -691,6 +719,12 @@ export class TelegramButtonService {
         {
           text: "Пара RUB/USD: Rapira маржа",
           callback_data: "admin_rates:edit:rapiraPairMarginPercent",
+        },
+      ],
+      [
+        {
+          text: "Пара RUB/USD: ABCEX маржа",
+          callback_data: "admin_rates:edit:abcexPairMarginPercent",
         },
       ],
       [

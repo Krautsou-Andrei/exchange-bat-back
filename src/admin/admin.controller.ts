@@ -22,6 +22,7 @@ import { AdminService } from "./admin.service";
 
 import { Roles } from "src/auth/decorators/roles.decorator";
 import { ROLE } from "src/shared/types/roles";
+import { normalizeRubUsdtRateSource } from "src/rates/lib/rub-source"; // ЦБ, Rapira, ABCEX
 
 import { UpdateExchangeDto } from "./dto/update-exchange.dto";
 import { CreateAdminExchangeDto } from "./dto/create-admin-exchange.dto";
@@ -1152,8 +1153,10 @@ export class AdminController {
       bitazzaRateUpdateTimes?: string[] | null;
       cbrRateUpdateTimes?: string[] | null;
       rapiraRateUpdateTimes?: string[] | null;
+      abcexRateUpdateTimes?: string[] | null;
       cbrRateUpdateSchedule?: string | null;
       rapiraRateUpdateSchedule?: string | null;
+      abcexRateUpdateSchedule?: string | null;
       binanceRateUpdateSchedule?: string | null;
       rateAutoUpdateAllSourcesTogether?: boolean | string | null;
       rateAutoUpdateEnabled?: boolean | string | null;
@@ -1165,12 +1168,16 @@ export class AdminController {
       multiflowTestMode?: boolean | string | null;
       cbrCostMarkupPercent?: number | string | null;
       rapiraCostMarkupPercent?: number | string | null;
+      abcexCostMarkupPercent?: number | string | null;
       cbrMarginPercent?: number | string | null;
       rapiraMarginPercent?: number | string | null;
+      abcexMarginPercent?: number | string | null;
       cbrPairCostMarkupPercent?: number | string | null;
       rapiraPairCostMarkupPercent?: number | string | null;
+      abcexPairCostMarkupPercent?: number | string | null;
       cbrPairMarginPercent?: number | string | null;
       rapiraPairMarginPercent?: number | string | null;
+      abcexPairMarginPercent?: number | string | null;
       binanceCostMarkupPercent?: number | string | null;
       binanceMarginPercent?: number | string | null;
       vexoMarginPercent?: number | string | null;
@@ -1187,19 +1194,11 @@ export class AdminController {
         const source =
           dto.rubUsdtRateSource === undefined
             ? undefined
-            : String(dto.rubUsdtRateSource || "")
-                  .trim()
-                  .toUpperCase() === "RAPIRA"
-              ? "RAPIRA"
-              : "CBR";
+            : normalizeRubUsdtRateSource(dto.rubUsdtRateSource);
         const pairSource =
           dto.rubUsdtPairRateSource === undefined
             ? undefined
-            : String(dto.rubUsdtPairRateSource || "")
-                  .trim()
-                  .toUpperCase() === "RAPIRA"
-              ? "RAPIRA"
-              : "CBR";
+            : normalizeRubUsdtRateSource(dto.rubUsdtPairRateSource);
         await this.rateAutoUpdateService.assertStoredSourceRates(
           source,
           pairSource,
@@ -1296,12 +1295,16 @@ export class AdminController {
       "rubUsdtPairRateSource",
       "cbrCostMarkupPercent",
       "rapiraCostMarkupPercent",
+      "abcexCostMarkupPercent",
       "cbrMarginPercent",
       "rapiraMarginPercent",
+      "abcexMarginPercent",
       "cbrPairCostMarkupPercent",
       "rapiraPairCostMarkupPercent",
+      "abcexPairCostMarkupPercent",
       "cbrPairMarginPercent",
       "rapiraPairMarginPercent",
+      "abcexPairMarginPercent",
       "binanceCostMarkupPercent",
       "binanceMarginPercent",
       "vexoMarginPercent",

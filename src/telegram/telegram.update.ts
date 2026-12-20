@@ -2026,7 +2026,7 @@ export class TelegramUpdate implements OnModuleInit {
 
   @Action(
     new RegExp(
-      "^admin_rates:edit:(cbrCostMarkupPercent|rapiraCostMarkupPercent|cbrMarginPercent|rapiraMarginPercent|cbrPairCostMarkupPercent|rapiraPairCostMarkupPercent|cbrPairMarginPercent|rapiraPairMarginPercent|binanceCostMarkupPercent|binanceMarginPercent|vexoMarginPercent|reverseDiscountPercent|rubThbMethodDelta|usdThbMethodDelta)$",
+      "^admin_rates:edit:(cbrCostMarkupPercent|rapiraCostMarkupPercent|cbrMarginPercent|rapiraMarginPercent|cbrPairCostMarkupPercent|rapiraPairCostMarkupPercent|cbrPairMarginPercent|rapiraPairMarginPercent|abcexCostMarkupPercent|abcexMarginPercent|abcexPairCostMarkupPercent|abcexPairMarginPercent|binanceCostMarkupPercent|binanceMarginPercent|vexoMarginPercent|reverseDiscountPercent|rubThbMethodDelta|usdThbMethodDelta)$",
     ),
   )
   async adminRatesEdit(@Ctx() ctx: Context) {
@@ -2037,7 +2037,7 @@ export class TelegramUpdate implements OnModuleInit {
     await this.telegramRateControl.editPercent(ctx, key);
   }
 
-  @Action(new RegExp("^admin_rates:source:(CBR|RAPIRA)$"))
+  @Action(new RegExp("^admin_rates:source:(CBR|RAPIRA|ABCEX)$"))
   async adminRatesSource(@Ctx() ctx: Context) {
     const data =
       (ctx.callbackQuery as { data?: string } | undefined)?.data || "";
@@ -2050,7 +2050,7 @@ export class TelegramUpdate implements OnModuleInit {
     );
   }
 
-  @Action(new RegExp("^admin_rates:pair-source:(CBR|RAPIRA)$"))
+  @Action(new RegExp("^admin_rates:pair-source:(CBR|RAPIRA|ABCEX)$"))
   async adminRatesPairSource(@Ctx() ctx: Context) {
     const data =
       (ctx.callbackQuery as { data?: string } | undefined)?.data || "";

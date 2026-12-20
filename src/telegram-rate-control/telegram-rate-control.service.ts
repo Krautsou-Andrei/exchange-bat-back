@@ -15,6 +15,7 @@ import {
   RubUsdtRateSource,
 } from "src/rates/rate-auto-update.service";
 import { RatesService } from "src/rates/rates.service";
+import { RUB_SOURCE_TITLE } from "src/rates/lib/rub-source";
 import { TelegramButtonService } from "src/shared/services/telegram-button.service";
 
 export type TelegramRateControlState = {
@@ -56,6 +57,10 @@ const RATE_PERCENT_LABELS: Record<RatePercentSetting, string> = {
   rapiraPairCostMarkupPercent: "Пара RUB↔USD: Rapira себестоимость",
   cbrPairMarginPercent: "Пара RUB↔USD: ЦБ маржа",
   rapiraPairMarginPercent: "Пара RUB↔USD: Rapira маржа",
+  abcexCostMarkupPercent: "ABCEX: себестоимость",
+  abcexMarginPercent: "ABCEX: маржа",
+  abcexPairCostMarkupPercent: "Пара RUB↔USD: ABCEX себестоимость",
+  abcexPairMarginPercent: "Пара RUB↔USD: ABCEX маржа",
   binanceCostMarkupPercent: "Binance TH: себестоимость",
   binanceMarginPercent: "Binance TH: маржа",
   vexoMarginPercent: "Vexo VND: маржа",
@@ -871,6 +876,9 @@ export class TelegramRateControlService {
       `Rapira себестоимость: <code>${this.formatRateNumber(
         result.costRates.rapiraCost,
       )}</code>`,
+      `ABCEX себестоимость: <code>${this.formatRateNumber(
+        result.costRates.abcexCost,
+      )}</code>`,
       `RUB/USDT себестоимость для формул: <code>${this.formatRateNumber(
         result.costRates.rubUsdtCost,
       )}</code>`,
@@ -951,7 +959,7 @@ export class TelegramRateControlService {
   }
 
   private formatRubUsdtRateSource(source: RubUsdtRateSource) {
-    return source === "RAPIRA" ? "Rapira" : "ЦБ";
+    return RUB_SOURCE_TITLE[source] ?? "ЦБ"; // ЦБ, Rapira, ABCEX
   }
 
   private formatRubPaymentProvider(source: RubPaymentProvider) {

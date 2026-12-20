@@ -3,10 +3,14 @@ import axios from "axios";
 
 import { PrismaService } from "src/prisma/prisma.service";
 import { RatesService } from "./rates.service";
+// источники RUB/USDT — ЦБ, Rapira, ABCEX
+import { normalizeRubUsdtRateSource, RUB_USDT_RATE_SOURCES, rubSourceKeys, type RubUsdtRateSource } from "./lib/rub-source";
 
-type RateSource = "BINANCE_TH" | "CBR" | "RAPIRA";
+type RateSource = "BINANCE_TH" | RubUsdtRateSource;
 type RateScheduleMode = "CUSTOM" | "DAILY" | "HOURLY";
-export type RubUsdtRateSource = "CBR" | "RAPIRA";
+export type { RubUsdtRateSource } from "./lib/rub-source";
+type RubRates = Record<RubUsdtRateSource, number>;
+type MaybeRubRates = Record<RubUsdtRateSource, number | null | undefined>;
 export type RatePercentSetting =
   | "cbrCostMarkupPercent"
   | "rapiraCostMarkupPercent"
@@ -16,6 +20,10 @@ export type RatePercentSetting =
   | "rapiraPairCostMarkupPercent"
   | "cbrPairMarginPercent"
   | "rapiraPairMarginPercent"
+  | "abcexCostMarkupPercent"
+  | "abcexMarginPercent"
+  | "abcexPairCostMarkupPercent"
+  | "abcexPairMarginPercent"
   | "binanceCostMarkupPercent"
   | "binanceMarginPercent"
   | "vexoMarginPercent"
@@ -23,7 +31,7 @@ export type RatePercentSetting =
   | "rubThbMethodDelta"
   | "usdThbMethodDelta";
 
-const RATE_PERCENT_DEFAULTS: Record<RatePercentSetting, number> = {
+export const RATE_PERCENT_DEFAULTS: Record<RatePercentSetting, number> = {
   cbrCostMarkupPercent: 5,
   rapiraCostMarkupPercent: 3,
   cbrMarginPercent: 2,
@@ -32,6 +40,10 @@ const RATE_PERCENT_DEFAULTS: Record<RatePercentSetting, number> = {
   rapiraPairCostMarkupPercent: 3,
   cbrPairMarginPercent: 2,
   rapiraPairMarginPercent: 2,
+  abcexCostMarkupPercent: 3,
+  abcexMarginPercent: 2,
+  abcexPairCostMarkupPercent: 3,
+  abcexPairMarginPercent: 2,
   binanceCostMarkupPercent: 0.25,
   binanceMarginPercent: 2,
   vexoMarginPercent: 4,
@@ -114,6 +126,12 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
         config.rapiraRateUpdateTimes || ["06:00", "10:00"],
         "UTC+3",
       ),
+      this.isSourceDue(
+        "ABCEX",
+        this.normalizeScheduleMode(config.abcexRateUpdateSchedule),
+        config.abcexRateUpdateTimes || ["06:00", "10:00"],
+        "UTC+3",
+      ),
     ].filter((source): source is RateSource => Boolean(source));
 
     if (!dueSources.length) {
@@ -184,6 +202,7 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     return this.updateSelectedExchangeRates([
       "CBR",
       "RAPIRA",
+      "ABCEX",
       "BINANCE_TH",
       "VEXO",
     ]);
@@ -198,18 +217,28 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       create: { id: "default" },
       update: {},
     });
+    // курсы RUB/USDT всех источников (ЦБ, Rapira, ABCEX) одним циклом
+    const stored = this.storedRubRates(config);
+    const fetchers: Record<RubUsdtRateSource, () => Promise<number>> = {
+      CBR: () => this.fetchCbrUsdRub(),
+      RAPIRA: () => this.fetchRapiraUsdtRub(),
+      ABCEX: () => this.fetchAbcexUsdtRub(),
+    };
+    const labels: Record<RubUsdtRateSource, string> = {
+      CBR: "CBR USD/RUB",
+      RAPIRA: "Rapira USDT/RUB",
+      ABCEX: "ABCEX USDT/RUB",
+    };
     const [settings, rubUsdtResults, binanceRate, vexoRate] = await Promise.all(
       [
         this.getRatePercentSettings(),
-        Promise.allSettled([
-          sourceSet.has("CBR") || !Number.isFinite(config.lastCbrUsdRubRate)
-            ? this.fetchCbrUsdRub()
-            : Promise.resolve(config.lastCbrUsdRubRate),
-          sourceSet.has("RAPIRA") ||
-          !Number.isFinite(config.lastRapiraUsdtRubRate)
-            ? this.fetchRapiraUsdtRub()
-            : Promise.resolve(config.lastRapiraUsdtRubRate),
-        ]),
+        Promise.allSettled(
+          RUB_USDT_RATE_SOURCES.map((source) =>
+            sourceSet.has(source) || !Number.isFinite(stored[source])
+              ? fetchers[source]()
+              : Promise.resolve(stored[source]),
+          ),
+        ),
         sourceSet.has("BINANCE_TH") ||
         !Number.isFinite(config.lastBinanceUsdtThbRate)
           ? this.fetchBinanceThUsdtThb()
@@ -220,16 +249,15 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       ],
     );
 
-    const cbrRate =
-      this.getFulfilledRate(rubUsdtResults[0], "CBR USD/RUB") ??
-      config.lastCbrUsdRubRate;
-    const rapiraRate =
-      this.getFulfilledRate(rubUsdtResults[1], "Rapira USDT/RUB") ??
-      config.lastRapiraUsdtRubRate;
-    const selectedRubUsdtRate =
-      settings.rubUsdtRateSource === "RAPIRA" ? rapiraRate : cbrRate;
+    const fetched = Object.fromEntries(
+      RUB_USDT_RATE_SOURCES.map((source, index) => [
+        source,
+        this.getFulfilledRate(rubUsdtResults[index], labels[source]) ??
+          stored[source],
+      ]),
+    ) as MaybeRubRates;
 
-    if (!Number.isFinite(selectedRubUsdtRate)) {
+    if (!Number.isFinite(fetched[settings.rubUsdtRateSource])) {
       throw new Error("Selected RUB/USDT rate was not found");
     }
 
@@ -241,30 +269,27 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       throw new Error("Vexo USDT/VND rate was not found");
     }
 
+    const data = {
+      ...(Number.isFinite(fetched.CBR)
+        ? { lastCbrUsdRubRate: fetched.CBR }
+        : {}),
+      ...(Number.isFinite(fetched.RAPIRA)
+        ? { lastRapiraUsdtRubRate: fetched.RAPIRA }
+        : {}),
+      ...(Number.isFinite(fetched.ABCEX)
+        ? { lastAbcexUsdtRubRate: fetched.ABCEX }
+        : {}),
+      lastBinanceUsdtThbRate: binanceRate,
+      lastVexoUsdtVndRate: vexoRate,
+    };
     await this.prisma.diditConfig.upsert({
       where: { id: "default" },
-      create: {
-        id: "default",
-        ...(Number.isFinite(cbrRate) ? { lastCbrUsdRubRate: cbrRate } : {}),
-        ...(Number.isFinite(rapiraRate)
-          ? { lastRapiraUsdtRubRate: rapiraRate }
-          : {}),
-        lastBinanceUsdtThbRate: binanceRate,
-        lastVexoUsdtVndRate: vexoRate,
-      },
-      update: {
-        ...(Number.isFinite(cbrRate) ? { lastCbrUsdRubRate: cbrRate } : {}),
-        ...(Number.isFinite(rapiraRate)
-          ? { lastRapiraUsdtRubRate: rapiraRate }
-          : {}),
-        lastBinanceUsdtThbRate: binanceRate,
-        lastVexoUsdtVndRate: vexoRate,
-      },
+      create: { id: "default", ...data },
+      update: data,
     });
 
     return this.applyCalculatedRates(
-      cbrRate ?? selectedRubUsdtRate!,
-      rapiraRate ?? selectedRubUsdtRate!,
+      this.withRubFallback(fetched)!,
       binanceRate!,
       vexoRate!,
       settings,
@@ -280,32 +305,64 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       }),
       this.getRatePercentSettings(),
     ]);
-    const cbrRate = config.lastCbrUsdRubRate;
-    const rapiraRate = config.lastRapiraUsdtRubRate;
     const binanceRate = config.lastBinanceUsdtThbRate;
     const vexoRate = config.lastVexoUsdtVndRate;
 
     await this.assertStoredSourceRates();
 
     return this.applyCalculatedRates(
-      cbrRate ?? rapiraRate!,
-      rapiraRate ?? cbrRate!,
+      this.withRubFallback(this.storedRubRates(config))!,
       binanceRate!,
       vexoRate!,
       settings,
     );
   }
 
+  /** сохранённые курсы RUB/USDT по источникам. */
+  private storedRubRates(config: {
+    lastCbrUsdRubRate: number | null;
+    lastRapiraUsdtRubRate: number | null;
+    lastAbcexUsdtRubRate: number | null;
+  }): MaybeRubRates {
+    return {
+      CBR: config.lastCbrUsdRubRate,
+      RAPIRA: config.lastRapiraUsdtRubRate,
+      ABCEX: config.lastAbcexUsdtRubRate,
+    };
+  }
+
+  /** нет курса источника — берём любой другой (как раньше ЦБ ↔ Rapira); нет ни одного — null. */
+  private withRubFallback(rates: MaybeRubRates): RubRates | null {
+    const any = RUB_USDT_RATE_SOURCES.map((s) => rates[s]).find((v) =>
+      Number.isFinite(v),
+    );
+    if (any === undefined || any === null) return null;
+    return Object.fromEntries(
+      RUB_USDT_RATE_SOURCES.map((s) => [
+        s,
+        Number.isFinite(rates[s]) ? rates[s] : any,
+      ]),
+    ) as RubRates;
+  }
+
+  /** проценты источника: для формул через рубль или для пары RUB↔USDT. */
+  private sourcePercents(
+    settings: RateCalculationSettings,
+    source: RubUsdtRateSource,
+    pair: boolean,
+  ) {
+    const keys = rubSourceKeys(source, pair);
+    return { cost: settings[keys.cost], margin: settings[keys.margin] };
+  }
+
   private async applyCalculatedRates(
-    cbrRate: number,
-    rapiraRate: number,
+    rub: RubRates,
     binanceRate: number,
     vexoRate: number,
     settings: RateCalculationSettings,
   ) {
     const calculated = this.calculateExchangeRates(
-      cbrRate,
-      rapiraRate,
+      rub,
       binanceRate,
       vexoRate,
       settings,
@@ -451,6 +508,17 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
       rapiraPairMarginPercent:
         config.rapiraPairMarginPercent ??
         RATE_PERCENT_DEFAULTS.rapiraPairMarginPercent,
+      abcexCostMarkupPercent:
+        config.abcexCostMarkupPercent ??
+        RATE_PERCENT_DEFAULTS.abcexCostMarkupPercent,
+      abcexMarginPercent:
+        config.abcexMarginPercent ?? RATE_PERCENT_DEFAULTS.abcexMarginPercent,
+      abcexPairCostMarkupPercent:
+        config.abcexPairCostMarkupPercent ??
+        RATE_PERCENT_DEFAULTS.abcexPairCostMarkupPercent,
+      abcexPairMarginPercent:
+        config.abcexPairMarginPercent ??
+        RATE_PERCENT_DEFAULTS.abcexPairMarginPercent,
       binanceCostMarkupPercent:
         config.binanceCostMarkupPercent ??
         RATE_PERCENT_DEFAULTS.binanceCostMarkupPercent,
@@ -529,10 +597,9 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     const pairSource =
       pairSourceOverride ||
       this.normalizeRubUsdtRateSource(config.rubUsdtPairRateSource);
+    const stored = this.storedRubRates(config);
     const hasRateForSource = (value: RubUsdtRateSource) =>
-      value === "RAPIRA"
-        ? Number.isFinite(config.lastRapiraUsdtRubRate)
-        : Number.isFinite(config.lastCbrUsdRubRate);
+      Number.isFinite(stored[value]);
 
     if (
       !hasRateForSource(source) ||
@@ -556,36 +623,31 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
         update: {},
       }),
     ]);
-    const formulaRubUsdtRate =
-      settings.rubUsdtRateSource === "RAPIRA"
-        ? config.lastRapiraUsdtRubRate
-        : config.lastCbrUsdRubRate;
-    const pairRubUsdtRate =
-      settings.rubUsdtPairRateSource === "RAPIRA"
-        ? config.lastRapiraUsdtRubRate
-        : config.lastCbrUsdRubRate;
-    const formulaCostPercent =
-      settings.rubUsdtRateSource === "RAPIRA"
-        ? settings.rapiraCostMarkupPercent
-        : settings.cbrCostMarkupPercent;
-    const formulaMarginPercent =
-      settings.rubUsdtRateSource === "RAPIRA"
-        ? settings.rapiraMarginPercent
-        : settings.cbrMarginPercent;
-    const pairCostPercent =
-      settings.rubUsdtPairRateSource === "RAPIRA"
-        ? settings.rapiraPairCostMarkupPercent
-        : settings.cbrPairCostMarkupPercent;
-    const pairMarginPercent =
-      settings.rubUsdtPairRateSource === "RAPIRA"
-        ? settings.rapiraPairMarginPercent
-        : settings.cbrPairMarginPercent;
+    // курс и проценты выбранного источника (ЦБ, Rapira или ABCEX)
+    const stored = this.storedRubRates(config);
+    const formulaRubUsdtRate = stored[settings.rubUsdtRateSource];
+    const pairRubUsdtRate = stored[settings.rubUsdtPairRateSource];
+    const formula = this.sourcePercents(
+      settings,
+      settings.rubUsdtRateSource,
+      false,
+    );
+    const pair = this.sourcePercents(
+      settings,
+      settings.rubUsdtPairRateSource,
+      true,
+    );
+    const formulaCostPercent = formula.cost;
+    const formulaMarginPercent = formula.margin;
+    const pairCostPercent = pair.cost;
+    const pairMarginPercent = pair.margin;
 
     return {
       settings,
       storedRates: {
         cbrUsdRub: config.lastCbrUsdRubRate,
         rapiraUsdtRub: config.lastRapiraUsdtRubRate,
+        abcexUsdtRub: config.lastAbcexUsdtRubRate,
         formulaRubUsdtRate,
         formulaRubUsdtCostRate: Number.isFinite(formulaRubUsdtRate)
           ? this.roundRate(
@@ -620,65 +682,49 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
   }
 
   private calculateExchangeRates(
-    cbrRate: number,
-    rapiraRate: number,
+    rub: RubRates,
     binanceRate: number,
     vexoRate: number,
     settings: RateCalculationSettings,
   ) {
-    const cbrCost = this.roundRate(
-      this.applyTotalPercent(cbrRate, settings.cbrCostMarkupPercent),
-    );
-    const rapiraCost = this.roundRate(
-      this.applyTotalPercent(rapiraRate, settings.rapiraCostMarkupPercent),
-    );
-    const cbrPairCost = this.roundRate(
-      this.applyTotalPercent(cbrRate, settings.cbrPairCostMarkupPercent),
-    );
-    const rapiraPairCost = this.roundRate(
-      this.applyTotalPercent(rapiraRate, settings.rapiraPairCostMarkupPercent),
-    );
+    // себестоимость каждого источника RUB/USDT (для отчёта), формулы — от выбранного
+    const sourceCost = (source: RubUsdtRateSource, pair: boolean) =>
+      this.roundRate(
+        this.applyTotalPercent(
+          rub[source],
+          this.sourcePercents(settings, source, pair).cost,
+        ),
+      );
 
-    const formulaRubUsdtSourceRate =
-      settings.rubUsdtRateSource === "RAPIRA" ? rapiraRate : cbrRate;
-    const formulaRubUsdtCostPercent =
-      settings.rubUsdtRateSource === "RAPIRA"
-        ? settings.rapiraCostMarkupPercent
-        : settings.cbrCostMarkupPercent;
-    const formulaRubUsdtMarginPercent =
-      settings.rubUsdtRateSource === "RAPIRA"
-        ? settings.rapiraMarginPercent
-        : settings.cbrMarginPercent;
+    const formulaRubUsdtSourceRate = rub[settings.rubUsdtRateSource];
+    const formulaPercents = this.sourcePercents(
+      settings,
+      settings.rubUsdtRateSource,
+      false,
+    );
     const formulaRubUsdtCost = this.roundRate(
-      this.applyTotalPercent(
-        formulaRubUsdtSourceRate,
-        formulaRubUsdtCostPercent,
-      ),
+      this.applyTotalPercent(formulaRubUsdtSourceRate, formulaPercents.cost),
     );
     const formulaRubUsdOnline = this.roundRate(
       this.applyTotalPercent(
         formulaRubUsdtSourceRate,
-        formulaRubUsdtCostPercent + formulaRubUsdtMarginPercent,
+        formulaPercents.cost + formulaPercents.margin,
       ),
     );
 
-    const pairRubUsdtSourceRate =
-      settings.rubUsdtPairRateSource === "RAPIRA" ? rapiraRate : cbrRate;
-    const pairRubUsdtCostPercent =
-      settings.rubUsdtPairRateSource === "RAPIRA"
-        ? settings.rapiraPairCostMarkupPercent
-        : settings.cbrPairCostMarkupPercent;
-    const pairRubUsdtMarginPercent =
-      settings.rubUsdtPairRateSource === "RAPIRA"
-        ? settings.rapiraPairMarginPercent
-        : settings.cbrPairMarginPercent;
+    const pairRubUsdtSourceRate = rub[settings.rubUsdtPairRateSource];
+    const pairPercents = this.sourcePercents(
+      settings,
+      settings.rubUsdtPairRateSource,
+      true,
+    );
     const pairRubUsdtCost = this.roundRate(
-      this.applyTotalPercent(pairRubUsdtSourceRate, pairRubUsdtCostPercent),
+      this.applyTotalPercent(pairRubUsdtSourceRate, pairPercents.cost),
     );
     const rubUsdOnline = this.roundRate(
       this.applyTotalPercent(
         pairRubUsdtSourceRate,
-        pairRubUsdtCostPercent + pairRubUsdtMarginPercent,
+        pairPercents.cost + pairPercents.margin,
       ),
     );
     const usdOnlineRub = this.roundRate(
@@ -721,10 +767,12 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
 
     return {
       costRates: {
-        cbrCost,
-        rapiraCost,
-        cbrPairCost,
-        rapiraPairCost,
+        cbrCost: sourceCost("CBR", false),
+        rapiraCost: sourceCost("RAPIRA", false),
+        abcexCost: sourceCost("ABCEX", false),
+        cbrPairCost: sourceCost("CBR", true),
+        rapiraPairCost: sourceCost("RAPIRA", true),
+        abcexPairCost: sourceCost("ABCEX", true),
         rubUsdtCost: formulaRubUsdtCost,
         formulaRubUsdtAppliedRate: formulaRubUsdOnline,
         pairRubUsdtCost,
@@ -845,6 +893,40 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
     }
 
     return null;
+  }
+
+  /**
+   * ABCEX — публичный API без ключа. Как у Rapira: лучшая цена продажи USDT за рубли (ask) в стакане;
+   * стакан недоступен — цена продажи или последней сделки из дневного тикера.
+   */
+  private async fetchAbcexUsdtRub() {
+    const base = "https://hub.abcex.io/api/v2/exchange/public";
+    const headers = { "User-Agent": "Mozilla/5.0" };
+    try {
+      const response = await axios.get<{ ask?: Array<{ price?: unknown }> }>(
+        `${base}/orderbook/depth`,
+        { params: { instrumentCode: "USDTRUB" }, timeout: 15000, headers },
+      );
+      const prices = (response.data?.ask ?? [])
+        .map((level) => Number(level?.price))
+        .filter((price) => this.validUsdtRubRate(price));
+      if (prices.length) return Math.min(...prices);
+    } catch (error) {
+      console.warn("[rates:auto-update] ABCEX order book failed", {
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    const response = await axios.get<{
+      tickers?: Array<{ symbol?: string; askPrice?: unknown; lastPrice?: unknown }>;
+    }>(`${base}/candle/spot/ticker/day`, { timeout: 15000, headers });
+    const ticker = (response.data?.tickers ?? []).find(
+      (item) => item?.symbol === "USDTRUB",
+    );
+    for (const candidate of [ticker?.askPrice, ticker?.lastPrice]) {
+      if (this.validUsdtRubRate(candidate)) return Number(candidate);
+    }
+    throw new Error("USDT/RUB rate was not found in ABCEX response");
   }
 
   private async fetchBinanceThUsdtThb() {
@@ -968,10 +1050,6 @@ export class RateAutoUpdateService implements OnModuleInit, OnModuleDestroy {
   private normalizeRubUsdtRateSource(
     value: string | null | undefined,
   ): RubUsdtRateSource {
-    return String(value || "")
-      .trim()
-      .toUpperCase() === "RAPIRA"
-      ? "RAPIRA"
-      : "CBR";
+    return normalizeRubUsdtRateSource(value);
   }
 }

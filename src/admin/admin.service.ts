@@ -50,6 +50,7 @@ import { SecretCryptoService } from "src/shared/services/secret-crypto.service";
 import { CURRENCIES } from "src/shared/constants/currencies";
 import { getStatusLabel } from "src/shared/constants/status-labels";
 import * as XLSX from "xlsx";
+import { normalizeRubUsdtRateSource } from "src/rates/lib/rub-source"; // ЦБ, Rapira, ABCEX
 
 type ReferralDefaultTarget = "refLevel1" | "refLevel2" | "refTransaction";
 
@@ -1359,8 +1360,10 @@ export class AdminService {
         bitazzaRateUpdateTimes: ["08:00", "15:00", "19:00"],
         cbrRateUpdateTimes: ["06:00", "10:00"],
         rapiraRateUpdateTimes: ["06:00", "10:00"],
+        abcexRateUpdateTimes: ["06:00", "10:00"],
         cbrRateUpdateSchedule: "CUSTOM",
         rapiraRateUpdateSchedule: "CUSTOM",
+        abcexRateUpdateSchedule: "CUSTOM",
         binanceRateUpdateSchedule: "CUSTOM",
         rateAutoUpdateAllSourcesTogether: true,
         rateAutoUpdateEnabled: true,
@@ -1369,12 +1372,16 @@ export class AdminService {
         rubPaymentProvider: "CBR",
         cbrCostMarkupPercent: 5,
         rapiraCostMarkupPercent: 3,
+        abcexCostMarkupPercent: 3,
         cbrMarginPercent: 2,
         rapiraMarginPercent: 2,
+        abcexMarginPercent: 2,
         cbrPairCostMarkupPercent: 5,
         rapiraPairCostMarkupPercent: 3,
+        abcexPairCostMarkupPercent: 3,
         cbrPairMarginPercent: 2,
         rapiraPairMarginPercent: 2,
+        abcexPairMarginPercent: 2,
         binanceCostMarkupPercent: 0.25,
         binanceMarginPercent: 2,
         vexoMarginPercent: 4,
@@ -1426,8 +1433,10 @@ export class AdminService {
     bitazzaRateUpdateTimes?: string[] | null;
     cbrRateUpdateTimes?: string[] | null;
     rapiraRateUpdateTimes?: string[] | null;
+    abcexRateUpdateTimes?: string[] | null;
     cbrRateUpdateSchedule?: string | null;
     rapiraRateUpdateSchedule?: string | null;
+    abcexRateUpdateSchedule?: string | null;
     binanceRateUpdateSchedule?: string | null;
     rateAutoUpdateAllSourcesTogether?: boolean | string | null;
     rateAutoUpdateEnabled?: boolean | string | null;
@@ -1439,12 +1448,16 @@ export class AdminService {
     multiflowTestMode?: boolean | string | null;
     cbrCostMarkupPercent?: number | string | null;
     rapiraCostMarkupPercent?: number | string | null;
+    abcexCostMarkupPercent?: number | string | null;
     cbrMarginPercent?: number | string | null;
     rapiraMarginPercent?: number | string | null;
+    abcexMarginPercent?: number | string | null;
     cbrPairCostMarkupPercent?: number | string | null;
     rapiraPairCostMarkupPercent?: number | string | null;
+    abcexPairCostMarkupPercent?: number | string | null;
     cbrPairMarginPercent?: number | string | null;
     rapiraPairMarginPercent?: number | string | null;
+    abcexPairMarginPercent?: number | string | null;
     binanceCostMarkupPercent?: number | string | null;
     binanceMarginPercent?: number | string | null;
     vexoMarginPercent?: number | string | null;
@@ -1530,6 +1543,10 @@ export class AdminService {
     const rapiraRateUpdateTimes = hasRapiraRateUpdateTimes
       ? this.normalizeTimes(dto.rapiraRateUpdateTimes, ["06:00", "10:00"])
       : ["06:00", "10:00"];
+    const hasAbcexRateUpdateTimes = dto.abcexRateUpdateTimes !== undefined;
+    const abcexRateUpdateTimes = hasAbcexRateUpdateTimes
+      ? this.normalizeTimes(dto.abcexRateUpdateTimes, ["06:00", "10:00"])
+      : ["06:00", "10:00"];
     const hasCbrRateUpdateSchedule = dto.cbrRateUpdateSchedule !== undefined;
     const cbrRateUpdateSchedule = hasCbrRateUpdateSchedule
       ? this.normalizeRateUpdateSchedule(dto.cbrRateUpdateSchedule)
@@ -1538,6 +1555,11 @@ export class AdminService {
       dto.rapiraRateUpdateSchedule !== undefined;
     const rapiraRateUpdateSchedule = hasRapiraRateUpdateSchedule
       ? this.normalizeRateUpdateSchedule(dto.rapiraRateUpdateSchedule)
+      : "CUSTOM";
+    const hasAbcexRateUpdateSchedule =
+      dto.abcexRateUpdateSchedule !== undefined;
+    const abcexRateUpdateSchedule = hasAbcexRateUpdateSchedule
+      ? this.normalizeRateUpdateSchedule(dto.abcexRateUpdateSchedule)
       : "CUSTOM";
     const hasBinanceRateUpdateSchedule =
       dto.binanceRateUpdateSchedule !== undefined;
@@ -1586,6 +1608,11 @@ export class AdminService {
     const rapiraCostMarkupPercent = hasRapiraCostMarkupPercent
       ? this.normalizePercent(dto.rapiraCostMarkupPercent, 3)
       : 3;
+    const hasAbcexCostMarkupPercent =
+      dto.abcexCostMarkupPercent !== undefined;
+    const abcexCostMarkupPercent = hasAbcexCostMarkupPercent
+      ? this.normalizePercent(dto.abcexCostMarkupPercent, 3)
+      : 3;
     const hasCbrMarginPercent = dto.cbrMarginPercent !== undefined;
     const cbrMarginPercent = hasCbrMarginPercent
       ? this.normalizePercent(dto.cbrMarginPercent, 2)
@@ -1593,6 +1620,10 @@ export class AdminService {
     const hasRapiraMarginPercent = dto.rapiraMarginPercent !== undefined;
     const rapiraMarginPercent = hasRapiraMarginPercent
       ? this.normalizePercent(dto.rapiraMarginPercent, 2)
+      : 2;
+    const hasAbcexMarginPercent = dto.abcexMarginPercent !== undefined;
+    const abcexMarginPercent = hasAbcexMarginPercent
+      ? this.normalizePercent(dto.abcexMarginPercent, 2)
       : 2;
     const hasCbrPairCostMarkupPercent =
       dto.cbrPairCostMarkupPercent !== undefined;
@@ -1604,6 +1635,11 @@ export class AdminService {
     const rapiraPairCostMarkupPercent = hasRapiraPairCostMarkupPercent
       ? this.normalizePercent(dto.rapiraPairCostMarkupPercent, 3)
       : 3;
+    const hasAbcexPairCostMarkupPercent =
+      dto.abcexPairCostMarkupPercent !== undefined;
+    const abcexPairCostMarkupPercent = hasAbcexPairCostMarkupPercent
+      ? this.normalizePercent(dto.abcexPairCostMarkupPercent, 3)
+      : 3;
     const hasCbrPairMarginPercent = dto.cbrPairMarginPercent !== undefined;
     const cbrPairMarginPercent = hasCbrPairMarginPercent
       ? this.normalizePercent(dto.cbrPairMarginPercent, 2)
@@ -1612,6 +1648,11 @@ export class AdminService {
       dto.rapiraPairMarginPercent !== undefined;
     const rapiraPairMarginPercent = hasRapiraPairMarginPercent
       ? this.normalizePercent(dto.rapiraPairMarginPercent, 2)
+      : 2;
+    const hasAbcexPairMarginPercent =
+      dto.abcexPairMarginPercent !== undefined;
+    const abcexPairMarginPercent = hasAbcexPairMarginPercent
+      ? this.normalizePercent(dto.abcexPairMarginPercent, 2)
       : 2;
     const hasBinanceCostMarkupPercent =
       dto.binanceCostMarkupPercent !== undefined;
@@ -1679,8 +1720,10 @@ export class AdminService {
         bitazzaRateUpdateTimes,
         cbrRateUpdateTimes,
         rapiraRateUpdateTimes,
+        abcexRateUpdateTimes,
         cbrRateUpdateSchedule,
         rapiraRateUpdateSchedule,
+        abcexRateUpdateSchedule,
         binanceRateUpdateSchedule,
         rateAutoUpdateAllSourcesTogether,
         rateAutoUpdateEnabled,
@@ -1692,12 +1735,16 @@ export class AdminService {
         multiflowTestMode,
         cbrCostMarkupPercent,
         rapiraCostMarkupPercent,
+        abcexCostMarkupPercent,
         cbrMarginPercent,
         rapiraMarginPercent,
+        abcexMarginPercent,
         cbrPairCostMarkupPercent,
         rapiraPairCostMarkupPercent,
+        abcexPairCostMarkupPercent,
         cbrPairMarginPercent,
         rapiraPairMarginPercent,
+        abcexPairMarginPercent,
         binanceCostMarkupPercent,
         binanceMarginPercent,
         vexoMarginPercent,
@@ -1779,8 +1826,10 @@ export class AdminService {
         ...(hasBitazzaRateUpdateTimes ? { bitazzaRateUpdateTimes } : {}),
         ...(hasCbrRateUpdateTimes ? { cbrRateUpdateTimes } : {}),
         ...(hasRapiraRateUpdateTimes ? { rapiraRateUpdateTimes } : {}),
+        ...(hasAbcexRateUpdateTimes ? { abcexRateUpdateTimes } : {}),
         ...(hasCbrRateUpdateSchedule ? { cbrRateUpdateSchedule } : {}),
         ...(hasRapiraRateUpdateSchedule ? { rapiraRateUpdateSchedule } : {}),
+        ...(hasAbcexRateUpdateSchedule ? { abcexRateUpdateSchedule } : {}),
         ...(hasBinanceRateUpdateSchedule ? { binanceRateUpdateSchedule } : {}),
         ...(hasRateAutoUpdateAllSourcesTogether
           ? { rateAutoUpdateAllSourcesTogether }
@@ -1794,14 +1843,20 @@ export class AdminService {
         ...(hasMultiflowTestMode ? { multiflowTestMode } : {}),
         ...(hasCbrCostMarkupPercent ? { cbrCostMarkupPercent } : {}),
         ...(hasRapiraCostMarkupPercent ? { rapiraCostMarkupPercent } : {}),
+        ...(hasAbcexCostMarkupPercent ? { abcexCostMarkupPercent } : {}),
         ...(hasCbrMarginPercent ? { cbrMarginPercent } : {}),
         ...(hasRapiraMarginPercent ? { rapiraMarginPercent } : {}),
+        ...(hasAbcexMarginPercent ? { abcexMarginPercent } : {}),
         ...(hasCbrPairCostMarkupPercent ? { cbrPairCostMarkupPercent } : {}),
         ...(hasRapiraPairCostMarkupPercent
           ? { rapiraPairCostMarkupPercent }
           : {}),
+        ...(hasAbcexPairCostMarkupPercent
+          ? { abcexPairCostMarkupPercent }
+          : {}),
         ...(hasCbrPairMarginPercent ? { cbrPairMarginPercent } : {}),
         ...(hasRapiraPairMarginPercent ? { rapiraPairMarginPercent } : {}),
+        ...(hasAbcexPairMarginPercent ? { abcexPairMarginPercent } : {}),
         ...(hasBinanceCostMarkupPercent ? { binanceCostMarkupPercent } : {}),
         ...(hasBinanceMarginPercent ? { binanceMarginPercent } : {}),
         ...(hasVexoMarginPercent ? { vexoMarginPercent } : {}),
@@ -1892,12 +1947,14 @@ export class AdminService {
     const {
       lastCbrUsdRubRate: _lastCbrUsdRubRate,
       lastRapiraUsdtRubRate: _lastRapiraUsdtRubRate,
+      lastAbcexUsdtRubRate: _lastAbcexUsdtRubRate,
       lastBinanceUsdtThbRate: _lastBinanceUsdtThbRate,
       lastVexoUsdtVndRate: _lastVexoUsdtVndRate,
       ...safeConfig
     } = config as T & {
       lastCbrUsdRubRate?: number | null;
       lastRapiraUsdtRubRate?: number | null;
+      lastAbcexUsdtRubRate?: number | null;
       lastBinanceUsdtThbRate?: number | null;
       lastVexoUsdtVndRate?: number | null;
     };
@@ -1955,8 +2012,13 @@ export class AdminService {
         "06:00",
         "10:00",
       ],
+      abcexRateUpdateTimes: config?.abcexRateUpdateTimes || [
+        "06:00",
+        "10:00",
+      ],
       cbrRateUpdateSchedule: config?.cbrRateUpdateSchedule || "CUSTOM",
       rapiraRateUpdateSchedule: config?.rapiraRateUpdateSchedule || "CUSTOM",
+      abcexRateUpdateSchedule: config?.abcexRateUpdateSchedule || "CUSTOM",
       binanceRateUpdateSchedule: config?.binanceRateUpdateSchedule || "CUSTOM",
       rateAutoUpdateAllSourcesTogether:
         config?.rateAutoUpdateAllSourcesTogether ?? true,
@@ -1973,12 +2035,16 @@ export class AdminService {
       twoCanPhoneSavedText,
       cbrCostMarkupPercent: config?.cbrCostMarkupPercent ?? 5,
       rapiraCostMarkupPercent: config?.rapiraCostMarkupPercent ?? 3,
+      abcexCostMarkupPercent: config?.abcexCostMarkupPercent ?? 3,
       cbrMarginPercent: config?.cbrMarginPercent ?? 2,
       rapiraMarginPercent: config?.rapiraMarginPercent ?? 2,
+      abcexMarginPercent: config?.abcexMarginPercent ?? 2,
       cbrPairCostMarkupPercent: config?.cbrPairCostMarkupPercent ?? 5,
       rapiraPairCostMarkupPercent: config?.rapiraPairCostMarkupPercent ?? 3,
+      abcexPairCostMarkupPercent: config?.abcexPairCostMarkupPercent ?? 3,
       cbrPairMarginPercent: config?.cbrPairMarginPercent ?? 2,
       rapiraPairMarginPercent: config?.rapiraPairMarginPercent ?? 2,
+      abcexPairMarginPercent: config?.abcexPairMarginPercent ?? 2,
       binanceCostMarkupPercent: config?.binanceCostMarkupPercent ?? 0.25,
       binanceMarginPercent: config?.binanceMarginPercent ?? 2,
       vexoMarginPercent: config?.vexoMarginPercent ?? 4,
@@ -2192,11 +2258,7 @@ export class AdminService {
   }
 
   private normalizeRubUsdtRateSource(value: string | null | undefined) {
-    return String(value || "")
-      .trim()
-      .toUpperCase() === "RAPIRA"
-      ? "RAPIRA"
-      : "CBR";
+    return normalizeRubUsdtRateSource(value); // ЦБ, Rapira, ABCEX
   }
 
   private normalizeRubPaymentProvider(value: string | null | undefined) {

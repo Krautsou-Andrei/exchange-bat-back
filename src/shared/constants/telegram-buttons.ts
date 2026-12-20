@@ -411,6 +411,12 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     textEn: "Rapira cost",
     url: "",
   },
+  ADMIN_RATE_ABCEX_COST: {
+    label: "Курсы: ABCEX себестоимость",
+    text: "ABCEX себестоимость",
+    textEn: "ABCEX cost",
+    url: "",
+  },
   ADMIN_RATE_CBR_MARGIN: {
     label: "Курсы: ЦБ маржа",
     text: "ЦБ маржа",
@@ -421,6 +427,12 @@ export const DEFAULT_TELEGRAM_BUTTONS: Record<
     label: "Курсы: Rapira маржа",
     text: "Rapira маржа",
     textEn: "Rapira margin",
+    url: "",
+  },
+  ADMIN_RATE_ABCEX_MARGIN: {
+    label: "Курсы: ABCEX маржа",
+    text: "ABCEX маржа",
+    textEn: "ABCEX margin",
     url: "",
   },
   ADMIN_RATE_BINANCE_COST: {

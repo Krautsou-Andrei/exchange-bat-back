@@ -379,8 +379,10 @@ model DiditConfig {
   bitazzaRateUpdateTimes               String[] @default(["08:00", "15:00", "19:00"])
   cbrRateUpdateTimes                   String[] @default(["06:00", "10:00"])
   rapiraRateUpdateTimes                String[] @default(["06:00", "10:00"])
+  abcexRateUpdateTimes                String[] @default(["06:00", "10:00"])
   cbrRateUpdateSchedule                String   @default("CUSTOM")
   rapiraRateUpdateSchedule             String   @default("CUSTOM")
+  abcexRateUpdateSchedule             String   @default("CUSTOM")
   binanceRateUpdateSchedule            String   @default("CUSTOM")
   rateAutoUpdateAllSourcesTogether     Boolean  @default(true)
   rateAutoUpdateEnabled                Boolean  @default(true)
@@ -392,12 +394,16 @@ model DiditConfig {
   multiflowTestMode                    Boolean  @default(false)
   cbrCostMarkupPercent                 Float    @default(5)
   rapiraCostMarkupPercent              Float    @default(3)
+  abcexCostMarkupPercent              Float    @default(3)
   cbrMarginPercent                     Float    @default(2)
   rapiraMarginPercent                  Float    @default(2)
+  abcexMarginPercent                  Float    @default(2)
   cbrPairCostMarkupPercent             Float    @default(5)
   rapiraPairCostMarkupPercent          Float    @default(3)
+  abcexPairCostMarkupPercent          Float    @default(3)
   cbrPairMarginPercent                 Float    @default(2)
   rapiraPairMarginPercent              Float    @default(2)
+  abcexPairMarginPercent              Float    @default(2)
   binanceCostMarkupPercent             Float    @default(0.25)
   binanceMarginPercent                 Float    @default(2)
   vexoMarginPercent                    Float    @default(4)
@@ -406,6 +412,7 @@ model DiditConfig {
   usdThbMethodDelta                    Float    @default(-0.3)
   lastCbrUsdRubRate                    Float?
   lastRapiraUsdtRubRate                Float?
+  lastAbcexUsdtRubRate                Float?
   lastBinanceUsdtThbRate               Float?
   lastVexoUsdtVndRate                  Float?
   createdAt                            DateTime @default(now())

@@ -79,11 +79,17 @@ export class PublicProjectConfigResponseDto {
   @ApiProperty({ example: ["06:00", "10:00"], type: [String] })
   rapiraRateUpdateTimes!: string[];
 
+  @ApiProperty({ example: ["06:00", "10:00"], type: [String] })
+  abcexRateUpdateTimes!: string[];
+
   @ApiProperty({ example: "CUSTOM", enum: ["CUSTOM", "DAILY", "HOURLY"] })
   cbrRateUpdateSchedule!: string;
 
   @ApiProperty({ example: "CUSTOM", enum: ["CUSTOM", "DAILY", "HOURLY"] })
   rapiraRateUpdateSchedule!: string;
+
+  @ApiProperty({ example: "CUSTOM", enum: ["CUSTOM", "DAILY", "HOURLY"] })
+  abcexRateUpdateSchedule!: string;
 
   @ApiProperty({ example: "CUSTOM", enum: ["CUSTOM", "DAILY", "HOURLY"] })
   binanceRateUpdateSchedule!: string;
@@ -100,10 +106,10 @@ export class PublicProjectConfigResponseDto {
   })
   rateAutoUpdateEnabled!: boolean;
 
-  @ApiProperty({ example: "CBR", enum: ["CBR", "RAPIRA"] })
+  @ApiProperty({ example: "CBR", enum: ["CBR", "RAPIRA", "ABCEX"] })
   rubUsdtRateSource!: string;
 
-  @ApiProperty({ example: "CBR", enum: ["CBR", "RAPIRA"] })
+  @ApiProperty({ example: "CBR", enum: ["CBR", "RAPIRA", "ABCEX"] })
   rubUsdtPairRateSource!: string;
 
   @ApiProperty({
@@ -154,11 +160,17 @@ export class PublicProjectConfigResponseDto {
   @ApiProperty({ example: 3 })
   rapiraCostMarkupPercent!: number;
 
+  @ApiProperty({ example: 3 })
+  abcexCostMarkupPercent!: number;
+
   @ApiProperty({ example: 2 })
   cbrMarginPercent!: number;
 
   @ApiProperty({ example: 2 })
   rapiraMarginPercent!: number;
+
+  @ApiProperty({ example: 2 })
+  abcexMarginPercent!: number;
 
   @ApiProperty({ example: 5 })
   cbrPairCostMarkupPercent!: number;
@@ -166,11 +178,17 @@ export class PublicProjectConfigResponseDto {
   @ApiProperty({ example: 3 })
   rapiraPairCostMarkupPercent!: number;
 
+  @ApiProperty({ example: 3 })
+  abcexPairCostMarkupPercent!: number;
+
   @ApiProperty({ example: 2 })
   cbrPairMarginPercent!: number;
 
   @ApiProperty({ example: 2 })
   rapiraPairMarginPercent!: number;
+
+  @ApiProperty({ example: 2 })
+  abcexPairMarginPercent!: number;
 
   @ApiProperty({ example: 0.25 })
   binanceCostMarkupPercent!: number;
